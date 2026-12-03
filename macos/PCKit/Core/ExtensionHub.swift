@@ -22,6 +22,8 @@ public final class ExtensionHub {
         public var chromeVersion: String?
         public var windowFocused = false
         public var tab: ExtTab?
+        /// Other tabs that play media (`state.media_tabs`).
+        public var mediaTabs: [ExtTab] = []
         public var lastSeen: Date
         public var focusChangedAt: Date
     }
@@ -51,6 +53,20 @@ public final class ExtensionHub {
     /// Active tab of the focused Chrome window, from the most recent focused report.
     public var focusedTab: ExtTab? {
         instances.values.filter { $0.windowFocused && $0.tab != nil }.max { $0.focusChangedAt < $1.focusChangedAt }?.tab
+    }
+
+    /// Web subjects that play media but are not on screen: `media_tabs` of all instances, and `tab`
+    /// when it plays media and is not the on-screen subject. One per subject key.
+    public func mediaSubjects(onScreenKey: String?) -> [Subject] {
+        var seen: Set<String> = onScreenKey.map { [$0] } ?? []
+        var out: [Subject] = []
+        let ordered = instances.values.sorted { $0.instanceID < $1.instanceID }
+        for i in ordered {
+            for t in i.mediaTabs + (i.tab.map { $0.mediaPlaying ? [$0] : [] } ?? []) {
+                if seen.insert(t.subject.key).inserted { out.append(t.subject) }
+            }
+        }
+        return out
     }
 
     public var newestVersion: String? {
@@ -100,8 +116,9 @@ public final class ExtensionHub {
             setFocus(&inst, focused, now)
             instances[id] = inst
             delegate?.hubStateChanged()
-        case .state(let focused, let tab):
+        case .state(let focused, let tab, let media):
             inst.tab = tab
+            inst.mediaTabs = media
             setFocus(&inst, focused, now, force: true)
             instances[id] = inst
             delegate?.hubStateChanged()
@@ -112,9 +129,9 @@ public final class ExtensionHub {
             instances[id] = inst
             delegate?.hubChallengeResponse(subject: subject, checkID: checkID, choice: choice)
             reply(.ack(replyTo: rid), to: id)
-        case .accessRequest(let rid, _, let checkID, let subject, let message):
+        case .accessRequest(let rid, _, let requestID, let checkID, let subject, let message):
             instances[id] = inst
-            accessRequest(rid, subject, checkID, message, id)
+            accessRequest(rid, requestID ?? UUID().uuidString.lowercased(), subject, checkID, message, id)
         case .unknown(let type, let rid):
             instances[id] = inst
             reply(.error(replyTo: rid, code: "unknown_type", message: "Unknown message type \(type)."), to: id)
@@ -172,7 +189,9 @@ public final class ExtensionHub {
         }
     }
 
-    private func accessRequest(_ rid: String, _ subject: Subject, _ checkID: String?, _ message: String?, _ id: UUID) {
+    private func accessRequest(
+        _ rid: String, _ requestID: String, _ subject: Subject, _ checkID: String?, _ message: String?, _ id: UUID
+    ) {
         guard let delegate, delegate.hubPaired else {
             reply(.error(replyTo: rid, code: "not_paired", message: "The Mac app is not paired."), to: id)
             return
@@ -180,7 +199,7 @@ public final class ExtensionHub {
         Task {
             do {
                 let r = try await delegate.hubAccessRequest(
-                    id: UUID().uuidString.lowercased(), subject: subject, checkID: checkID, message: message)
+                    id: requestID, subject: subject, checkID: checkID, message: message)
                 self.reply(
                     .accessRequestAck(replyTo: rid, requestID: r.requestID, status: r.status, expiresAt: r.expiresAt),
                     to: id)

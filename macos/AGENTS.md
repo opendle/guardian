@@ -10,7 +10,7 @@ Swift 6, SwiftUI, AppKit where needed, Network.framework (localhost WebSocket), 
 
 | Path | What |
 |---|---|
-| `PCKit/` | Framework, no UI: protocol models (`Protocol/`), decision cache and service (monotonic clock: Mac clock changes do not move expiry), stop reason hint, sleep hold, segments, idle rules, outbox, extension hub and installer (`Core/`), API client, SSE stream, WebSocket server (`Network/`). Unit tested. |
+| `PCKit/` | Framework, no UI: protocol models (`Protocol/`), decision cache and service (monotonic clock: Mac clock changes do not move expiry), stop reason hint, sleep hold, segments (on-screen and `background` media), browser rules (`is_browser`, Chrome web apps), media assertions, idle rules, outbox, extension hub and installer (`Core/`), API client, SSE stream, WebSocket server (`Network/`). Unit tested. |
 | `ParentalControl/App/` | `AppController` (entry, single instance, signals, pairing), `Agent` (runtime: tick, enforcement, uploads, stream, extension health), `AppEnvironment` (dev/prod IDs, paths, enforcement filter). |
 | `ParentalControl/Services/` | `SystemMonitor` (frontmost app, lock/sleep, idle, media assertions, windows; holds system sleep up to 2 s to send `sleep`), `Lifecycle` (running marker), `PairingStore` (Keychain), `Updater` (Sparkle), `LaunchAgent`. |
 | `ParentalControl/UI/` | Overlays (block, challenge, pending, extension missing), setup window (pairing, Chrome step), menu bar. |
@@ -28,7 +28,7 @@ Swift 6, SwiftUI, AppKit where needed, Network.framework (localhost WebSocket), 
 | Extension origin | `chrome-extension://bmelmhjknkcpdfhhpjhdmdpbjmjogcag` only | any `chrome-extension://` |
 | LaunchAgent | yes (`SMAppService`, KeepAlive) | never (code is compiled out) |
 | Sparkle | yes, when `SUPublicEDKey` is set | never |
-| Enforcement | all subjects | only `PC_DEV_ENFORCE` bundle IDs (default `com.apple.TextEdit`; env or build setting) and Chrome for Testing |
+| Enforcement | all subjects | only `PC_DEV_ENFORCE` bundle IDs (default `com.apple.TextEdit`; env or build setting) and Chrome for Testing (and its web apps) |
 
 Dev builds check and record all apps (against the paired dev server) but show overlays only for the enforced IDs. "Open Extensions" opens Chrome for Testing only, never the developer's Chrome.
 
@@ -57,6 +57,7 @@ Signing: Debug signs ad hoc. Optional overrides: copy `Config/Local.xcconfig.exa
 - Window titles need Accessibility. The menu shows "Allow Window Titles…" only while it is not granted.
 - Sparkle EdDSA private key: login Keychain only (`make sparkle-keys`). `release.sh` reads the public key with `generate_keys -p` and sets `SUPublicEDKey`.
 - Releases need a Developer ID Application certificate and a `notarytool` profile (see skill `macos-release`). Without them, `ALLOW_DEV_SIGNING=1` makes an unnotarized release.
+- Enforcement outside the front app: a blocked app that loses the front is hidden; a blocked app that plays media in the background is asked to quit (`terminate`, at most every 30 s). Both only where `mayEnforce` allows.
 - Overlays are `NSPanel`s with `.nonactivatingPanel` above the menu bar: they take keyboard focus but the covered app stays frontmost, so tracking keeps working. Do not activate the app for overlays.
 - Kid-facing text: short, calm, English, no helper text. Check UI changes with `make snapshots`.
 - Debug-only env: `PC_PAIR_SERVER` + `PC_PAIR_CODE` pair at launch; `PC_SNAPSHOT_DIR` renders snapshots and exits; `PC_DEV_ENFORCE` sets enforced bundle IDs; `PC_DEV_FRONTMOST` (bundle ID) counts that app as frontmost while it runs (full-stack e2e with headless Chrome for Testing).

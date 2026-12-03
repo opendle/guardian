@@ -14,10 +14,8 @@ struct AppEnvironment {
     /// Dev builds enforce only these bundle IDs (`PC_DEV_ENFORCE`, comma separated).
     let devEnforce: Set<String>
 
-    /// Chrome flavors watched per page. Never checked as apps.
-    static let chromeBundleIDs: Set<String> = ["com.google.Chrome", "com.google.chrome.for.testing"]
-    /// Test browsers: dev builds enforce `extension_missing` only on these.
-    static let testBrowserBundleIDs: Set<String> = ["com.google.chrome.for.testing"]
+    /// Test browser: dev builds enforce only on it (and its web apps) and `PC_DEV_ENFORCE`.
+    static let testBrowserBundleID = "com.google.chrome.for.testing"
 
     /// System UI: never checked, never recorded.
     static let exemptBundleIDs: Set<String> = [
@@ -59,11 +57,13 @@ struct AppEnvironment {
         bundleID == self.bundleID || Self.exemptBundleIDs.contains(bundleID)
     }
 
-    func isChrome(_ bundleID: String) -> Bool { Self.chromeBundleIDs.contains(bundleID) }
+    /// Chrome or a Chrome web app: checked per page through the extension.
+    func isChrome(_ bundleID: String) -> Bool { Browsers.isChrome(bundleID) }
 
     /// Whether overlays may cover this app.
     func mayEnforce(_ bundleID: String) -> Bool {
         guard isDev else { return true }
-        return devEnforce.contains(bundleID) || Self.testBrowserBundleIDs.contains(bundleID)
+        return devEnforce.contains(bundleID) || bundleID == Self.testBrowserBundleID
+            || bundleID.hasPrefix(Self.testBrowserBundleID + ".app.")
     }
 }

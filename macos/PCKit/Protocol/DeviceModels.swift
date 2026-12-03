@@ -198,20 +198,43 @@ public struct UsageSegment: Codable, Sendable, Equatable {
     public var startedAt: Date
     public var endedAt: Date
     public var open: Bool
+    /// Media plays in a subject that is not on screen. Sent only when true.
+    public var background: Bool
 
     enum CodingKeys: String, CodingKey {
         case id, subject
         case startedAt = "started_at"
         case endedAt = "ended_at"
-        case open
+        case open, background
     }
 
-    public init(id: String, subject: Subject, startedAt: Date, endedAt: Date, open: Bool) {
+    public init(id: String, subject: Subject, startedAt: Date, endedAt: Date, open: Bool, background: Bool = false) {
         self.id = id
         self.subject = subject
         self.startedAt = startedAt
         self.endedAt = endedAt
         self.open = open
+        self.background = background
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        subject = try c.decode(Subject.self, forKey: .subject)
+        startedAt = try c.decode(Date.self, forKey: .startedAt)
+        endedAt = try c.decode(Date.self, forKey: .endedAt)
+        open = try c.decode(Bool.self, forKey: .open)
+        background = try c.decodeIfPresent(Bool.self, forKey: .background) ?? false
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(subject, forKey: .subject)
+        try c.encode(startedAt, forKey: .startedAt)
+        try c.encode(endedAt, forKey: .endedAt)
+        try c.encode(open, forKey: .open)
+        if background { try c.encode(true, forKey: .background) }
     }
 }
 

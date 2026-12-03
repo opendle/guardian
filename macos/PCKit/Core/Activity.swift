@@ -92,3 +92,50 @@ public struct SegmentBuilder: Sendable {
         update(subject: nil, now: at, endAt: at).first
     }
 }
+
+/// Usage segments with `background: true`: one open segment per subject key that plays media
+/// and is not on screen. They can overlap the on-screen segment.
+public struct BackgroundSegments: Sendable {
+    public private(set) var open: [String: UsageSegment] = [:]
+    private var lastFlush: Date = .distantPast
+    private let makeID: @Sendable () -> String
+
+    public init(makeID: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() }) {
+        self.makeID = makeID
+    }
+
+    /// Opens, closes and flushes segments for the subjects that play media now. Returns the versions to upload.
+    public mutating func update(subjects: [Subject], now: Date, flushInterval: TimeInterval) -> [UsageSegment] {
+        var out: [UsageSegment] = []
+        let wanted = Dictionary(subjects.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+        for (key, var seg) in open where wanted[key] == nil {
+            seg.endedAt = max(seg.startedAt, now)
+            seg.open = false
+            out.append(seg)
+            open[key] = nil
+        }
+        let flush = now.timeIntervalSince(lastFlush) >= flushInterval
+        if flush { lastFlush = now }
+        for (key, subject) in wanted {
+            if var seg = open[key] {
+                seg.subject = subject
+                if flush {
+                    seg.endedAt = max(seg.startedAt, now)
+                    out.append(seg)
+                }
+                open[key] = seg
+            } else {
+                let seg = UsageSegment(
+                    id: makeID(), subject: subject, startedAt: now, endedAt: now, open: true, background: true)
+                open[key] = seg
+                out.append(seg)
+            }
+        }
+        return out.sorted { $0.id < $1.id }
+    }
+
+    /// Closes all open segments (quit, sleep, unpair).
+    public mutating func close(at: Date) -> [UsageSegment] {
+        update(subjects: [], now: at, flushInterval: .infinity)
+    }
+}

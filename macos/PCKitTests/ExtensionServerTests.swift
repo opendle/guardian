@@ -9,6 +9,7 @@ final class FakeHubDelegate: ExtensionHubDelegate {
     var checkDelay: TimeInterval = 0
     var challengeResponses: [(String, ChallengeChoice)] = []
     var stateChanges = 0
+    var accessRequestIDs: [String] = []
 
     func hubCheck(_ subject: Subject, onPending: @escaping @MainActor () -> Void) async -> Decision? {
         guard hubPaired else { return nil }
@@ -28,7 +29,8 @@ final class FakeHubDelegate: ExtensionHubDelegate {
     func hubAccessRequest(id: String, subject: Subject, checkID: String?, message: String?) async throws
         -> AccessRequestCreated
     {
-        AccessRequestCreated(
+        accessRequestIDs.append(id)
+        return AccessRequestCreated(
             requestID: "r1", status: .pending, expiresAt: ProtocolDate.parse("2026-12-03T19:04:10.000Z")!)
     }
 
@@ -133,6 +135,14 @@ final class ExtensionServerTests: XCTestCase {
         let ar = try await receive(t)
         XCTAssertEqual(ar["type"], "access_request_ack")
         XCTAssertEqual(ar["request_id"], "r1")
+        // The stable extension ID reaches the server, so a retry does not make a second request.
+        XCTAssertEqual(delegate.accessRequestIDs, ["0193a6c7-0000-7000-8000-000000000003"])
+
+        try await send(t, try contract("extension/v1/state-media-tabs.json")["message"]!)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(hub.focusedTab?.tabID, 820)
+        XCTAssertEqual(
+            hub.mediaSubjects(onScreenKey: nil).map(\.key), ["web:https://www.youtube.com/watch?v=dQw4w9WgXcQ"])
 
         try await send(t, try contract("extension/v1/state-unfocused.json")["message"]!)
         try await send(t, try contract("extension/v1/heartbeat.json")["message"]!)

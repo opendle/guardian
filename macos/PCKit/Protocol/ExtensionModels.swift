@@ -45,10 +45,13 @@ public enum ExtInbound: Sendable, Equatable {
         id: String, token: String, protocolVersion: Int, extensionVersion: String, instanceID: String,
         chromeVersion: String?)
     case heartbeat(windowFocused: Bool)
-    case state(windowFocused: Bool, tab: ExtTab?)
+    /// `mediaTabs`: other tabs that play media (`media_tabs`).
+    case state(windowFocused: Bool, tab: ExtTab?, mediaTabs: [ExtTab] = [])
     case check(id: String, tabID: Int, subject: Subject)
     case challengeResponse(id: String, tabID: Int, checkID: String?, subject: Subject, choice: ChallengeChoice)
-    case accessRequest(id: String, tabID: Int, checkID: String?, subject: Subject, message: String?)
+    /// `requestID`: stable over retries; nil from old extensions.
+    case accessRequest(
+        id: String, tabID: Int, requestID: String? = nil, checkID: String?, subject: Subject, message: String?)
     case unknown(type: String, id: String?)
 
     public static func decode(_ data: Data) throws -> ExtInbound {
@@ -76,7 +79,13 @@ public enum ExtInbound: Sendable, Equatable {
             return .heartbeat(windowFocused: v["window_focused"]?.boolValue ?? false)
         case "state":
             let tab: ExtTab? = (v["tab"] == nil || v["tab"] == .null) ? nil : try v["tab"]!.decode(ExtTab.self)
-            return .state(windowFocused: v["window_focused"]?.boolValue ?? false, tab: tab)
+            let media: [ExtTab] =
+                try v["media_tabs"]?.arrayValue?.map {
+                    var t = try $0.decode(ExtTab.self)
+                    t.mediaPlaying = true
+                    return t
+                } ?? []
+            return .state(windowFocused: v["window_focused"]?.boolValue ?? false, tab: tab, mediaTabs: media)
         case "check":
             return .check(id: try str("id"), tabID: try int("tab_id"), subject: try subject())
         case "challenge_response":
@@ -89,7 +98,8 @@ public enum ExtInbound: Sendable, Equatable {
                 choice: choice)
         case "access_request":
             return .accessRequest(
-                id: try str("id"), tabID: try int("tab_id"), checkID: v["check_id"]?.stringValue,
+                id: try str("id"), tabID: try int("tab_id"), requestID: v["request_id"]?.stringValue,
+                checkID: v["check_id"]?.stringValue,
                 subject: try subject(),
                 message: v["message"]?.stringValue)
         default:

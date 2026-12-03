@@ -23,6 +23,9 @@ final class Agent {
     private var outbox: Outbox
     private let outboxStore: JSONFileStore<Outbox>
     private var segments = SegmentBuilder()
+    private var background = BackgroundSegments()
+    private var backgroundChecking: Set<String> = []
+    private var quitAskedAt: [pid_t: Date] = [:]
     private var uploading = false
     private var nextUploadAt = Date.distantPast
     private var uploadBackoff = Backoff.requests
@@ -52,6 +55,8 @@ final class Agent {
         var requestID: String
         var subjectKey: String
         var phase: RequestPhase
+        /// Device-protocol `id` of a failed send: a retry sends it again, so the server makes one request.
+        var clientID: String? = nil
     }
 
     // Extension health.
@@ -161,6 +166,7 @@ final class Agent {
         // The quit Apple event knows logout vs shutdown; a power-off notice only says the session ends.
         let reason = stopHint.resolve(reason, at: MonotonicClock.uptime())
         if let c = segments.close(at: Date()) { outbox.add(c) }
+        for c in background.close(at: Date()) { outbox.add(c) }
         overlay.hide()
         guard pairing != nil, let api else {
             saveOutbox()
@@ -207,6 +213,7 @@ final class Agent {
         outbox.removeAll()
         saveOutbox()
         segments = SegmentBuilder()
+        background = BackgroundSegments()
         requests = [:]
         target = nil
         shown = nil
@@ -311,7 +318,7 @@ final class Agent {
             } else {
                 candidate = .app(
                     bundleID: bid, name: front.localizedName ?? bid,
-                    windowTitle: monitor.windowTitle(pid: front.processIdentifier))
+                    windowTitle: monitor.windowTitle(pid: front.processIdentifier), isBrowser: monitor.isBrowser(bid))
                 if since >= timing.idleSeconds { media = monitor.holdsDisplayAssertion(pid: front.processIdentifier) }
             }
         }
@@ -337,6 +344,7 @@ final class Agent {
             kickUpload()
         }
         if let s = segments.flushIfDue(now: now, interval: timing.segmentFlushSeconds) { enqueue(s) }
+        backgroundTick(now, exclude: Set([r.subject?.key, target?.key].compactMap { $0 }))
         if now >= nextHeartbeatAt { heartbeat() }
         if !outbox.isEmptyQueue, now >= nextUploadAt { upload() }
     }
@@ -362,6 +370,10 @@ final class Agent {
             if let t { target = t }
             if let t, decisions.fresh(t.key) == nil, checking != t.key { evaluateTarget() }
             return
+        }
+        if let old = target, shown?.effective == .block, env.mayEnforce(old.subject.bundleID ?? "") {
+            // A blocked app that loses the front must not stay visible behind other windows.
+            NSRunningApplication(processIdentifier: old.pid)?.hide()
         }
         target = t
         shown = nil
@@ -472,16 +484,17 @@ final class Agent {
 
     private func askParent(message: String?) {
         guard let t = target, let api else { return }
+        let id = requests[t.key]?.clientID ?? UUID().uuidString.lowercased()
         setRequestPhase(.sending)
-        let req = AccessRequestCreate(
-            id: UUID().uuidString.lowercased(), checkID: shown?.checkID, subject: t.subject, message: message)
+        requests[t.key]?.clientID = id
+        let req = AccessRequestCreate(id: id, checkID: shown?.checkID, subject: t.subject, message: message)
         Task {
             do {
                 let r = try await api.createAccessRequest(req)
                 requests[t.key] = AccessRequestInfo(requestID: r.requestID, subjectKey: t.key, phase: phase(r.status))
                 overlay.model.message = ""
             } catch {
-                requests[t.key] = AccessRequestInfo(requestID: "", subjectKey: t.key, phase: .failed)
+                requests[t.key] = AccessRequestInfo(requestID: "", subjectKey: t.key, phase: .failed, clientID: id)
             }
             if target?.key == t.key { refreshOverlay() }
         }
@@ -611,13 +624,68 @@ final class Agent {
         NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
     }
 
-    /// Re-check the focused tab when its cache entry expires.
+    /// Re-check the focused tab and the media tabs when their cache entries expire.
     private func recheckExpiredWeb() {
-        guard let tab = hub.focusedTab else { return }
-        let key = tab.subject.key
-        guard let exp = decisions.expiresAt(key), exp <= decisions.now, recheckSentFor[key] != exp else { return }
-        recheckSentFor = [key: exp]
-        hub.broadcast(.recheck(subjectKeys: [key], all: false))
+        var keys = Set(hub.mediaSubjects(onScreenKey: nil).map(\.key))
+        if let tab = hub.focusedTab { keys.insert(tab.subject.key) }
+        var sent: [String: Date] = [:]
+        var due: [String] = []
+        for key in keys {
+            guard let exp = decisions.expiresAt(key) else { continue }
+            sent[key] = recheckSentFor[key]
+            if exp <= decisions.now, recheckSentFor[key] != exp {
+                sent[key] = exp
+                due.append(key)
+            }
+        }
+        recheckSentFor = sent
+        if !due.isEmpty { hub.broadcast(.recheck(subjectKeys: due.sorted(), all: false)) }
+    }
+
+    // MARK: Background media
+
+    /// Records media that plays off screen (Chrome media tabs, apps that are not frontmost) as
+    /// `background` segments. Checks those apps; a blocked one is asked to quit (it cannot be paused).
+    private func backgroundTick(_ now: Date, exclude: Set<String>) {
+        var subjects: [Subject] = []
+        if screen != .asleep {
+            subjects = hub.mediaSubjects(onScreenKey: nil).filter { !exclude.contains($0.key) }
+            let pids = monitor.mediaPIDs()
+            for app in NSWorkspace.shared.runningApplications
+            where app.activationPolicy == .regular && pids.contains(app.processIdentifier) {
+                guard let bid = app.bundleIdentifier, !env.isExempt(bid), !env.isChrome(bid) else { continue }
+                let s = Subject.app(bundleID: bid, name: app.localizedName ?? bid, isBrowser: monitor.isBrowser(bid))
+                if exclude.contains(s.key) || enforceBackground(app, s, now) { continue }
+                subjects.append(s)
+            }
+        }
+        for seg in background.update(subjects: subjects, now: now, flushInterval: timing.segmentFlushSeconds) {
+            enqueue(seg)
+        }
+    }
+
+    /// True when the app is blocked: no segment, and the app is asked to quit.
+    private func enforceBackground(_ app: NSRunningApplication, _ s: Subject, _ now: Date) -> Bool {
+        guard let d = decisions.fresh(s.key) else {
+            if !backgroundChecking.contains(s.key), checking != s.key {
+                backgroundChecking.insert(s.key)
+                Task {
+                    _ = await decisions.decide(s)
+                    backgroundChecking.remove(s.key)
+                }
+            }
+            return false
+        }
+        guard d.effective == .block else { return false }
+        let pid = app.processIdentifier
+        if env.mayEnforce(s.bundleID ?? ""), now.timeIntervalSince(quitAskedAt[pid] ?? .distantPast) >= 30 {
+            quitAskedAt = quitAskedAt.filter { now.timeIntervalSince($0.value) < 30 }
+            quitAskedAt[pid] = now
+            Log.info("blocked app plays media in the background: quit \(s.key)")
+            app.hide()
+            app.terminate()
+        }
+        return true
     }
 
     // MARK: Uploads
@@ -706,6 +774,7 @@ final class Agent {
     private func systemWillSleep(done: @escaping @MainActor () -> Void) {
         guard pairing != nil, let api else { return done() }
         if let s = segments.close(at: Date()) { enqueue(s) }
+        for s in background.close(at: Date()) { enqueue(s) }
         enqueue(DeviceEvent(type: .sleep, at: Date(), sessionID: lifecycle.sessionID))
         let batch = outbox.eventBatch()
         Task {

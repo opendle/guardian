@@ -151,6 +151,36 @@ final class SystemMonitor {
         return dict[NSNumber(value: pid)]?.contains { types.contains($0["AssertType"] as? String ?? "") } ?? false
     }
 
+    /// Processes that play audio or video now.
+    func mediaPIDs() -> Set<pid_t> {
+        var unmanaged: Unmanaged<CFDictionary>?
+        guard IOPMCopyAssertionsByProcess(&unmanaged) == kIOReturnSuccess,
+            let dict = unmanaged?.takeRetainedValue() as? [NSNumber: [[String: Any]]]
+        else { return [] }
+        return MediaAssertions.pids(Dictionary(uniqueKeysWithValues: dict.map { ($0.key.int32Value, $0.value) }))
+    }
+
+    // MARK: Browsers
+
+    private var httpsHandlers: Set<String> = []
+    private var handlersAt: TimeInterval = -.infinity
+    private var knownBundleIDs: Set<String> = []
+
+    /// The app can open `https:` URLs (or is a web-app shell of such an app). The handler list is read
+    /// again every 5 min, and for an app not seen before (at most every 10 s), so a new browser counts at once.
+    func isBrowser(_ bundleID: String) -> Bool {
+        let now = MonotonicClock.uptime()
+        let age = now - handlersAt
+        if age > 300 || (age > 10 && !knownBundleIDs.contains(bundleID)) {
+            handlersAt = now
+            let probe = URL(string: "https://example.com")!
+            httpsHandlers = Set(
+                NSWorkspace.shared.urlsForApplications(toOpen: probe).compactMap { Bundle(url: $0)?.bundleIdentifier })
+        }
+        knownBundleIDs.insert(bundleID)
+        return Browsers.isBrowser(bundleID, httpsHandlers: httpsHandlers)
+    }
+
     var accessibilityTrusted: Bool { AXIsProcessTrusted() }
 
     func requestAccessibility() {

@@ -156,6 +156,81 @@ final class HoldOnceTests: XCTestCase {
     }
 }
 
+final class BrowserTests: XCTestCase {
+    let handlers: Set<String> = [
+        "com.google.Chrome", "com.apple.Safari", "com.duckduckgo.macos.browser", "org.mozilla.nightly",
+        "com.microsoft.edgemac",
+    ]
+
+    func testChromeAndChromeWebApps() {
+        XCTAssertTrue(Browsers.isChrome("com.google.Chrome"))
+        XCTAssertTrue(Browsers.isChrome("com.google.Chrome.app.kjgfgldnnfoeklkmfkjfagphfepbbdan"))
+        XCTAssertTrue(Browsers.isChrome("com.google.chrome.for.testing.app.abc"))
+        XCTAssertFalse(Browsers.isChrome("com.google.Chrome.beta"))
+        XCTAssertFalse(Browsers.isChrome("com.google.Chromecast"))
+    }
+
+    func testIsBrowser() {
+        XCTAssertFalse(Browsers.isBrowser("com.google.Chrome", httpsHandlers: handlers))
+        XCTAssertFalse(Browsers.isBrowser("com.google.Chrome.app.abc", httpsHandlers: handlers))
+        XCTAssertTrue(Browsers.isBrowser("com.google.Chrome.beta", httpsHandlers: handlers))
+        XCTAssertTrue(Browsers.isBrowser("com.duckduckgo.macos.browser", httpsHandlers: handlers))
+        XCTAssertTrue(Browsers.isBrowser("org.mozilla.nightly", httpsHandlers: handlers))
+        XCTAssertTrue(Browsers.isBrowser("com.apple.Safari.WebApp.5E2B4A1C", httpsHandlers: handlers))
+        XCTAssertTrue(Browsers.isBrowser("com.microsoft.edgemac.app.abc", httpsHandlers: handlers))
+        XCTAssertFalse(Browsers.isBrowser("com.apple.TextEdit", httpsHandlers: handlers))
+        XCTAssertFalse(Browsers.isBrowser("com.apple.SafariX", httpsHandlers: handlers))
+    }
+
+    func testMediaAssertionPIDs() {
+        let raw: [Int32: [[String: Any]]] = [
+            824: [
+                [
+                    "AssertType": "PreventUserIdleSystemSleep", "AssertionOnBehalfOfPID": NSNumber(value: 44120),
+                    "ResourcesUsed": ["audio-out", "50-C2:output"],
+                ]
+            ],
+            500: [["AssertType": "PreventUserIdleDisplaySleep"]],
+            600: [["AssertType": "PreventUserIdleSystemSleep", "AssertionOnBehalfOfPID": NSNumber(value: 601)]],
+        ]
+        XCTAssertEqual(MediaAssertions.pids(raw), [44120, 500])
+    }
+}
+
+final class BackgroundSegmentsTests: XCTestCase {
+    let a = Subject.web(url: "https://www.youtube.com/watch?v=a", title: "A")
+    let b = Subject.app(bundleID: "com.apple.Music", name: "Music")
+
+    func testOpenFlushClose() {
+        let ids = Counter()
+        var bg = BackgroundSegments(makeID: { ids.next() })
+        let open = bg.update(subjects: [a, b], now: t0, flushInterval: 15)
+        XCTAssertEqual(open.count, 2)
+        XCTAssertTrue(open.allSatisfy { $0.background && $0.open })
+        XCTAssertTrue(bg.update(subjects: [a, b], now: t0 + 5, flushInterval: 15).isEmpty)
+        let flushed = bg.update(subjects: [a, b], now: t0 + 15, flushInterval: 15)
+        XCTAssertEqual(flushed.map(\.endedAt), [t0 + 15, t0 + 15])
+        let closed = bg.update(subjects: [b], now: t0 + 20, flushInterval: 15)
+        XCTAssertEqual(closed.count, 1)
+        XCTAssertEqual(closed.first?.subject.key, a.key)
+        XCTAssertEqual(closed.first?.open, false)
+        XCTAssertEqual(closed.first?.endedAt, t0 + 20)
+        let end = bg.close(at: t0 + 21)
+        XCTAssertEqual(end.map(\.subject.key), [b.key])
+        XCTAssertTrue(bg.open.isEmpty)
+    }
+}
+
+final class Counter: @unchecked Sendable {
+    private var n = 0
+    private let lock = NSLock()
+    func next() -> String {
+        lock.withLock {
+            n += 1; return "s\(n)"
+        }
+    }
+}
+
 final class IdleTests: XCTestCase {
     let app = Subject.app(bundleID: "com.apple.TextEdit", name: "TextEdit")
 

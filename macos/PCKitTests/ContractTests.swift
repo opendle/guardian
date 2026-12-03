@@ -56,7 +56,7 @@ final class DeviceContractTests: XCTestCase {
     }
 
     func testChecks() throws {
-        for name in ["check-app", "check-web-youtube", "check-llm-timeout"] {
+        for name in ["check-app", "check-app-browser", "check-web-youtube", "check-llm-timeout"] {
             let c = try contract("device/v1/\(name).json")
             try assertRoundTrip(CheckRequest.self, c["request"])
             try assertRoundTrip(CheckResponse.self, c["response"]?["body"])
@@ -76,12 +76,23 @@ final class DeviceContractTests: XCTestCase {
         XCTAssertEqual(
             try JSONValue(encoding: Subject.app(bundleID: "com.openai.chat", name: "ChatGPT", windowTitle: "New chat")),
             c["request"]?["subject"])
+        let b = try contract("device/v1/check-app-browser.json")
+        XCTAssertEqual(
+            try JSONValue(
+                encoding: Subject.app(
+                    bundleID: "com.duckduckgo.macos.browser", name: "DuckDuckGo", windowTitle: "DuckDuckGo",
+                    isBrowser: true)),
+            b["request"]?["subject"])
     }
 
     func testUsage() throws {
         let c = try contract("device/v1/usage.json")
         try assertRoundTrip(UsageRequest.self, c["request"])
         try assertRoundTrip(AcceptedResponse.self, c["response"]?["body"])
+        let bg = try contract("device/v1/usage-background.json")
+        try assertRoundTrip(UsageRequest.self, bg["request"])
+        let req = try XCTUnwrap(bg["request"]).decode(UsageRequest.self)
+        XCTAssertEqual(req.segments.map(\.background), [false, true])
     }
 
     func testEvents() throws {
@@ -162,7 +173,7 @@ final class ExtensionContractTests: XCTestCase {
             if case .unknown = decoded { XCTFail("\(name) decodes as unknown") }
         }
         let state = try ExtInbound.decode(JSONCoding.encoder.encode(contract("extension/v1/state.json")["message"]))
-        guard case .state(true, let tab?) = state else { return XCTFail() }
+        guard case .state(true, let tab?, []) = state else { return XCTFail() }
         XCTAssertEqual(tab.tabID, 812)
         XCTAssertTrue(tab.mediaPlaying)
         XCTAssertEqual(tab.subject.key, "web:https://www.youtube.com/watch?v=dQw4w9WgXcQ")
@@ -170,6 +181,16 @@ final class ExtensionContractTests: XCTestCase {
         let unfocused = try ExtInbound.decode(
             JSONCoding.encoder.encode(contract("extension/v1/state-unfocused.json")["message"]))
         XCTAssertEqual(unfocused, .state(windowFocused: false, tab: nil))
+        let media = try ExtInbound.decode(
+            JSONCoding.encoder.encode(contract("extension/v1/state-media-tabs.json")["message"]))
+        guard case .state(true, let front?, let tabs) = media else { return XCTFail() }
+        XCTAssertFalse(front.mediaPlaying)
+        XCTAssertEqual(tabs.map(\.tabID), [812])
+        XCTAssertEqual(tabs.first?.mediaPlaying, true)
+        let ar = try ExtInbound.decode(
+            JSONCoding.encoder.encode(contract("extension/v1/access_request.json")["message"]))
+        guard case .accessRequest(_, _, let requestID, _, _, _) = ar else { return XCTFail() }
+        XCTAssertEqual(requestID, "0193a6c7-0000-7000-8000-000000000003")
     }
 
     func testOutbound() throws {

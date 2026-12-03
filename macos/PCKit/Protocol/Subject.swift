@@ -9,9 +9,13 @@ public struct Subject: Codable, Sendable, Hashable {
 
     public init(fields: [String: JSONValue]) { self.fields = fields }
 
-    public static func app(bundleID: String, name: String, windowTitle: String? = nil) -> Subject {
+    /// - Parameter isBrowser: the app can open `https:` URLs (sent only when true).
+    public static func app(bundleID: String, name: String, windowTitle: String? = nil, isBrowser: Bool = false)
+        -> Subject
+    {
         var f: [String: JSONValue] = ["kind": "app", "bundle_id": .string(bundleID), "app_name": .string(name)]
         if let windowTitle, !windowTitle.isEmpty { f["window_title"] = .string(windowTitle) }
+        if isBrowser { f["is_browser"] = true }
         return Subject(fields: f)
     }
 
