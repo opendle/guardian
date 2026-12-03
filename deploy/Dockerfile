@@ -4,14 +4,10 @@
 FROM node:24-slim AS web
 RUN corepack enable
 WORKDIR /src/web
+COPY web/package.json web/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
 COPY web/ ./
-COPY server/openapi.json /src/server/openapi.json
-# Placeholder page until web/ has a package.json.
-RUN if [ -f package.json ]; then \
-      pnpm install --frozen-lockfile && pnpm build; \
-    else \
-      mkdir -p dist && printf '%s\n' '<!doctype html><title>Parental Control</title><p>Web app not built.</p>' > dist/index.html; \
-    fi
+RUN pnpm build
 
 FROM python:3.13-slim AS runtime
 COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /usr/local/bin/uv

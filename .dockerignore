@@ -12,3 +12,6 @@ extension
 docs
 contracts
 .claude
+web/out
+web/test-results
+web/playwright-report
