@@ -1,0 +1,34 @@
+#!/bin/sh
+# Refuse commits that contain env files or the local LLM key. Never prints the key.
+# --all: scan all tracked files instead of the staged diff.
+set -eu
+root=$(git rev-parse --show-toplevel)
+status=0
+
+if [ "${1:-}" = "--all" ]; then
+  files=$(git ls-files)
+else
+  files=$(git diff --cached --name-only --diff-filter=ACMR)
+fi
+
+bad=$(printf '%s\n' "$files" | grep -E '(^|/)\.env($|\.)' | grep -vE '(^|/)\.env\.example$' || true)
+if [ -n "$bad" ]; then
+  echo "pre-commit: env file staged, unstage it: $bad" >&2
+  status=1
+fi
+
+if [ -f "$root/.env" ]; then
+  key=$(sed -n 's/^LLM_API_KEY=//p' "$root/.env" | tr -d '"'"'"' \r')
+  if [ -n "$key" ] && [ ${#key} -ge 12 ]; then
+    if [ "${1:-}" = "--all" ]; then
+      hit=$(git grep -lF -e "$key" || true)
+    else
+      hit=$(git diff --cached -U0 | grep -F -e "$key" >/dev/null && echo "staged diff" || true)
+    fi
+    if [ -n "$hit" ]; then
+      echo "pre-commit: the LLM_API_KEY value is in: $hit" >&2
+      status=1
+    fi
+  fi
+fi
+exit $status

@@ -1,0 +1,12 @@
+{
+  "method": "POST",
+  "path": "/api/device/v1/usage",
+  "request": {
+    "sent_at": "2026-12-03T18:05:00.000Z",
+    "segments": [
+      {"id": "0193a6c4-0000-7000-8000-000000000001", "subject": {"kind": "app", "bundle_id": "com.apple.finder", "app_name": "Finder"}, "started_at": "2026-12-03T18:01:00.000Z", "ended_at": "2026-12-03T18:04:05.000Z", "open": false},
+      {"id": "0193a6c4-0000-7000-8000-000000000002", "subject": {"kind": "web", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "title": "I Built the World's Largest Elephant Toothpaste - YouTube", "meta": {"site": "youtube", "page": "watch", "video_id": "dQw4w9WgXcQ", "channel_id": "UCY1kMZp36IQSyNx_9h4mpCg", "channel_name": "Mark Rober"}}, "started_at": "2026-12-03T18:04:05.000Z", "ended_at": "2026-12-03T18:05:00.000Z", "open": true}
+    ]
+  },
+  "response": {"status": 200, "body": {"accepted": 2}}
+}

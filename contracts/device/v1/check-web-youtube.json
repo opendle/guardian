@@ -1,0 +1,36 @@
+{
+  "method": "POST",
+  "path": "/api/device/v1/check",
+  "request": {
+    "subject": {
+      "kind": "web",
+      "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      "title": "I Built the World's Largest Elephant Toothpaste - YouTube",
+      "description": "Engineering video.",
+      "meta": {
+        "site": "youtube",
+        "lang": "en",
+        "og_type": "video.other",
+        "og_site_name": "YouTube",
+        "page": "watch",
+        "video_id": "dQw4w9WgXcQ",
+        "channel_id": "UCY1kMZp36IQSyNx_9h4mpCg",
+        "channel_name": "Mark Rober",
+        "channel_handle": "@MarkRober",
+        "duration_seconds": 1214,
+        "is_short": false,
+        "is_live": false
+      }
+    },
+    "sent_at": "2026-12-03T18:04:05.123Z"
+  },
+  "response": {"status": 200, "body": {
+    "check_id": "0193a6c3-0000-7000-8000-000000000002",
+    "subject_key": "web:https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    "decision": "allow",
+    "source": "llm",
+    "reason": "Science and engineering video. Enjoy!",
+    "ttl_seconds": 900,
+    "llm_pending": false
+  }}
+}

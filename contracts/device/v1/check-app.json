@@ -1,0 +1,17 @@
+{
+  "method": "POST",
+  "path": "/api/device/v1/check",
+  "request": {
+    "subject": {"kind": "app", "bundle_id": "com.openai.chat", "app_name": "ChatGPT", "window_title": "New chat"},
+    "sent_at": "2026-12-03T18:04:05.123Z"
+  },
+  "response": {"status": 200, "body": {
+    "check_id": "0193a6c3-0000-7000-8000-000000000001",
+    "subject_key": "app:com.openai.chat",
+    "decision": "challenge",
+    "source": "rule",
+    "reason": "You used AI chat for 45 minutes today.",
+    "ttl_seconds": 300,
+    "llm_pending": false
+  }}
+}

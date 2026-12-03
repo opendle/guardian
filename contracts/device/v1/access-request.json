@@ -1,0 +1,6 @@
+{
+  "method": "POST",
+  "path": "/api/device/v1/access-requests",
+  "request": {"id": "0193a6c7-0000-7000-8000-000000000001", "check_id": "0193a6c3-0000-7000-8000-000000000004", "subject": {"kind": "app", "bundle_id": "com.apple.Safari", "app_name": "Safari"}, "message": "I need Safari for a school test."},
+  "response": {"status": 201, "body": {"request_id": "0193a6c7-0000-7000-8000-000000000001", "status": "pending", "expires_at": "2026-12-03T19:04:10.000Z"}}
+}

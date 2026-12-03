@@ -1,0 +1,15 @@
+[
+  {"in": "HTTPS://WWW.Example.COM:443/Path?a=1#top", "out": "https://www.example.com/Path?a=1"},
+  {"in": "http://example.com:80/", "out": "http://example.com/"},
+  {"in": "https://example.com/p?utm_source=x&b=2&fbclid=y&a=1", "out": "https://example.com/p?b=2&a=1"},
+  {"in": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s&list=PL1&si=abc", "out": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
+  {"in": "https://youtube.com/watch?feature=share&v=dQw4w9WgXcQ", "out": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
+  {"in": "https://m.youtube.com/watch?v=dQw4w9WgXcQ", "out": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
+  {"in": "https://youtu.be/dQw4w9WgXcQ?si=abc&t=10", "out": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
+  {"in": "https://www.youtube.com/shorts/abcDEF12345?feature=share", "out": "https://www.youtube.com/shorts/abcDEF12345"},
+  {"in": "https://www.youtube.com/results?search_query=lego+technic&sp=EgIQAQ", "out": "https://www.youtube.com/results?search_query=lego+technic"},
+  {"in": "https://www.youtube.com/playlist?list=PL123&si=x", "out": "https://www.youtube.com/playlist?list=PL123"},
+  {"in": "https://www.youtube.com/@MarkRober/videos?view=0", "out": "https://www.youtube.com/@MarkRober/videos"},
+  {"in": "https://music.youtube.com/watch?v=abc&si=x", "out": "https://music.youtube.com/watch?v=abc"},
+  {"in": "chrome://extensions/?id=abc#x", "out": "chrome://extensions/?id=abc#x"}
+]

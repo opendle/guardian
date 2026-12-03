@@ -1,0 +1,12 @@
+{
+  "method": "POST",
+  "path": "/api/device/v1/pair",
+  "request": {"code": "7KQM-4XPN", "platform": "macos", "os_version": "27.2", "client_version": "1.0.0", "hardware_model": "Mac15,12"},
+  "response": {"status": 200, "body": {
+    "device_id": "0193a6c2-5b1e-7c4e-9f0a-2d6f1b8e4a10",
+    "device_token": "dt_3vQb9xY2kL8mN4pR7sT1uW6zA0cE5fH2",
+    "device_name": "Alice MacBook",
+    "kid": {"id": "0193a6c2-1111-7c4e-9f0a-2d6f1b8e4a10", "name": "Alice"},
+    "server_time": "2026-12-03T18:04:05.123Z"
+  }}
+}

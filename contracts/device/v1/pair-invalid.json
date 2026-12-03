@@ -1,0 +1,6 @@
+{
+  "method": "POST",
+  "path": "/api/device/v1/pair",
+  "request": {"code": "AAAA-AAAA", "platform": "macos", "os_version": "27.2", "client_version": "1.0.0"},
+  "response": {"status": 404, "body": {"error": {"code": "code_invalid", "message": "This code is not valid or has expired."}}}
+}

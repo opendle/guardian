@@ -1,0 +1,68 @@
+# Product specification
+
+Source of truth for what the product must do. Owner: the parent (repo owner). Agents may add clarifications in the "Decisions" section, but must not remove requirements.
+
+## Goal
+
+Self-hosted smart parental control for two kids. Main goal: stop abuse (too much ChatGPT, stupid YouTube videos) while still allowing interesting content (for example Mark Rober yes, MrBeast no) without blocking everything. Simple yet powerful UX. Do not overengineer security: it runs at home.
+
+## Context
+
+- Kids use macOS only (an iPadOS client may come later: keep the device protocol platform-neutral).
+- Browser: Chrome only. Other apps are used too (for example T3 Code, ChatGPT desktop).
+- Kids are **admin users** on their Macs. We cannot fully prevent removal; we must **detect** it.
+- Everything is self-contained and self-hosted in this repo. No external cloud services (libraries are OK). The LLM is an OpenAI-compatible endpoint configured by URL.
+- The parent has an Apple Developer account. The Mac app is not published publicly.
+- Server runs behind the parent's own HTTPS reverse proxy. The image serves plain HTTP; `PUBLIC_URL` sets the external origin (passkeys, web push, PWA need it).
+- Kid-facing UI language: English.
+
+## Parts
+
+1. **Server**: Python backend + React frontend, shipped as one Docker image (plus docker-compose).
+2. **Mac client**: tracks the focused application, asks the server for a decision (authorized / blocked / challenge), enforces it, reports usage.
+3. **Chrome extension**: does the same for web pages (URL, title, description, rich metadata such as YouTube channel), because the Mac app cannot do this well alone.
+
+## Requirements
+
+### Decisions and caching
+- Client asks the server for each focused app or page. Server answers allow / block / challenge.
+- Client caches answers up to 15 minutes for the **exact same request** (same app, or same full URL — not per domain). The server may give a shorter TTL.
+
+### Groups and rules
+- Groups of apps/sites. Groups can overlap (an app or site can be in many groups; groups act like tags).
+- Planning per group, for example: MON–FRI 20:00–24:00 block group A, allow group B, challenge group C, LLM decision for group D.
+- Usage limits per group: per day / week / month, for example challenge after X min, block after Y min.
+- Conflicting rules for one app/site: **the most restrictive wins**.
+
+### People and devices
+- One or more parents/guardians. Kid profiles. Devices per kid.
+- Kid profile: name, birthdate, custom instructions (passed to the LLM).
+- Global instructions common to all kids (passed to the LLM).
+- Pairing: parent opens a kid, adds a device, chooses a device name, gets a device code. On the Mac, enter the server URL + device code.
+
+### Parent web UI
+- Web based, responsive, simple. Installable to the phone home screen (PWA).
+- Auth: passkeys only. A server command creates magic links to register new adults.
+- Full history per kid as a timeline + stats (for example how long YouTube in an interval). The timeline shows clearly how long each page/app was used, counting **only on-screen time** (a hidden tab or masked content does not count).
+- Browser push notifications to parents to review / approve / refuse access requests. Must work on mobile when added to the home screen.
+- Real-time page: what each kid does now (current tab/app + recent history). Can show many kids at the same time (home-schooling supervision).
+
+### Kid-facing behavior
+- **Block**: shows the block, with an option to ask a parent (this bypasses the LLM). Parent gets a notification and approves or refuses.
+- **Challenge**: NOT a block. A modal over the content asks the kid to think: does it really want to access this, and parents will be notified. Kid chooses to continue or go back. LLM challenges can include the reason.
+- **LLM decision**: the LLM gets the full URL details or app, kid details (age — not birthdate —, parent instructions, global instructions), and the history for the day (for example YouTube used that long, which video titles, how long each). The LLM outputs the decision (allow / challenge / block + reason). Model is likely `gpt-6-luna`. Configured via `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` (local test values in the gitignored `.env`; never commit the key).
+
+### Tamper detection
+- Client sends a message to the server when it quits. Kids will not hard-kill the app, but do not make it too easy either.
+- Parents must know when protection is off (client quit, client silent, extension missing/disabled).
+
+### Updates
+- The Mac app and the extension update automatically, without public store publishing.
+
+## Process rules
+- Agents own everything: structure, tooling, skills, instructions. Keep them clean and current.
+- Commit directly to `main` when a task is complete, then push to `origin`.
+
+## Decisions
+
+Architecture decisions live in `docs/architecture.md`. Add short product-level clarifications here.

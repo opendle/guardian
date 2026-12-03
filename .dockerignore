@@ -1,0 +1,14 @@
+**/.env
+**/.env.*
+.git
+**/node_modules
+**/.venv
+**/__pycache__
+**/dist
+server/.data
+deploy/data
+macos
+extension
+docs
+contracts
+.claude

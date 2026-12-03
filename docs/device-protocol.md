@@ -1,0 +1,207 @@
+# Device protocol v1
+
+Contract between a paired device (Mac app today, maybe iPad later) and the server. Platform-neutral. Example payloads: [`contracts/device/v1/`](../contracts/device/v1). Change procedure: `.claude/skills/api-contract-change`.
+
+## Conventions
+
+- Base: `{server_url}/api/device/v1`. `server_url` = what the parent types at pairing (the server `PUBLIC_URL`), no trailing slash.
+- JSON, UTF-8. Field names `snake_case`. Unknown fields: ignore (both sides). Optional fields may be absent or `null`.
+- Auth: `Authorization: Bearer <device_token>` on all routes except `/pair`.
+- Times: RFC 3339 UTC with milliseconds, `2026-12-03T18:04:05.123Z`.
+- IDs: UUID strings. Client-made IDs (segments, events) are UUIDv4 or v7 and make writes idempotent.
+- Every request sends `User-Agent: ParentalControl/<client_version> (<platform> <os_version>)`.
+- Errors: HTTP status + `{"error": {"code": "<snake_case>", "message": "<text>"}}`.
+  - `401 device_unknown` or `401 device_revoked`: the client deletes its token, stops enforcing, and shows the pairing screen.
+  - `400 invalid_request`, `404 not_found`, `429 rate_limited` (`Retry-After` header), `5xx`: retry with backoff (1 s, 2 s, 4 s … max 60 s).
+- Clock skew: requests that carry client times also carry `sent_at`. The server computes `offset = server_now - sent_at` and, if `|offset| > 5 s`, adds it to the client times of that request.
+
+## Subject
+
+What is on screen. Two kinds.
+
+App:
+
+| Field | Type | Notes |
+|---|---|---|
+| `kind` | `"app"` | |
+| `bundle_id` | string | required |
+| `app_name` | string | localized display name |
+| `window_title` | string? | focused window title, if available |
+
+Web:
+
+| Field | Type | Notes |
+|---|---|---|
+| `kind` | `"web"` | |
+| `url` | string | canonical URL (rules below) |
+| `title` | string | `document.title` |
+| `description` | string? | meta description or `og:description`, max 500 chars |
+| `meta` | object | `{site: "youtube"\|null, lang?, og_type?, og_site_name?}` plus site fields |
+
+YouTube `meta` fields (`site = "youtube"`): `video_id?`, `channel_id?`, `channel_name?`, `channel_handle?`, `duration_seconds?`, `is_short?`, `is_live?`, `page: "watch"|"shorts"|"channel"|"search"|"home"|"other"`.
+
+**Subject key** (cache key, log key): `app:<bundle_id>` or `web:<url>`.
+
+**Canonical URL** (computed by the client that reads the page; the server treats `url` as opaque):
+1. Lowercase scheme and host. Remove default port. Remove the fragment.
+2. Remove query params `utm_*`, `fbclid`, `gclid`, `mc_cid`, `mc_eid`, `si`. Keep other params in their order.
+3. YouTube: hosts `youtube.com` and `m.youtube.com` → `www.youtube.com`. On `www.youtube.com`: `/watch` keeps only `v`; `/shorts/<id>` has no query; `/results` keeps only `search_query`; `/playlist` keeps only `list`; other paths have no query. `youtu.be/<id>` → `https://www.youtube.com/watch?v=<id>`. Other YouTube hosts (`music.youtube.com`): rules 1–2 only.
+4. Non-http(s) pages (`chrome://`, `about:`, `file:`): URL as is, no query rules.
+
+Test vectors: `contracts/url-canonicalization.json`.
+
+## Pairing
+
+`POST /pair` (no auth). Codes: 8 chars from `23456789ABCDEFGHJKMNPQRSTVWXYZ`, shown as `XXXX-XXXX`; input is case-insensitive and ignores `-` and spaces; valid 15 min; single use. Rate limit: 10 failed attempts per IP per 10 min.
+
+Request: `{code, platform: "macos", os_version, client_version, hardware_model?}`
+Response 200: `{device_id, device_token, device_name, kid: {id, name}, server_time}`
+Errors: `404 code_invalid` (unknown, used or expired).
+
+The client stores `server_url`, `device_id`, `device_token` (Keychain). One pairing per app install; a new pairing replaces the old one.
+
+## Config
+
+`GET /config` → 200:
+
+```json
+{
+  "config_version": 42,
+  "device": {"id": "…", "name": "Alice MacBook"},
+  "kid": {"id": "…", "name": "Alice"},
+  "timing": {
+    "heartbeat_seconds": 60,
+    "segment_flush_seconds": 15,
+    "idle_seconds": 120,
+    "extension_missing_seconds": 20,
+    "check_timeout_seconds": 12,
+    "pending_ui_delay_ms": 400,
+    "max_ttl_seconds": 900,
+    "stale_cache_max_seconds": 86400
+  },
+  "offline_default_action": "challenge"
+}
+```
+
+The client fetches config at start, on `config_changed`, and on each stream (re)connect.
+
+## Check
+
+`POST /check`
+
+Request: `{subject, sent_at}`
+Response 200:
+
+| Field | Type | Notes |
+|---|---|---|
+| `check_id` | uuid | |
+| `subject_key` | string | |
+| `decision` | `allow`\|`block`\|`challenge` | |
+| `source` | `rule`\|`llm`\|`default`\|`grant` | |
+| `reason` | string? | kid-facing, show as is |
+| `ttl_seconds` | int | 5–900 |
+| `llm_pending` | bool | true when the LLM did not answer in time (see below) |
+
+Client rules:
+- Cache by exact subject key for `ttl_seconds`. A cache hit makes no request.
+- On TTL expiry, if the subject is still on screen, check again at once (schedule boundaries and limits apply on time because the server lowers the TTL).
+- While no answer: after `pending_ui_delay_ms`, show the **pending state**: pause media, dim the content with a small spinner, no input to the content. Remove it when the answer comes.
+- Server waits up to `llm_wait_seconds` (8) for the LLM. On timeout or LLM error, it answers `challenge`, source `default`, no reason, `ttl_seconds: 60`, `llm_pending: true`, and keeps the LLM call running. When the LLM answers, the server sends `invalidate_cache {keys: [subject_key]}` on the stream; the client checks again and gets the cached LLM answer.
+- Client timeout `check_timeout_seconds` (12) or no network: use the last cached decision for this key if it is younger than `stale_cache_max_seconds`, else `offline_default_action`. Local fallback decisions: source `default`, `check_id: null`, cache 60 s.
+- A `challenge` the kid continued stays accepted until the cache entry expires (no repeat challenge on each focus).
+
+## Usage
+
+`POST /usage`
+
+Request: `{sent_at, segments: [{id, subject, started_at, ended_at, open}]}` → `200 {accepted: <n>}`
+
+- A segment = continuous on-screen time of one subject on this device. The server upserts by `id`: the client sends the open segment again with a later `ended_at` every `segment_flush_seconds`, then once more with `open: false`.
+- On-screen means all of:
+  - screen unlocked, display awake, no screensaver, user session active (not fast-user-switched away);
+  - app: it is frontmost; web: Chrome is frontmost, the subject is the active tab of the focused Chrome window;
+  - not idle. Idle = no keyboard/mouse input for `idle_seconds` AND no media playing (web: the tab is audible or has a playing `<video>`; app: the app holds a `PreventUserIdleDisplaySleep` power assertion). When idle starts, the open segment ends at the last input time.
+- Subject change closes the open segment and opens a new one. Both are sent at once (the live page updates in about 1 s).
+- Chrome frontmost with no focused window or no extension state: no segment.
+- Exempt system UI (see architecture) gives no segment and no check.
+- Offline: queue segments on disk (max 7 days), send in batches of up to 500 when back online, oldest first.
+
+## Challenge response
+
+`POST /challenge-responses`
+
+Request: `{id, check_id?, subject, choice: "continue"|"go_back", at, sent_at}` → `204`. The server notifies parents on `continue` (debounced per kid and subject, 10 min).
+
+## Access request
+
+`POST /access-requests`: from the block screen ("Ask a parent"). Bypasses the LLM.
+
+Request: `{id, check_id?, subject, message?}` (`message` max 300 chars) → `201 {request_id, status: "pending", expires_at}`. Same `id` twice → same request. Unanswered requests expire after 60 min.
+
+`GET /access-requests/{request_id}` → `{request_id, status: "pending"|"approved"|"denied"|"expired", grant?: {ends_at, scope}}`. Use after a stream reconnect for requests still shown as pending.
+
+`grant.scope`: `{kind: "subject"|"app"|"domain"|"youtube_channel"|"group", value, label}`.
+
+## Stream
+
+`GET /stream` (SSE, `Accept: text/event-stream`). Server events (`event:` name, `data:` JSON):
+
+| Event | Data | Client action |
+|---|---|---|
+| `hello` | `{config_version, server_time}` | refetch config if version changed; clear decision cache; refresh pending requests |
+| `invalidate_cache` | `{keys?: [subject_key], all?: bool}` | drop those entries; re-check the subject on screen if dropped |
+| `config_changed` | `{config_version}` | refetch config |
+| `request_resolved` | `{request_id, status, grant?}` | update the block screen; on approve, re-check |
+| `unpaired` | `{}` | as `401 device_revoked` |
+
+- Server sends a comment line `: ping` every 25 s. Client reconnects when nothing arrives for 60 s.
+- Reconnect backoff: 1 s, 2 s, 5 s, 10 s, 30 s max. No `Last-Event-ID` replay: `hello` resets client state.
+- Rule or grant changes make the server send `invalidate_cache {all: true}` to affected devices.
+
+## Heartbeat
+
+`POST /heartbeat` every `heartbeat_seconds`.
+
+Request:
+
+```json
+{
+  "sent_at": "…",
+  "session_id": "…",
+  "state": {
+    "screen": "active|locked|asleep",
+    "idle": false,
+    "subject_key": "web:https://www.youtube.com/watch?v=abc",
+    "extension": {"status": "ok|missing|unknown", "version": "1.2.0", "instances": 1},
+    "queue_length": 0
+  }
+}
+```
+
+Response 200: `{server_time, config_version}`. Updates `device.last_seen_at`; not stored as an event.
+
+## Events
+
+`POST /events`: lifecycle and tamper. Request `{sent_at, events: [{id, type, at, session_id, data}]}` → `200 {accepted}`. Upsert by `id`. Queue offline like segments; send lifecycle events before segments.
+
+`session_id`: new UUID at each app launch.
+
+| Type | `data` | When |
+|---|---|---|
+| `started` | `{client_version, os_version, boot_time, previous_run: {session_id?, last_alive_at?, clean_exit: bool}}` | at launch, after config |
+| `stopping` | `{reason: "quit"\|"signal"\|"logout"\|"shutdown"\|"update"}` | app exit (`applicationWillTerminate`, SIGTERM handler, `NSWorkspace.willPowerOffNotification`); send with a 2 s timeout, also keep it queued |
+| `sleep` | `{}` | `NSWorkspace.willSleepNotification` |
+| `wake` | `{}` | `NSWorkspace.didWakeNotification` |
+| `extension_missing` | `{since}` | Chrome frontmost and no extension instance reported a focused window for `extension_missing_seconds` |
+| `extension_ok` | `{version}` | first good extension state after `extension_missing` |
+| `unpair` | `{}` | user unpaired from the menu (needs no parent approval; the parent is notified) |
+
+`clean_exit`: the client writes a "running" marker at launch and removes it after sending `stopping`. Marker present at launch → `clean_exit: false`. Same `boot_time` as the previous run + `clean_exit: false` = app killed; different `boot_time` = Mac crashed or lost power. The server shows both, notifies `killed` for both.
+
+## Updates (not under `/api`)
+
+Sparkle feed: `{server_url}/updates/macos/appcast.xml`. No auth.
+
+## Changes
+
+- 2026-12-03: v1 first version.

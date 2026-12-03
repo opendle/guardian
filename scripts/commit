@@ -1,0 +1,33 @@
+#!/bin/sh
+# Path-limited commit + push for parallel agents in one checkout.
+# Usage: scripts/commit "Message in STE" <path> [<path>...]
+# Commits only the given paths (new, changed and deleted files under them), then pushes main.
+set -eu
+[ $# -ge 2 ] || { echo "usage: scripts/commit \"message\" <path>..." >&2; exit 2; }
+msg=$1; shift
+cd "$(git rev-parse --show-toplevel)"
+
+retry() {
+  n=0
+  until out=$("$@" 2>&1); do
+    case $out in
+      *index.lock*|*"cannot lock ref"*)
+        n=$((n + 1)); [ $n -le 20 ] || { echo "$out" >&2; return 1; }
+        sleep 0.5 ;;
+      *) echo "$out" >&2; return 1 ;;
+    esac
+  done
+  [ -z "$out" ] || echo "$out"
+}
+
+retry git add -- "$@"
+if git diff --cached --quiet -- "$@"; then
+  echo "commit: nothing to commit in: $*" >&2; exit 1
+fi
+retry git commit -m "$msg" -- "$@"
+
+n=0
+until git push origin main; do
+  n=$((n + 1)); [ $n -le 3 ] || { echo "commit: push failed; commit is local. Do not rebase or reset. Report it." >&2; exit 1; }
+  sleep 2
+done

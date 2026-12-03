@@ -1,0 +1,1 @@
+{"direction": "app_to_ext", "message": {"type": "request_resolved", "request_id": "0193a6c7-0000-7000-8000-000000000002", "status": "approved", "grant": {"ends_at": "2026-12-03T18:40:00.000Z", "scope": {"kind": "domain", "value": "roblox.com", "label": "roblox.com"}}}}

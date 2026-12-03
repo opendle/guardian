@@ -1,0 +1,1 @@
+{"direction": "app_to_ext", "message": {"type": "hello_ack", "reply_to": "1", "app_version": "1.0.0", "extension_version": "1.0.0", "paired": true, "timing": {"pending_ui_delay_ms": 400}}}

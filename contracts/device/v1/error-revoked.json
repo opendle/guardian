@@ -1,0 +1,5 @@
+{
+  "method": "POST",
+  "path": "/api/device/v1/heartbeat",
+  "response": {"status": 401, "body": {"error": {"code": "device_revoked", "message": "This device was removed."}}}
+}

@@ -1,0 +1,1 @@
+{"direction": "app_to_ext", "message": {"type": "error", "reply_to": "2", "code": "not_paired", "message": "The Mac app is not paired."}}

@@ -1,0 +1,16 @@
+{
+  "method": "POST",
+  "path": "/api/device/v1/heartbeat",
+  "request": {
+    "sent_at": "2026-12-03T18:05:00.000Z",
+    "session_id": "0193a6c0-0000-7000-8000-0000000000aa",
+    "state": {
+      "screen": "active",
+      "idle": false,
+      "subject_key": "web:https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      "extension": {"status": "ok", "version": "1.0.0", "instances": 1},
+      "queue_length": 0
+    }
+  },
+  "response": {"status": 200, "body": {"server_time": "2026-12-03T18:05:00.210Z", "config_version": 42}}
+}

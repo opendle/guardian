@@ -1,0 +1,1 @@
+{"direction": "ext_to_app", "message": {"type": "challenge_response", "id": "3", "tab_id": 812, "check_id": "0193a6c3-0000-7000-8000-000000000003", "subject": {"kind": "web", "url": "https://www.youtube.com/watch?v=xyz123", "title": "Last To Leave Wins $1,000,000 - YouTube", "meta": {"site": "youtube", "page": "watch", "video_id": "xyz123"}}, "choice": "go_back"}}

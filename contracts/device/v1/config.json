@@ -1,0 +1,20 @@
+{
+  "method": "GET",
+  "path": "/api/device/v1/config",
+  "response": {"status": 200, "body": {
+    "config_version": 42,
+    "device": {"id": "0193a6c2-5b1e-7c4e-9f0a-2d6f1b8e4a10", "name": "Alice MacBook"},
+    "kid": {"id": "0193a6c2-1111-7c4e-9f0a-2d6f1b8e4a10", "name": "Alice"},
+    "timing": {
+      "heartbeat_seconds": 60,
+      "segment_flush_seconds": 15,
+      "idle_seconds": 120,
+      "extension_missing_seconds": 20,
+      "check_timeout_seconds": 12,
+      "pending_ui_delay_ms": 400,
+      "max_ttl_seconds": 900,
+      "stale_cache_max_seconds": 86400
+    },
+    "offline_default_action": "challenge"
+  }}
+}

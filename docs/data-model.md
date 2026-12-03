@@ -1,0 +1,78 @@
+# Data model
+
+SQLite via SQLAlchemy 2 + Alembic. Owner: server agent. This is the logical model; column names may differ, meaning may not.
+
+Conventions: primary keys are UUID strings unless noted. Times are UTC (`*_at`). Local times (`HH:MM`) use `settings.timezone`. Secrets (tokens, codes) are stored as SHA-256 hashes. `JSON` = SQLite JSON text.
+
+## People and auth
+
+**adult**: `id`, `name`, `created_at`.
+
+**passkey**: `id`, `adult_id`, `credential_id` (bytes, unique), `public_key` (bytes), `sign_count`, `transports` (JSON), `label` (from the user agent at creation), `created_at`, `last_used_at`.
+
+**invite**: `id`, `token_hash` (unique), `name` (the new adult name), `created_by_adult_id?` (null = CLI), `expires_at` (24 h), `used_at?`, `adult_id?` (set when used).
+
+**session**: `id_hash` (PK), `adult_id`, `created_at`, `expires_at`, `last_seen_at`, `user_agent`.
+
+**push_subscription**: `id`, `adult_id`, `endpoint` (unique), `p256dh`, `auth`, `user_agent`, `created_at`, `last_success_at?`, `failure_count`.
+
+## Kids and devices
+
+**kid**: `id`, `name`, `birthdate` (date), `instructions` (text, to the LLM), `color` (UI accent), `created_at`. Age is computed from `birthdate`; the birthdate never goes to the LLM.
+
+**device**: `id`, `kid_id`, `name`, `platform` (`macos`), `token_hash?` (unique), `pairing_code_hash?`, `pairing_expires_at?`, `paired_at?`, `revoked_at?`, `client_version?`, `os_version?`, `hardware_model?`, `extension_version?`, `session_id?` (current app session), `boot_time?`, `last_seen_at?`, `last_state` (JSON, last heartbeat state), `created_at`. A new pairing code replaces the old one; pairing sets `token_hash` and clears the code.
+
+**device_event**: `id` (client UUID, PK), `device_id`, `session_id`, `type` (`started|stopping|sleep|wake|extension_missing|extension_ok|unpair`), `at`, `received_at`, `data` (JSON).
+
+**alert**: `id`, `device_id`, `kind` (`quit|silent|killed|extension_missing`), `opened_at`, `closed_at?`, `notified_at?`, `data` (JSON). At most one open alert per (device, kind).
+
+## Rules
+
+**group**: `id`, `name` (unique), `color`, `seed_key?` (stable key of a seeded group), `created_at`.
+
+**matcher**: `id`, `group_id`, `kind` (`app|domain|url_prefix|url_pattern|youtube_channel`), `value`, `label?` (display name, for example the channel name). Unique (`group_id`, `kind`, `value`).
+
+**policy**: `id`, `group_id`, `all_kids` (bool), `enabled` (bool), `created_at`.
+
+**policy_kid**: (`policy_id`, `kid_id`) PK. Used when `all_kids = false`.
+
+**schedule_entry**: `id`, `policy_id`, `weekdays` (int bitmask, Mon = 1 … Sun = 64), `start` (`HH:MM`), `end` (`HH:MM`; `end <= start` crosses midnight; `00:00`–`00:00` = all day), `action` (`allow|block|challenge|llm`).
+
+**usage_limit**: `id`, `policy_id`, `period` (`day|week|month`), `challenge_after_minutes?`, `block_after_minutes?` (at least one set).
+
+**grant**: `id`, `kid_id`, `scope_kind` (`subject|app|domain|youtube_channel|group`), `scope_value` (subject key, bundle ID, domain, channel ID or group ID), `label`, `starts_at`, `ends_at`, `created_by_adult_id`, `access_request_id?`.
+
+**settings** (single row, `id = 1`):
+
+| Field | Default |
+|---|---|
+| `timezone` | `TZ` env or `UTC` |
+| `global_instructions` | empty |
+| `default_app_action` | `allow` |
+| `default_web_action` | `allow` |
+| `offline_default_action` | `challenge` |
+| `llm_wait_seconds` | 8 |
+| `silent_after_minutes` | 5 |
+| `extension_missing_seconds` | 20 |
+| `idle_seconds` | 120 |
+| `notify_challenge_continue` | true |
+| `notify_device_alerts` | true |
+| `config_version` | int, +1 on any change that devices must refetch |
+
+## Activity
+
+**subject**: `id`, `key` (unique, `app:<bundle_id>` or `web:<url>`), `kind`, `bundle_id?`, `app_name?`, `url?`, `host?`, `title?`, `description?`, `meta` (JSON), `first_seen_at`, `last_seen_at`. Updated with the latest details on each check or segment.
+
+**segment**: `id` (client UUID, PK), `device_id`, `kid_id`, `subject_id`, `started_at`, `ended_at`, `open` (bool), `updated_at`. Index (`kid_id`, `started_at`). Usage and history read only this table.
+
+**check** (decision log): `id`, `device_id`, `kid_id`, `subject_id`, `decision`, `source`, `reason?`, `parent_note?`, `ttl_seconds`, `trace` (JSON: matched groups, active rules with their actions, usage numbers, LLM cache hit), `llm_pending` (bool), `latency_ms`, `created_at`.
+
+**llm_answer** (LLM cache): `id`, `kid_id`, `subject_key`, `instructions_hash`, `decision`, `kid_reason`, `parent_note`, `model`, `latency_ms`, `created_at`, `expires_at` (local midnight). Unique (`kid_id`, `subject_key`, `instructions_hash`).
+
+**challenge_response**: `id` (client UUID), `check_id?`, `device_id`, `kid_id`, `subject_id`, `choice` (`continue|go_back`), `at`.
+
+**access_request**: `id` (client UUID), `kid_id`, `device_id`, `subject_id`, `check_id?`, `message?`, `status` (`pending|approved|denied|expired`), `created_at`, `expires_at`, `resolved_at?`, `resolved_by_adult_id?`, `grant_id?`.
+
+## Retention
+
+Keep segments, checks and events for 400 days (year-over-year stats). Delete expired invites, sessions and pairing codes daily.

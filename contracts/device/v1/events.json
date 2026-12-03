@@ -1,0 +1,13 @@
+{
+  "method": "POST",
+  "path": "/api/device/v1/events",
+  "request": {
+    "sent_at": "2026-12-03T18:00:01.000Z",
+    "events": [
+      {"id": "0193a6c5-0000-7000-8000-000000000001", "type": "started", "at": "2026-12-03T18:00:00.500Z", "session_id": "0193a6c0-0000-7000-8000-0000000000aa", "data": {"client_version": "1.0.0", "os_version": "27.2", "boot_time": "2026-12-03T07:12:00.000Z", "previous_run": {"session_id": "0193a6c0-0000-7000-8000-000000000099", "last_alive_at": "2026-12-03T17:58:00.000Z", "clean_exit": false}}},
+      {"id": "0193a6c5-0000-7000-8000-000000000002", "type": "extension_missing", "at": "2026-12-03T18:00:30.000Z", "session_id": "0193a6c0-0000-7000-8000-0000000000aa", "data": {"since": "2026-12-03T18:00:10.000Z"}},
+      {"id": "0193a6c5-0000-7000-8000-000000000003", "type": "stopping", "at": "2026-12-03T21:00:00.000Z", "session_id": "0193a6c0-0000-7000-8000-0000000000aa", "data": {"reason": "shutdown"}}
+    ]
+  },
+  "response": {"status": 200, "body": {"accepted": 3}}
+}

@@ -1,0 +1,47 @@
+.env
+.env.*
+!.env.example
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Python (server)
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+server/.data/
+
+# Node (web, extension)
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+
+# macOS app
+macos/*.xcodeproj/
+macos/build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+macos/Config/Local.xcconfig
+
+# Deploy
+deploy/data/
+
+# Signing material (never commit)
+*.p8
+*.p12
+*.cer
+*.mobileprovision
+*sparkle_private*
+*.pem

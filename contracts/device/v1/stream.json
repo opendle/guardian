@@ -1,0 +1,11 @@
+{
+  "path": "/api/device/v1/stream",
+  "events": [
+    {"event": "hello", "data": {"config_version": 42, "server_time": "2026-12-03T18:00:02.000Z"}},
+    {"event": "invalidate_cache", "data": {"keys": ["web:https://www.youtube.com/watch?v=xyz123"]}},
+    {"event": "invalidate_cache", "data": {"all": true}},
+    {"event": "config_changed", "data": {"config_version": 43}},
+    {"event": "request_resolved", "data": {"request_id": "0193a6c7-0000-7000-8000-000000000001", "status": "approved", "grant": {"ends_at": "2026-12-03T19:05:00.000Z", "scope": {"kind": "app", "value": "com.apple.Safari", "label": "Safari"}}}},
+    {"event": "unpaired", "data": {}}
+  ]
+}

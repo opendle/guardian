@@ -1,0 +1,156 @@
+# Architecture
+
+Product requirements: [spec.md](spec.md). Contracts: [device-protocol.md](device-protocol.md), [extension-protocol.md](extension-protocol.md), [data-model.md](data-model.md). Example payloads: [`contracts/`](../contracts).
+
+## System
+
+```
+ Parent phone/PC            Home server (Docker)               Kid Mac
+ ┌──────────────┐  HTTPS  ┌───────────────────────────┐ HTTPS ┌─────────────────────────┐
+ │ PWA (web/)   │◀───────▶│ reverse proxy (parent)    │◀─────▶│ Mac app (macos/)        │
+ │ passkeys     │ /api    │  └▶ server/ :8787         │ /api/ │  menu-bar agent         │
+ │ web push     │ SSE     │     FastAPI, SQLite /data │ device│  LaunchAgent, KeepAlive │
+ └──────────────┘         │     serves web/dist       │ /v1   │  ws 127.0.0.1:47800     │
+                          │     /updates (Sparkle)    │ SSE   │          ▲              │
+                          │     ──▶ LLM endpoint      │       │  Chrome extension       │
+                          └───────────────────────────┘       │  (extension/)           │
+                                                              └─────────────────────────┘
+```
+
+- The server owns all decisions, rules, history and notifications. Clients do not know rules.
+- The Mac app is the only paired device identity. The extension talks only to the Mac app.
+- One Docker image, one process, one SQLite file. No external services except the LLM endpoint.
+
+## Components
+
+| Dir | Stack | Owner agent |
+|---|---|---|
+| `server/` | Python 3.13, uv, FastAPI, SQLAlchemy 2, Alembic, SQLite, py_webauthn, pywebpush, `openai` SDK, ruff, pyright, pytest | server |
+| `deploy/` | Dockerfile, docker-compose, `.env.example` | server |
+| `web/` | React, Vite, TypeScript, PWA (manifest + service worker), `openapi-typescript`, Vitest, Playwright, pnpm | web |
+| `macos/` | Swift 6, SwiftUI, XcodeGen (`project.yml`), Sparkle 2, Network.framework | mac |
+| `extension/` | Chrome MV3, TypeScript, esbuild, Vitest, Playwright (Chromium), pnpm | extension |
+| `docs/`, `contracts/` | Shared contracts | all (see AGENTS.md) |
+
+`web/` and `extension/` have separate lockfiles on purpose (no root pnpm workspace): parallel agents never edit the same lockfile.
+
+## Server
+
+- Package `pcserver` in `server/src/pcserver/`, project name `pc-server`. Console scripts: `pc-server` (run migrations, then serve on `PORT`, default 8787) and `pc-admin` (admin CLI).
+- `pc-admin invite --name "Vincent"` prints a one-time magic link `{PUBLIC_URL}/invite/<token>` (24 h). The link opens passkey registration and creates the adult.
+- Routes:
+  - `/api/device/v1/*`: device protocol (bearer device token).
+  - `/api/*`: parent API (session cookie). OpenAPI at `/api/openapi.json`. Snapshot committed at `server/openapi.json` (`make -C server openapi`). `web/` generates its types from that file.
+  - `/api/live`: parent SSE stream for the real-time page (events `snapshot`, `activity`, `alert`, `request`).
+  - `/updates/*`: static files from `$DATA_DIR/updates/` (Sparkle appcast and zips). No auth.
+  - `/healthz`: liveness.
+  - Everything else: `web/dist` (`WEB_DIST`), SPA fallback to `index.html`.
+- `$DATA_DIR` (`/data` in Docker, `server/.data/` in dev): `app.db`, `secret_key`, `vapid_private.pem`, `vapid_public.txt` (all auto-generated on first start), `updates/macos/`.
+- Config (env): `PUBLIC_URL`, `DATA_DIR`, `PORT`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `TZ`, `LOG_LEVEL`. In dev the server also reads the repo-root `.env`.
+- Auth: passkeys only (py_webauthn). RP ID = host of `PUBLIC_URL`; origin = `PUBLIC_URL`. Session cookie `pc_session` (HttpOnly, SameSite=Lax, Secure when `PUBLIC_URL` is https), 90 days, sliding. In dev `PUBLIC_URL=http://localhost:5173` (WebAuthn accepts http on localhost; Vite proxies `/api` so the origin matches).
+- Web Push: VAPID keys in `$DATA_DIR`, `sub` = `PUBLIC_URL`. Delete subscriptions on 404/410. Notification payload: `{type, title, body, url}`; tap opens `url` in the PWA. iOS has no action buttons: approve/deny happens on the opened page.
+- Behind the reverse proxy: trust `X-Forwarded-For/Proto`. SSE responses send `Cache-Control: no-cache` and `X-Accel-Buffering: no`; the proxy must not buffer them.
+- `GET /api/chrome-policy.mobileconfig` (parent auth): a configuration profile for `com.google.Chrome` that the parent installs by hand on the kid Mac (System Settings > Device Management). Policies (all honored without MDM):
+  - `IncognitoModeAvailability = 1` (disabled)
+  - `BrowserGuestModeEnabled = false`
+  - `BrowserAddPersonEnabled = false`
+  - `ExtensionDeveloperModeSettings = 0` (developer mode allowed: the extension is loaded unpacked)
+  - Not set: `ExtensionInstallForcelist` (ignored for off-store extensions without MDM), `DeveloperToolsAvailability` (see Open issues).
+
+## Rules engine
+
+Input: kid, subject (see device protocol), now (in `settings.timezone`). Output: decision, source, kid-facing reason, parent note, TTL.
+
+### Concepts
+
+- **Group**: a named tag. A subject can be in many groups.
+- **Matcher** (belongs to one group), kinds:
+  - `app`: bundle ID, exact; a trailing `.*` matches a prefix (`com.openai.*`).
+  - `domain`: host equals the value or ends with `.value` (`youtube.com` matches `www.youtube.com`).
+  - `url_prefix`: canonical URL starts with the value.
+  - `url_pattern`: glob on the canonical URL, `*` = any chars.
+  - `youtube_channel`: `meta.channel_id` equals the value (display name stored for the UI).
+- **Policy**: belongs to one group; applies to all kids or to a chosen set. Holds schedule entries and usage limits. Disabled policies are ignored.
+- **Schedule entry**: weekdays + `start`–`end` local time + action `allow|block|challenge|llm`. `end <= start` means the window crosses midnight; the weekday is the day of `start`. `00:00–00:00` = all day.
+- **Usage limit**: period `day|week|month` (week starts Monday, local time), `challenge_after_minutes` and/or `block_after_minutes`. Usage = on-screen minutes of the kid (sum over all devices) on subjects that match the group, in the current period.
+- **Default actions** (settings): `default_app_action`, `default_web_action`. Values `allow|block|challenge|llm`. Seed: `allow`, `allow`.
+- **Grant**: created when a parent approves an access request. Allows the subject (or a wider scope) until `ends_at`.
+
+### Evaluation
+
+1. Active grant matches the subject → `allow`, source `grant`. Stop.
+2. G = groups with a matcher that matches the subject.
+3. A = actions from policies of G that apply to the kid: each schedule entry active now gives its action; each usage limit gives `block` if usage ≥ `block_after`, else `challenge` if usage ≥ `challenge_after`.
+4. A empty → A = {default action for the subject kind}; source `default`. Otherwise source `rule`.
+5. R = A without `llm`. Order: `block` > `challenge` > `allow`.
+   - `block` ∈ R → `block`. The LLM does not run.
+   - `llm` ∈ A → run the LLM (or use its cache). Final = most restrictive of R ∪ {LLM result}. Source `llm` if the LLM result is the final value, else `rule`/`default`.
+   - Else final = most restrictive of R (empty R cannot occur here).
+6. Reason: kid-facing text from the LLM, or a generated text for rules ("Games are blocked until 18:00.", "YouTube limit reached for today.").
+7. TTL = min(900, seconds to the next schedule boundary of any policy of G, seconds until the nearest usage threshold of G is crossed at continuous use, seconds to grant end, seconds to LLM cache expiry). Floor 5 s.
+
+Every check is logged with the matched groups and rules (decision log), so the parent UI can explain each decision.
+
+### Seed data (first start)
+
+| Group | Matchers | Policy (all kids) |
+|---|---|---|
+| System | `com.apple.finder`, `com.apple.systempreferences`, `com.apple.Preview`, `com.apple.ActivityMonitor` | all day `allow` |
+| Other browsers | `com.apple.Safari`, `org.mozilla.firefox`, `company.thebrowser.Browser`, `com.microsoft.edgemac`, `com.brave.Browser`, `com.operasoftware.Opera`, `com.vivaldi.Vivaldi`, `com.kagi.kagimacOS`, `org.torproject.torbrowser`, `org.chromium.Chromium`, `com.google.Chrome.beta`, `com.google.Chrome.dev`, `com.google.Chrome.canary` | all day `block` |
+| YouTube | domain `youtube.com`, domain `youtu.be` | all day `llm` |
+| AI chat | `com.openai.chat`, `com.anthropic.claudefordesktop`, domain `chatgpt.com`, domain `claude.ai`, domain `gemini.google.com` | none |
+
+Only Chrome is watched at page level, so other browsers are blocked by default.
+
+## LLM
+
+- OpenAI-compatible Chat Completions via the `openai` SDK (`base_url=LLM_BASE_URL`). Structured output (`response_format` JSON schema); if the endpoint rejects it, parse JSON from the text.
+- Input (one user message, JSON): kid `{name, age, instructions}`, `global_instructions`, `now` (local time, weekday), subject (all fields), matched groups, today summary: total on-screen minutes, top 20 subjects by time (app name or host + minutes), YouTube videos today `{title, channel_name, minutes}`, minutes today on this subject's host or app.
+- Output: `{decision: "allow"|"challenge"|"block", kid_reason: string (≤ 160 chars, English, addressed to the kid), parent_note: string (≤ 300 chars)}`.
+- Cache: key = (kid, subject key, hash of kid + global instructions). Valid until local midnight (the day history changes the answer). Concurrent checks for the same key share one LLM call.
+- Server waits up to `llm_wait_seconds` (settings, default 8). On timeout or error, see device protocol `/check`.
+
+## Device lifecycle and alerts
+
+Server-side alert kinds (one open alert per device and kind; push to parents on open):
+
+| Kind | Opens when | Closes when |
+|---|---|---|
+| `quit` | `stopping` with reason `quit` or `signal` | next `started` |
+| `silent` | no heartbeat for `silent_after_minutes` (default 5) and last lifecycle event is not `stopping` or `sleep` | next heartbeat |
+| `killed` | `started` with `previous_run.clean_exit = false` | at once (event alert) |
+| `extension_missing` | `extension_missing` event | `extension_ok` event |
+
+`stopping` with reason `shutdown` or `logout`, and `sleep`, give no push; the parent UI shows the device as off.
+
+## Updates
+
+- Mac app: Sparkle 2. The feed URL is set at runtime (`{server_url}/updates/macos/appcast.xml`) from the paired server URL. `SUPublicEDKey` is in `Info.plist`; the EdDSA private key stays in the parent Mac keychain (Sparkle `generate_keys`), never in git.
+- `macos/scripts/release.sh`: build Release, sign, notarize, zip, `generate_appcast`, copy to `RELEASE_DEST` (local path or rsync target, for example `server:/srv/pc/data/updates/macos`).
+- Signing: needs a **Developer ID Application** certificate. Today only "Apple Development" and "Apple Distribution" exist on the parent Mac: the parent must create the Developer ID Application certificate (developer.apple.com > Certificates) and a `notarytool` keychain profile. Until then, release builds use Apple Development signing without notarization; the parent removes the quarantine flag once at first install (`xattr -dr com.apple.quarantine`). Sparkle updates do not add quarantine.
+- Extension: shipped inside the Mac app bundle (see extension protocol). No separate channel.
+
+## Mac app
+
+- Bundle ID `io.github.tubededentifrice.ParentalControl`; dev builds `io.github.tubededentifrice.ParentalControl.dev`, display name "Parental Control Dev". Separate Application Support dir, defaults, Keychain items and localhost port (prod 47800, dev 47801).
+- `LSUIElement`, menu-bar item (status, kid name, server, pairing). No Quit item. Started by an `SMAppService` LaunchAgent with `KeepAlive`.
+- Enforcement UI: app block and challenge = native overlay window over the screen while the app is frontmost; "Go back" hides the app. Chrome block/challenge are drawn by the extension; `extension_missing` is a native overlay over Chrome.
+- Never checked, never recorded (system UI): the app itself, `com.apple.loginwindow`, `com.apple.ScreenSaver.Engine`, `com.apple.dock`, `com.apple.SecurityAgent`, `com.apple.UserNotificationCenter`, `com.apple.Spotlight`, `com.apple.controlcenter`, `com.apple.notificationcenterui`.
+- Chrome (`com.google.Chrome`) is never checked as an app: it is checked per page through the extension.
+- Dev safety: dev builds never register the LaunchAgent and enforce only on bundle IDs in `PC_DEV_ENFORCE` (default `com.apple.TextEdit`) and in Chrome for Testing profiles. They never install anything into the developer's Chrome.
+
+## Decisions log
+
+Add one line per architecture decision change: `YYYY-MM-DD: decision (why)`.
+
+- 2026-12-03: XcodeGen for the Mac project: text `project.yml`, generated `.xcodeproj` not committed; xcodebuild handles Sparkle embedding, signing and entitlements better than a SwiftPM bundle script.
+- 2026-12-03: Makefiles (GNU make is preinstalled; `just` is not). Root Makefile only delegates to component Makefiles, so component agents never edit the same file.
+- 2026-12-03: Server → device channel is SSE (one-way is enough, works through proxies, simple in URLSession). Mac app ⇄ extension channel is a WebSocket (it keeps the MV3 service worker alive).
+- 2026-12-03: Extension token and port come from `config.json`, written by the Mac app into the installed extension folder. No first-contact handshake.
+
+## Open issues
+
+- `DeveloperToolsAvailability = 2` would stop kids from removing in-page overlays with DevTools, but it may also turn off developer mode and with it the unpacked extension. Test on a kid Mac with `ExtensionDeveloperModeSettings = 0` before adding it to the profile.
+- Offline use: a kid can turn off Wi-Fi to use apps. The client then uses stale decisions or `offline_default_action`; the server sees `silent`. No stronger rule for now.
+- The parent must load the unpacked extension once per Chrome profile by hand. Existing profiles without the extension are caught by `extension_missing`.
+- No Developer ID Application certificate yet: no notarization (see Updates).

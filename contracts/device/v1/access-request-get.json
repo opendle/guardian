@@ -1,0 +1,5 @@
+{
+  "method": "GET",
+  "path": "/api/device/v1/access-requests/0193a6c7-0000-7000-8000-000000000001",
+  "response": {"status": 200, "body": {"request_id": "0193a6c7-0000-7000-8000-000000000001", "status": "approved", "grant": {"ends_at": "2026-12-03T19:05:00.000Z", "scope": {"kind": "app", "value": "com.apple.Safari", "label": "Safari"}}}}
+}

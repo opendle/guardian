@@ -1,0 +1,6 @@
+{
+  "method": "POST",
+  "path": "/api/device/v1/challenge-responses",
+  "request": {"id": "0193a6c6-0000-7000-8000-000000000001", "check_id": "0193a6c3-0000-7000-8000-000000000001", "subject": {"kind": "app", "bundle_id": "com.openai.chat", "app_name": "ChatGPT"}, "choice": "continue", "at": "2026-12-03T18:04:09.000Z", "sent_at": "2026-12-03T18:04:09.100Z"},
+  "response": {"status": 204}
+}

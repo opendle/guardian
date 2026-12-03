@@ -1,0 +1,76 @@
+# Extension protocol v1
+
+Contract between the Chrome extension and the Mac app on the same Mac. The extension never talks to the server. Example messages: [`contracts/extension/v1/`](../contracts/extension/v1). Change procedure: `.claude/skills/api-contract-change`.
+
+## Install and update
+
+- The Mac app bundle contains the built extension at `Contents/Resources/ChromeExtension/`.
+- At launch, if the bundled `manifest.json` version differs from the installed one, the Mac app copies it to `~/Library/Application Support/<bundle_id>/ChromeExtension/` (write to a temp dir, then swap with rename). It then writes `config.json` into that folder.
+- The parent loads that folder once in Chrome (`chrome://extensions` > Developer mode > Load unpacked). The Mac app menu has "Show extension folder" for this.
+- `manifest.json` has a fixed `key`, so the extension ID is stable: `EXTENSION_ID = <set by the extension agent>`. The Mac app accepts only this origin.
+- Update: the Mac app sends `reload` (or `hello_ack.extension_version` is newer than the running version) → the extension calls `chrome.runtime.reload()`, which reloads the unpacked files from disk.
+
+`config.json` (written by the Mac app, read by the extension with `fetch(chrome.runtime.getURL("config.json"))`):
+
+```json
+{"port": 47800, "token": "<random 32 bytes base64url>", "channel": "prod"}
+```
+
+Dev builds: port 47801, `channel: "dev"`.
+
+## Transport
+
+- WebSocket `ws://127.0.0.1:<port>/ext/v1`. The Mac app listens on `127.0.0.1` only.
+- The Mac app rejects the upgrade when `Origin` is not `chrome-extension://<EXTENSION_ID>` (dev builds accept any `chrome-extension://` origin).
+- The service worker opens the socket at start and on `chrome.alarms` (every 30 s) if closed. It sends `heartbeat` every 10 s; this traffic also keeps the MV3 service worker alive.
+- Messages: JSON text frames `{"type": "...", ...}`. Requests carry `id` (string); the reply carries the same `id` as `reply_to`.
+- First message must be `hello` with the right token, else the Mac app closes the socket (code 4401).
+- Many Chrome profiles = many extension instances = many sockets. Each has an `instance_id` (UUID kept in `chrome.storage.local`).
+
+## Extension → Mac app
+
+| Type | Fields | Notes |
+|---|---|---|
+| `hello` | `id, token, protocol: 1, extension_version, instance_id, chrome_version` | first message |
+| `heartbeat` | `window_focused: bool` | every 10 s |
+| `state` | `window_focused: bool, tab: {tab_id, window_id, subject, media_playing: bool} \| null` | on every change: tab activated, URL or metadata changed, window focus changed, media started/stopped. `tab` = active tab of the focused window, `null` if no Chrome window is focused |
+| `check` | `id, tab_id, subject` | request a decision; reply `decision` |
+| `challenge_response` | `id, tab_id, check_id?, subject, choice: "continue"\|"go_back"` | reply `ack` |
+| `access_request` | `id, tab_id, check_id?, subject, message?` | reply `access_request_ack` |
+
+`subject` = web subject of the device protocol (canonical URL, `meta`). The extension canonicalizes URLs.
+
+When to `check`: when the active tab of the focused window shows a new subject key (navigation, SPA navigation, tab switch, window focus). On YouTube, wait until `meta.channel_id` is known (max 2 s) before the check. Background tabs are checked when they become active.
+
+## Mac app → extension
+
+| Type | Fields | Notes |
+|---|---|---|
+| `hello_ack` | `reply_to, app_version, extension_version, paired: bool, timing: {pending_ui_delay_ms}` | `extension_version` = version the app ships |
+| `decision` | `reply_to?, tab_id, subject_key, decision: "allow"\|"block"\|"challenge"\|"pending", reason?, source?, check_id?` | reply to `check`, or pushed when a decision changes (TTL re-check, `invalidate_cache`, grant). `pending` = show the pending state now |
+| `ack` | `reply_to` | |
+| `access_request_ack` | `reply_to, request_id, status, expires_at` | |
+| `request_resolved` | `request_id, status, grant?` | |
+| `recheck` | `subject_keys?: [..], all?: bool` | the extension sends `check` again for the active tab if it matches |
+| `reload` | `extension_version` | call `chrome.runtime.reload()` |
+| `error` | `reply_to?, code, message` | |
+
+The Mac app owns the decision cache, server calls, offline queue and usage segments. It builds web segments from `state` while Chrome is frontmost.
+
+## Enforcement in Chrome
+
+- `pending`: in-page overlay (closed shadow root, max z-index), dims the page, small spinner; pause all `<video>`/`<audio>`; block input.
+- `challenge`: in-page modal over the paused page: the reason if any, a short line that parents will be told, buttons **Go back** (primary) and **Continue**. Choice → `challenge_response`, then `go_back` = `history.back()`, or close the tab if there is no history.
+- `block`: redirect the tab to the extension page `blocked.html#<base64url JSON {url, subject_key, reason, check_id}>`. The page shows the reason and **Ask a parent** (optional message) and **Go back**. After `request_resolved` approved, it goes to the original URL.
+- `allow`: remove any overlay.
+- Overlays are re-added if page scripts remove them (MutationObserver).
+- Pages where scripts cannot run (`chrome://`, Chrome Web Store): `block` uses the redirect; `challenge` uses the redirect to `blocked.html` with a challenge layout.
+
+## Failure rules
+
+- Mac app unreachable for 15 s (socket closed and reconnect fails): every http(s) tab shows a block overlay "Parental Control is not running" until the socket is back. No server call.
+- Extension gone or disabled: the Mac app sees no `state`/`heartbeat` with `window_focused: true` while Chrome is frontmost for `extension_missing_seconds` → native overlay over Chrome, `extension_missing` event to the server. The overlay has one button that opens `chrome://extensions` and hides the overlay for 60 s.
+
+## Changes
+
+- 2026-12-03: v1 first version.

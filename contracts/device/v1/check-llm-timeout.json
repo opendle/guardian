@@ -1,0 +1,17 @@
+{
+  "method": "POST",
+  "path": "/api/device/v1/check",
+  "request": {
+    "subject": {"kind": "web", "url": "https://www.youtube.com/watch?v=xyz123", "title": "Last To Leave Wins $1,000,000 - YouTube", "meta": {"site": "youtube", "page": "watch", "video_id": "xyz123", "channel_id": "UCX6OQ3DkcsbYNE6H8uQQuVA", "channel_name": "MrBeast"}},
+    "sent_at": "2026-12-03T18:04:05.123Z"
+  },
+  "response": {"status": 200, "body": {
+    "check_id": "0193a6c3-0000-7000-8000-000000000003",
+    "subject_key": "web:https://www.youtube.com/watch?v=xyz123",
+    "decision": "challenge",
+    "source": "default",
+    "reason": null,
+    "ttl_seconds": 60,
+    "llm_pending": true
+  }}
+}
