@@ -66,6 +66,7 @@ clean-dev-state:
 	rm -rf "$(HOME)/Library/Application Support/$(DEV_ID)" "$(HOME)/Library/Caches/$(DEV_ID)" \
 	       "$(HOME)/Library/HTTPStorages/$(DEV_ID)" "$(HOME)/Library/Saved Application State/$(DEV_ID).savedState"
 	-defaults delete $(DEV_ID) 2>/dev/null
+	rm -f "$(HOME)/Library/Preferences/$(DEV_ID).plist"
 	-security delete-generic-password -s $(DEV_ID) -a device_token >/dev/null 2>&1
 
 clean:
