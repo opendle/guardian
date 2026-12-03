@@ -107,6 +107,15 @@ export function ago(iso: string, now = Date.now()): string {
   return dayLabel(d, today)
 }
 
+/** "since 14:02", "since yesterday 14:02", "since Mon 1 Dec". */
+export function since(iso: string, now = Date.now()): string {
+  const d = localDate(iso)
+  const today = localDate(new Date(now))
+  if (d === today) return `since ${clock(iso)}`
+  if (d === addDays(today, -1)) return `since yesterday ${clock(iso)}`
+  return `since ${dayLabel(d, today)}`
+}
+
 /** "in 12 min", "in 2 h". */
 export function until(iso: string, now = Date.now()): string {
   const s = (new Date(iso).getTime() - now) / 1000

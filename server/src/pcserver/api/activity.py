@@ -309,6 +309,8 @@ def build_timeline(
             .where(Device.kid_id == kid_id, Alert.opened_at >= a, Alert.opened_at < b)
         ).all()
         for al, dev in rows:
+            if (al.data or {}).get("asleep"):
+                continue  # a late sleep event showed this silence was sleep
             entries.append(
                 DeviceEntry(
                     id=al.id,

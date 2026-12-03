@@ -4,6 +4,7 @@ import {
   age,
   ago,
   clock,
+  since,
   dayLabel,
   dur,
   durShort,
@@ -54,6 +55,9 @@ describe("dates in the display zone", () => {
     expect(ago("2026-12-03T11:56:00Z", now)).toBe("4 min ago")
     expect(ago("2026-12-02T20:00:00Z", now)).toBe("Yesterday 21:00")
     expect(until("2026-12-03T12:10:00Z", now)).toBe("10 min left")
+    expect(since("2026-12-03T08:15:00Z", now)).toBe("since 09:15")
+    expect(since("2026-12-02T20:00:00Z", now)).toBe("since yesterday 21:00")
+    expect(since("2026-11-30T20:00:00Z", now)).toBe("since Mon 30 Nov")
   })
   it("computes age", () => {
     expect(age("2014-05-12", "2026-05-11")).toBe(11)

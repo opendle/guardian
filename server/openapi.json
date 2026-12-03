@@ -4901,6 +4901,18 @@
             ],
             "title": "Status"
           },
+          "status_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Since",
+            "description": "Start of asleep, off, stopped or silent"
+          },
           "extension": {
             "$ref": "#/components/schemas/ExtensionOut"
           },
@@ -5001,6 +5013,7 @@
           "name",
           "platform",
           "status",
+          "status_since",
           "extension",
           "client_version",
           "os_version",

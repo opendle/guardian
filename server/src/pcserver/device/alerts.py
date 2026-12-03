@@ -17,6 +17,10 @@ if TYPE_CHECKING:
     from ..state import AppState
 
 LIFECYCLE = ("started", "stopping", "sleep", "wake")
+# Asleep this long without contact: open a `silent` alert without push (the app may be blocked from the network).
+ASLEEP_SILENT_HOURS = 24
+# A `sleep` this soon after the last contact explains a `silent` alert (sleep was sent late).
+SLEEP_EXPLAINS_SILENT = timedelta(seconds=90)
 
 
 def open_alert(db: Session, device: Device, kind: str) -> Alert | None:
@@ -85,6 +89,8 @@ def apply_event(db: Session, device: Device, ev: DeviceEvent) -> list[Alert]:
             a = raise_alert(db, device, "quit", ev.at, {"reason": data.get("reason")})
             if a:
                 out.append(a)
+    elif ev.type == "sleep":
+        sleep_explains_silent(db, device, ev)
     elif ev.type == "extension_missing":
         a = raise_alert(db, device, "extension_missing", ev.at, {"since": data.get("since")})
         if a:
@@ -99,6 +105,26 @@ def apply_event(db: Session, device: Device, ev: DeviceEvent) -> list[Alert]:
             close_alert(db, device, kind, ev.at)
         out.append(event_alert(db, device, "unpaired", ev.at, {}))
     return out
+
+
+def sleep_explains_silent(db: Session, device: Device, ev: DeviceEvent) -> None:
+    """A late `sleep` (lid closed before it was sent) shows that a `silent` alert was sleep: close and mark it."""
+    a = db.scalar(
+        select(Alert)
+        .where(
+            Alert.device_id == device.id,
+            Alert.kind == "silent",
+            Alert.opened_at <= ev.at + timedelta(seconds=2),
+            Alert.opened_at >= ev.at - SLEEP_EXPLAINS_SILENT,
+        )
+        .order_by(Alert.opened_at.desc())
+        .limit(1)
+    )
+    if a is None or (a.closed_at is not None and a.closed_at < ev.at):
+        return
+    a.data = {**(a.data or {}), "asleep": True}
+    if a.closed_at is None:
+        a.closed_at = max(ev.received_at, a.opened_at)
 
 
 def notify_alerts(st: AppState, db: Session, alerts: list[Alert]) -> list[PushPayload]:
@@ -146,12 +172,20 @@ def last_lifecycle(db: Session, device_id: str) -> DeviceEvent | None:
 
 def device_status(db: Session, d: Device, now: datetime, silent_after_minutes: int) -> str:
     """pairing | online | asleep | off | stopped | silent | unpaired | revoked"""
+    return device_state(db, d, now, silent_after_minutes)[0]
+
+
+def device_state(
+    db: Session, d: Device, now: datetime, silent_after_minutes: int
+) -> tuple[str, datetime | None]:
+    """(status, since): since = start of `asleep`, `off`, `stopped` or `silent`."""
     if d.revoked_at is not None:
-        return "revoked"
+        return "revoked", None
     if d.token_hash is None:
-        return "pairing" if d.paired_at is None else "unpaired"
-    if open_alert(db, d, "quit") is not None:
-        return "stopped"
+        return ("pairing" if d.paired_at is None else "unpaired"), None
+    quit_alert = open_alert(db, d, "quit")
+    if quit_alert is not None:
+        return "stopped", quit_alert.opened_at
     ev = last_lifecycle(db, d.id)
     seen = d.last_seen_at
     if (
@@ -159,10 +193,12 @@ def device_status(db: Session, d: Device, now: datetime, silent_after_minutes: i
         and ev.type in ("stopping", "sleep")
         and (seen is None or ev.at >= seen - timedelta(seconds=2))
     ):
-        return "asleep" if ev.type == "sleep" else "off"
+        if open_alert(db, d, "silent") is not None:
+            return "silent", ev.at
+        return ("asleep" if ev.type == "sleep" else "off"), ev.at
     if seen is not None and now - seen <= timedelta(minutes=silent_after_minutes):
-        return "online"
-    return "silent" if d.paired_at else "pairing"
+        return "online", None
+    return ("silent", seen) if d.paired_at else ("pairing", None)
 
 
 def check_silent(st: AppState, db: Session) -> list[PushPayload]:
@@ -187,6 +223,19 @@ def check_silent(st: AppState, db: Session) -> list[PushPayload]:
             and d.last_seen_at
             and ev.at >= d.last_seen_at - timedelta(seconds=2)
         ):
+            if ev.type == "sleep" and now - max(ev.at, d.last_seen_at) >= timedelta(
+                hours=ASLEEP_SILENT_HOURS
+            ):
+                a = raise_alert(
+                    db,
+                    d,
+                    "silent",
+                    now,
+                    {"asleep_since": fmt_ts(ev.at), "last_seen_at": fmt_ts(d.last_seen_at)},
+                )
+                if a:
+                    a.notified_at = now  # low priority: live event and device status, no push
+                    new.append(a)
             continue
         a = raise_alert(
             db,

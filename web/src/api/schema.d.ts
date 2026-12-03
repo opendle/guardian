@@ -1289,6 +1289,11 @@ export interface components {
        * @enum {string}
        */
       status: "pairing" | "online" | "asleep" | "off" | "stopped" | "silent" | "unpaired" | "revoked"
+      /**
+       * Status Since
+       * @description Start of asleep, off, stopped or silent
+       */
+      status_since: string | null
       extension: components["schemas"]["ExtensionOut"]
       /** Client Version */
       client_version: string | null

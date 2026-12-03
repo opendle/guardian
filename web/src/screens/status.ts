@@ -1,4 +1,5 @@
 import type { Device } from "../api/types"
+import { since } from "../lib/format"
 
 export type Tone = "ok" | "warn" | "bad" | "idle"
 
@@ -30,7 +31,10 @@ export function deviceState(d: Device): { tone: Tone; label: string } {
   if (d.status === "online" && d.extension.status === "missing")
     return { tone: "bad", label: "Extension missing" }
   if (d.status === "online" && d.screen === "locked") return { tone: "idle", label: "Locked" }
-  return { tone, label: STATUS_LABEL[d.status] }
+  const label = STATUS_LABEL[d.status]
+  if (d.status_since && (d.status === "asleep" || d.status === "off" || d.status === "silent"))
+    return { tone, label: `${label} ${since(d.status_since)}` }
+  return { tone, label }
 }
 
 const ORDER: Tone[] = ["bad", "warn", "ok", "idle"]
@@ -38,7 +42,7 @@ const ORDER: Tone[] = ["bad", "warn", "ok", "idle"]
 /** Kid-level summary: the most urgent device state. */
 export function protection(devices: Device[]): { tone: Tone; label: string } {
   if (!devices.length) return { tone: "warn", label: "No device" }
-  const states = devices.map(deviceState)
+  const states = devices.map((d) => deviceState({ ...d, status_since: null }))
   states.sort((a, b) => ORDER.indexOf(a.tone) - ORDER.indexOf(b.tone))
   return states[0]!
 }

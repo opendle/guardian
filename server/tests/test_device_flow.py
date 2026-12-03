@@ -476,3 +476,47 @@ def test_limit_counts_open_segment_since_last_flush(parent: TestClient, clock: F
     clock.advance(minutes=5)
     stats = parent.get(f"/api/kids/{kid['id']}/stats").json()
     assert stats["total_seconds"] == 10 * 60 - 15 + 30
+
+
+def test_late_sleep_event_closes_silent_alert(
+    parent: TestClient, st: AppState, clock: FrozenClock, pushes: Pushes
+) -> None:
+    kid = add_kid(parent)
+    did, tok = pair_device(parent, kid["id"])
+    lid_closed = clock.now() + timedelta(seconds=30)
+    clock.advance(minutes=6)
+    tick(st)
+    assert device(parent, did)["status"] == "silent"
+    # Wake: the queued sleep event arrives with its real time.
+    body = {
+        "sent_at": fmt_ts(clock.now()),
+        "events": [{"id": "sl1", "type": "sleep", "at": fmt_ts(lid_closed), "session_id": "s1", "data": {}}],
+    }
+    parent.post("/api/device/v1/events", json=body, headers=bearer(tok))
+    d = device(parent, did)
+    assert d["open_alerts"] == [] and d["status"] == "asleep"
+    assert d["status_since"] == fmt_ts(lid_closed)
+    tl = parent.get(f"/api/kids/{kid['id']}/timeline?types=device").json()["entries"]
+    assert tl == []
+
+
+def test_long_sleep_opens_silent_alert_without_push(
+    parent: TestClient, st: AppState, clock: FrozenClock, pushes: Pushes
+) -> None:
+    subscribe(parent)
+    kid = add_kid(parent)
+    did, tok = pair_device(parent, kid["id"])
+    events(parent, tok, clock, ("sl1", "sleep", {}))
+    slept = fmt_ts(clock.now())
+    clock.advance(hours=23)
+    tick(st)
+    d = device(parent, did)
+    assert (d["status"], d["status_since"], d["open_alerts"]) == ("asleep", slept, [])
+    clock.advance(hours=1, minutes=1)
+    tick(st)
+    d = device(parent, did)
+    assert (d["status"], d["status_since"]) == ("silent", slept)
+    assert [a["kind"] for a in d["open_alerts"]] == ["silent"]
+    assert not any(p["type"] == "device_alert" for p in pushes)
+    parent.post("/api/device/v1/heartbeat", json={}, headers=bearer(tok))
+    assert device(parent, did)["status"] == "online"

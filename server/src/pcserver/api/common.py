@@ -5,12 +5,12 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..clock import fmt_ts
-from ..device.alerts import device_status, open_alert
+from ..device.alerts import device_state, open_alert
 from ..errors import not_found
 from ..hub import device_channel
 from ..llm.context import age_on
@@ -189,6 +189,7 @@ class DeviceOut(BaseModel):
     name: str
     platform: str
     status: DeviceStatus
+    status_since: str | None = Field(description="Start of asleep, off, stopped or silent")
     extension: ExtensionOut
     client_version: str | None
     os_version: str | None
@@ -207,7 +208,7 @@ def alert_out(a: Alert) -> AlertOut:
 def device_out(st: AppState, db: Session, d: Device) -> DeviceOut:
     settings = get_settings(db)
     now = st.clock.now()
-    status = device_status(db, d, now, settings.silent_after_minutes)
+    status, since = device_state(db, d, now, settings.silent_after_minutes)
     state = d.last_state or {}
     ext_state = (state.get("extension") or {}).get("status")
     if open_alert(db, d, "extension_missing") is not None:
@@ -226,6 +227,7 @@ def device_out(st: AppState, db: Session, d: Device) -> DeviceOut:
         name=d.name,
         platform=d.platform,
         status=status,  # type: ignore[arg-type]
+        status_since=ts(since),
         extension=ExtensionOut(status=ext, version=d.extension_version),  # type: ignore[arg-type]
         client_version=d.client_version,
         os_version=d.os_version,

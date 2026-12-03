@@ -125,11 +125,11 @@ Server-side alert kinds (one open alert per device and kind; push to parents on 
 | Kind | Opens when | Closes when |
 |---|---|---|
 | `quit` | `stopping` with reason `quit` or `signal` | next `started` |
-| `silent` | no heartbeat for `silent_after_minutes` (default 5) and last lifecycle event is not `stopping` or `sleep` | next heartbeat |
+| `silent` | no heartbeat for `silent_after_minutes` (default 5) and last lifecycle event is not `stopping` or `sleep`; or asleep for 24 h without contact (no push) | next heartbeat; a late `sleep` event at most 90 s after the last contact closes it and hides it from the timeline |
 | `killed` | `started` with `previous_run.clean_exit = false` | at once (event alert) |
 | `extension_missing` | `extension_missing` event | `extension_ok` event |
 
-`stopping` with reason `shutdown` or `logout`, and `sleep`, give no push; the parent UI shows the device as off.
+`stopping` with reason `shutdown` or `logout`, and `sleep`, give no push; the parent UI shows the device as off or asleep, with `status_since`.
 
 ## Updates
 
