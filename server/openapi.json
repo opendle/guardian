@@ -4580,6 +4580,14 @@
               "challenge"
             ],
             "title": "Offline Default Action"
+          },
+          "processes": {
+            "items": {
+              "$ref": "#/components/schemas/WatchedProcess"
+            },
+            "type": "array",
+            "title": "Processes",
+            "description": "Terminal commands to look for (`process` matchers)"
           }
         },
         "type": "object",
@@ -4588,7 +4596,8 @@
           "device",
           "kid",
           "timing",
-          "offline_default_action"
+          "offline_default_action",
+          "processes"
         ],
         "title": "ConfigOut"
       },
@@ -6017,7 +6026,8 @@
               "url_prefix",
               "url_pattern",
               "youtube_channel",
-              "browser"
+              "browser",
+              "process"
             ],
             "title": "Kind"
           },
@@ -6057,7 +6067,8 @@
               "url_prefix",
               "url_pattern",
               "youtube_channel",
-              "browser"
+              "browser",
+              "process"
             ],
             "title": "Kind"
           },
@@ -6104,7 +6115,8 @@
             "enum": [
               "app",
               "domain",
-              "youtube_channel"
+              "youtube_channel",
+              "process"
             ],
             "title": "Kind"
           },
@@ -7280,6 +7292,30 @@
             ],
             "title": "Is Browser"
           },
+          "process": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Process"
+          },
+          "process_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Process Name"
+          },
           "url": {
             "anyOf": [
               {
@@ -7375,6 +7411,29 @@
               }
             ],
             "title": "App Name"
+          },
+          "process": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Process",
+            "description": "Terminal command that runs in the app"
+          },
+          "process_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Process Name"
           },
           "url": {
             "anyOf": [
@@ -7692,6 +7751,24 @@
           "credential"
         ],
         "title": "VerifyIn"
+      },
+      "WatchedProcess": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "label"
+        ],
+        "title": "WatchedProcess"
       },
       "YouTubeInfo": {
         "properties": {

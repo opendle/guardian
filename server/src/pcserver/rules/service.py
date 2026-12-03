@@ -10,7 +10,7 @@ from sqlalchemy import case, func, literal, select
 from sqlalchemy.orm import Session, selectinload
 
 from ..db import UTCDateTime
-from ..models import Grant, Group, Policy, Segment, Settings, Subject
+from ..models import Grant, Group, Matcher, Policy, Segment, Settings, Subject
 from ..subjects import SubjectInfo, info_from_row
 from .engine import (
     GrantSpec,
@@ -37,6 +37,15 @@ def tz_of(db: Session) -> ZoneInfo:
         return ZoneInfo(get_settings(db).timezone)
     except Exception:
         return ZoneInfo("UTC")
+
+
+def watched_processes(db: Session) -> list[tuple[str, str]]:
+    """Device config `processes`: (name, label) of all `process` matchers, by name."""
+    out: dict[str, str] = {}
+    for m in db.scalars(select(Matcher).where(Matcher.kind == "process").order_by(Matcher.value)):
+        if not out.get(m.value):
+            out[m.value] = (m.label or "").strip()
+    return [(n, lab or n) for n, lab in out.items()]
 
 
 def load_rules(db: Session) -> RuleSet:

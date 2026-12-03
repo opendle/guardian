@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field, field_validator, model_validator
-from sqlalchemy import select
+from sqlalchemy import inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -28,7 +28,7 @@ router = APIRouter(
     responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
 )
 
-MatcherKind = Literal["app", "domain", "url_prefix", "url_pattern", "youtube_channel", "browser"]
+MatcherKind = Literal["app", "domain", "url_prefix", "url_pattern", "youtube_channel", "browser", "process"]
 Period = Literal["day", "week", "month"]
 
 
@@ -166,12 +166,29 @@ def _load_group(db: Session, group_id: str) -> Group:
     return g
 
 
+def _touches_processes(db: Session) -> bool:
+    """A pending change adds, edits or removes a `process` matcher (device config `processes`)."""
+    for o in (*db.new, *db.dirty, *db.deleted):
+        if isinstance(o, Matcher):
+            if o.kind == "process" or "process" in (inspect(o).attrs.kind.history.deleted or ()):
+                return True
+        elif isinstance(o, Group) and o in db.deleted and any(m.kind == "process" for m in o.matchers):
+            return True
+    return False
+
+
 def _commit(st: AppState, db: Session, what: str = "This name is already used.") -> None:
+    config = _touches_processes(db)
+    if config:
+        get_settings(db).config_version += 1
     try:
         db.commit()
     except IntegrityError as e:
         db.rollback()
         raise ApiError(409, "conflict", what) from e
+    if config:
+        version = get_settings(db).config_version
+        publish_devices(st, kid_device_ids(db), "config_changed", {"config_version": version})
     rules_changed(st, db)
 
 

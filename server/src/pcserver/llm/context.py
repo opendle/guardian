@@ -23,7 +23,7 @@ def age_on(birthdate: date | None, today: date) -> int | None:
 
 def label_of(info: SubjectInfo) -> str:
     if info.kind == "app":
-        return info.app_name or info.bundle_id or "app"
+        return info.display_name
     return info.host or info.url or "web"
 
 
@@ -70,6 +70,8 @@ def today_summary(
 def subject_payload(s: SubjectInfo) -> dict[str, Any]:
     if s.kind == "app":
         d: dict[str, Any] = {"kind": "app", "bundle_id": s.bundle_id, "app_name": s.app_name}
+        if s.process:
+            d["terminal_command"] = {"name": s.process, "display_name": s.process_name}
         if s.window_title:
             d["window_title"] = s.window_title
         return d

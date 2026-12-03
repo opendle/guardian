@@ -37,6 +37,12 @@ def app(bundle: str, name: str, window: str | None = None) -> SubjectInfo:
     return to_info(SubjectIn(kind="app", bundle_id=bundle, app_name=name, window_title=window))
 
 
+def cli(bundle: str, name: str, process: str, label: str) -> SubjectInfo:
+    return to_info(
+        SubjectIn(kind="app", bundle_id=bundle, app_name=name, process=process, process_name=label)
+    )
+
+
 def page(url: str, title: str, **meta: Any) -> SubjectInfo:
     return to_info(SubjectIn(kind="web", url=url, title=title, meta=meta or {"site": None}))
 
@@ -190,6 +196,7 @@ ALICE: list[Item] = [
         "rule",
     ),
     Item(app("com.openai.chat", "ChatGPT", "Explain recursion"), 2.5, (5, 20), "allow", "default"),
+    Item(cli("com.googlecode.iterm2", "iTerm2", "claude", "Claude Code"), 1.5, (10, 30), "allow", "default"),
     Item(
         page("https://chatgpt.com/c/68a1", "Help with French essay"),
         1.5,

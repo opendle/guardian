@@ -89,6 +89,50 @@ def test_seed_groups(parent: TestClient) -> None:
     assert {"kind": "domain", "value": "youtube.com"} in [
         {"kind": m["kind"], "value": m["value"]} for m in groups["YouTube"]["matchers"]
     ]
+    # Groups are tags: YouTube is also video streaming (policy off by default).
+    assert "youtube.com" in [m["value"] for m in groups["Video streaming"]["matchers"]]
+    ai = {(m["kind"], m["value"]) for m in groups["AI chat"]["matchers"]}
+    assert {("process", "claude"), ("process", "codex"), ("app", "ai.opencode.desktop")} <= ai
+
+
+def test_process_matchers_and_config(
+    parent: TestClient, published: list[tuple[str, str, dict[str, Any]]]
+) -> None:
+    kid = add_kid(parent)
+    did, tok = pair_device(parent, kid["id"])
+    cfg = parent.get("/api/device/v1/config", headers=bearer(tok)).json()
+    assert [p["name"] for p in cfg["processes"]] == ["claude", "codex", "opencode"]
+    g = parent.post("/api/groups", json={"name": "Shell AI", "color": "#000"}).json()
+    published.clear()
+    m = parent.post(
+        f"/api/groups/{g['id']}/matchers",
+        json={"kind": "process", "value": "/usr/bin/Aider", "label": "Aider"},
+    ).json()
+    assert m["value"] == "aider"
+    cfg2 = parent.get("/api/device/v1/config", headers=bearer(tok)).json()
+    assert cfg2["config_version"] == cfg["config_version"] + 1
+    assert {"name": "aider", "label": "Aider"} in cfg2["processes"]
+    assert (f"device:{did}", "config_changed", {"config_version": cfg2["config_version"]}) in published
+    # Other matcher kinds do not change the device config.
+    parent.post(f"/api/groups/{g['id']}/matchers", json={"kind": "domain", "value": "aider.chat"})
+    assert (
+        parent.get("/api/device/v1/config", headers=bearer(tok)).json()["config_version"]
+        == cfg2["config_version"]
+    )
+    policy = {"schedule": [{"weekdays": 127, "start": "00:00", "end": "00:00", "action": "block"}]}
+    assert parent.post(f"/api/groups/{g['id']}/policies", json=policy).status_code == 201
+    subj = {"kind": "app", "bundle_id": "com.mitchellh.ghostty", "app_name": "Ghostty", "process": "aider"}
+    r = parent.post("/api/device/v1/check", json={"subject": subj}, headers=bearer(tok)).json()
+    assert (r["subject_key"], r["decision"]) == ("app:com.mitchellh.ghostty/aider", "block")
+    plain = {"kind": "app", "bundle_id": "com.mitchellh.ghostty", "app_name": "Ghostty"}
+    assert (
+        parent.post("/api/device/v1/check", json={"subject": plain}, headers=bearer(tok)).json()["decision"]
+        == "allow"
+    )
+    assert parent.delete(f"/api/groups/{g['id']}").status_code == 204
+    cfg3 = parent.get("/api/device/v1/config", headers=bearer(tok)).json()
+    assert cfg3["config_version"] == cfg2["config_version"] + 1
+    assert "aider" not in [p["name"] for p in cfg3["processes"]]
 
 
 def test_groups_matchers_policies(
@@ -252,7 +296,7 @@ def test_timeline_stats_unknown(parent: TestClient, clock: FrozenClock) -> None:
         ("Glitter bomb (Mark Rober)", 900),
     ]
     assert act[-1]["subject"]["youtube"]["channel_name"] == "Mark Rober"
-    assert [g["name"] for g in act[-1]["subject"]["groups"]] == ["YouTube"]
+    assert [g["name"] for g in act[-1]["subject"]["groups"]] == ["Video streaming", "YouTube"]
     dec = [e for e in tl["entries"] if e["type"] == "decision"]
     assert len(dec) == 1 and dec[0]["count"] == 2 and dec[0]["decision"] == "block"
     assert tl["from"] == "2026-12-03T00:00:00.000Z"
@@ -261,7 +305,7 @@ def test_timeline_stats_unknown(parent: TestClient, clock: FrozenClock) -> None:
 
     st = parent.get(f"/api/kids/{kid['id']}/stats").json()
     assert st["total_seconds"] == 900 + 1200 + 3 + 480 + 300
-    assert {g["name"]: g["seconds"] for g in st["by_group"]} == {"YouTube": 1200}
+    assert {g["name"]: g["seconds"] for g in st["by_group"]} == {"YouTube": 1200, "Video streaming": 1200}
     assert st["by_app"] == [{"bundle_id": "com.figma.Desktop", "name": "Figma", "seconds": 1200}]
     assert st["by_site"][0] == {"host": "youtube.com", "seconds": 1200}
     assert st["by_youtube_channel"] == [

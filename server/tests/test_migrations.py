@@ -45,3 +45,40 @@ def test_0002_adds_browser_matchers_to_seeded_group(tmp_path: Path) -> None:
     assert ("browser", "*") in rows
     assert ("app", "com.google.Chrome.app.*") in rows
     assert ("app", "com.apple.Safari.WebApp.*") in rows
+
+
+def test_0003_adds_ai_chat_and_youtube_matchers(tmp_path: Path) -> None:
+    url = f"sqlite:///{tmp_path / 'm.db'}"
+    command.upgrade(alembic_config(url), "0002")
+    engine = make_engine(url)
+    with engine.begin() as conn:
+        for gid, name, key in (("g1", "AI chat", "ai_chat"), ("g2", "Video streaming", "streaming")):
+            conn.execute(
+                text(
+                    'INSERT INTO "group" (id, name, color, seed_key, created_at) '
+                    "VALUES (:id, :n, '#000', :k, '2026-12-01 00:00:00.000000')"
+                ),
+                {"id": gid, "n": name, "k": key},
+            )
+        conn.execute(
+            text(
+                "INSERT INTO policy (id, group_id, all_kids, enabled, created_at) "
+                "VALUES ('p2', 'g2', 1, 0, '2026-12-01 00:00:00.000000')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO matcher (id, group_id, kind, value) VALUES ('m1', 'g1', 'app', 'com.openai.codex')"
+            )
+        )
+    upgrade(url)
+    with engine.connect() as conn:
+        ai = set(conn.execute(text("SELECT kind, value, label FROM matcher WHERE group_id = 'g1'")).all())
+        tv = set(conn.execute(text("SELECT kind, value FROM matcher WHERE group_id = 'g2'")).all())
+        enabled = conn.execute(text("SELECT enabled FROM policy WHERE id = 'p2'")).scalar()
+    engine.dispose()
+    assert ("process", "claude", "Claude Code") in ai
+    assert ("app", "ai.opencode.desktop", None) in ai
+    assert len([m for m in ai if m[1] == "com.openai.codex"]) == 1
+    assert {("domain", "youtube.com"), ("domain", "youtu.be")} <= tv
+    assert enabled == 0

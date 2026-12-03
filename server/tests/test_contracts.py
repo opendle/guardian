@@ -62,7 +62,7 @@ def test_all_contract_files_are_covered() -> None:
         "pair.json", "pair-invalid.json", "config.json", "check-app.json", "check-web-youtube.json",
         "check-llm-timeout.json", "usage.json", "events.json", "heartbeat.json", "error-revoked.json",
         "challenge-response.json", "access-request.json", "access-request-get.json", "stream.json",
-        "check-app-browser.json", "usage-background.json",
+        "check-app-browser.json", "usage-background.json", "check-app-process.json",
     }  # fmt: skip
     assert {p.name for p in Path(CONTRACTS).glob("*.json")} == covered
 
@@ -158,7 +158,7 @@ def test_check_web_youtube_llm(
     payload = llm.calls[0]
     assert payload["kid"] == {"name": "Alice", "age": None, "instructions": ""}
     assert payload["subject"]["meta"]["channel_name"] == "Mark Rober"
-    assert payload["matched_groups"] == ["YouTube"]
+    assert payload["matched_groups"] == ["Video streaming", "YouTube"]
     # Cached: no second call.
     call(client, "check-web-youtube.json", paired["token"])
     assert len(llm.calls) == 1
@@ -203,6 +203,32 @@ def test_usage(client: TestClient, paired: dict[str, Any]) -> None:
 
 def test_usage_background(client: TestClient, paired: dict[str, Any]) -> None:
     call(client, "usage-background.json", paired["token"])
+
+
+def test_check_app_process(
+    client: TestClient, parent: TestClient, paired: dict[str, Any], clock: FrozenClock
+) -> None:
+    """A terminal command is matched by the seeded "AI chat" `process` matcher and counts for its limits."""
+    set_policy(
+        parent,
+        "AI chat",
+        limits=[{"period": "day", "challenge_after_minutes": 30, "block_after_minutes": 50}],
+    )
+    c = load("check-app-process.json")
+    u = {
+        "sent_at": clock.now().isoformat(),
+        "segments": [
+            {
+                "id": "seg-cli-1",
+                "subject": c["request"]["subject"],
+                "started_at": (clock.now() - timedelta(minutes=60)).isoformat(),
+                "ended_at": (clock.now() - timedelta(minutes=15)).isoformat(),
+                "open": False,
+            }
+        ],
+    }
+    assert client.post("/api/device/v1/usage", json=u, headers=bearer(paired["token"])).status_code == 200
+    call(client, "check-app-process.json", paired["token"])
 
 
 def test_check_app_browser(client: TestClient, paired: dict[str, Any]) -> None:

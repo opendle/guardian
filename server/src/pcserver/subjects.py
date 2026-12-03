@@ -24,6 +24,8 @@ class SubjectIn(BaseModel):
     app_name: str | None = Field(default=None, max_length=300)
     window_title: str | None = Field(default=None, max_length=1000)
     is_browser: bool | None = None
+    process: str | None = Field(default=None, max_length=100)
+    process_name: str | None = Field(default=None, max_length=100)
     url: str | None = Field(default=None, max_length=2000)
     title: str | None = Field(default=None, max_length=1000)
     description: str | None = Field(default=None, max_length=2000)
@@ -55,10 +57,29 @@ class SubjectInfo:
         return self.kind == "app" and self.meta.get("is_browser") is True
 
     @property
+    def process(self) -> str | None:
+        """Terminal command that runs in this app (device protocol > Terminal commands)."""
+        v = self.meta.get("process") if self.kind == "app" else None
+        return v if isinstance(v, str) and v else None
+
+    @property
+    def process_name(self) -> str | None:
+        if self.process is None:
+            return None
+        v = self.meta.get("process_name")
+        return v if isinstance(v, str) and v else self.process
+
+    @property
     def display_name(self) -> str:
         if self.kind == "app":
-            return self.app_name or self.bundle_id or "App"
+            app = self.app_name or self.bundle_id or "App"
+            return f"{self.process_name} in {app}" if self.process else app
         return self.title or self.host or self.url or "Web page"
+
+
+def process_name(value: str) -> str:
+    """Executable name as the device sends it: lowercase basename (`/usr/local/bin/Claude` → `claude`)."""
+    return value.strip().rsplit("/", 1)[-1].strip().lower()
 
 
 def host_of(url: str) -> str | None:
@@ -69,22 +90,31 @@ def host_of(url: str) -> str | None:
     return h.lower() if h else None
 
 
-def subject_key(kind: str, bundle_id: str | None, url: str | None) -> str:
-    return f"app:{bundle_id}" if kind == "app" else f"web:{url}"
+def subject_key(kind: str, bundle_id: str | None, url: str | None, process: str | None = None) -> str:
+    if kind == "web":
+        return f"web:{url}"
+    return f"app:{bundle_id}/{process}" if process else f"app:{bundle_id}"
 
 
 def to_info(s: SubjectIn) -> SubjectInfo:
     if s.kind == "app":
         if not s.bundle_id:
             raise ValueError("bundle_id is required for app subjects")
+        # Stored in meta so usage rows (info_from_row) match `browser` and `process` matchers too.
+        meta = dict(s.meta or {})
+        if s.is_browser:
+            meta["is_browser"] = True
+        process = process_name(s.process) if s.process else None
+        if process:
+            meta["process"] = process
+            meta["process_name"] = (s.process_name or "").strip() or process
         return SubjectInfo(
             kind="app",
-            key=subject_key("app", s.bundle_id, None),
+            key=subject_key("app", s.bundle_id, None, process),
             bundle_id=s.bundle_id,
             app_name=s.app_name,
             window_title=s.window_title,
-            # Stored in meta so usage rows (info_from_row) match `browser` matchers too.
-            meta={**(s.meta or {}), "is_browser": True} if s.is_browser else (s.meta or {}),
+            meta=meta,
         )
     if not s.url:
         raise ValueError("url is required for web subjects")

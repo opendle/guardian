@@ -431,7 +431,8 @@ def stats(
         if info is None:
             continue
         if info.kind == "app" and info.bundle_id:
-            e = apps.setdefault(info.bundle_id, [info.display_name, 0.0])
+            app_key = f"{info.bundle_id}/{info.process}" if info.process else info.bundle_id
+            e = apps.setdefault(app_key, [info.display_name, 0.0])
             e[1] += secs
         elif info.host:
             sites[info.host.removeprefix("www.")] += secs
@@ -491,7 +492,7 @@ def stats(
 
 
 class MatcherSuggestion(BaseModel):
-    kind: Literal["app", "domain", "youtube_channel"]
+    kind: Literal["app", "domain", "youtube_channel", "process"]
     value: str
     label: str
 
@@ -529,7 +530,11 @@ def unknown(
             info = info_from_row(row)
             sugg: list[MatcherSuggestion] = []
             if not ctx.rules.matching_groups(info):
-                if info.kind == "app" and info.bundle_id:
+                if info.process:
+                    sugg.append(
+                        MatcherSuggestion(kind="process", value=info.process, label=info.process_name or "")
+                    )
+                elif info.kind == "app" and info.bundle_id:
                     sugg.append(MatcherSuggestion(kind="app", value=info.bundle_id, label=info.display_name))
                 elif info.host and info.url and info.url.startswith(("http://", "https://")):
                     host = info.host.removeprefix("www.")

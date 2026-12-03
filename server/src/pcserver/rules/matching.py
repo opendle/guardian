@@ -6,9 +6,9 @@ import re
 from functools import lru_cache
 from urllib.parse import urlsplit
 
-from ..subjects import SubjectInfo
+from ..subjects import SubjectInfo, process_name
 
-MATCHER_KINDS = ("app", "domain", "url_prefix", "url_pattern", "youtube_channel", "browser")
+MATCHER_KINDS = ("app", "domain", "url_prefix", "url_pattern", "youtube_channel", "browser", "process")
 CHROME = "com.google.chrome"
 
 
@@ -27,6 +27,8 @@ def matches(kind: str, value: str, s: SubjectInfo) -> bool:
         return b == v
     if kind == "browser":
         return s.is_browser and (s.bundle_id or "").lower() != CHROME
+    if kind == "process":
+        return s.process is not None and s.process == value.lower()
     if s.kind != "web":
         return False
     if kind == "domain":
@@ -57,4 +59,6 @@ def normalize_value(kind: str, value: str) -> str:
         v = v.strip()
     elif kind == "browser":
         v = "*"
+    elif kind == "process":
+        v = process_name(v)
     return v

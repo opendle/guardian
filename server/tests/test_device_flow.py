@@ -248,6 +248,7 @@ def test_web_request_default_scope(parent: TestClient, llm: Any) -> None:
         "domain",
         "domain",
         "group",
+        "group",
     ]
     a = parent.post(
         "/api/requests/w2/approve", json={"minutes": 5, "scope": {"kind": "youtube_channel", "value": "UC1"}}

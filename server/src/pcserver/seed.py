@@ -42,6 +42,20 @@ OTHER_BROWSERS_EXTRA: list[tuple[str, str, str]] = [
     ("app", "org.chromium.*", "Chromium builds"),
 ]
 
+# Also added to existing seeded groups by migration 0003 (keep both in sync).
+AI_CHAT_APPS = [
+    "com.openai.codex",  # ChatGPT desktop app with Codex
+    "ai.opencode.desktop",
+    "ai.opencode.desktop.*",  # beta and dev channels
+    "com.t3tools.t3code",  # all channels (beta, nightly) share this ID
+]
+AI_CHAT_EXTRA: list[tuple[str, str, str]] = [
+    ("process", "claude", "Claude Code"),
+    ("process", "codex", "Codex"),
+    ("process", "opencode", "OpenCode"),
+]
+YOUTUBE_DOMAINS = ["youtube.com", "youtu.be", "youtube-nocookie.com"]
+
 SEED: list[SeedGroup] = [
     SeedGroup(
         "system",
@@ -97,7 +111,7 @@ SEED: list[SeedGroup] = [
         "youtube",
         "YouTube",
         "#ff0000",
-        domains=["youtube.com", "youtu.be", "youtube-nocookie.com"],
+        domains=YOUTUBE_DOMAINS,
         schedule=[("00:00", "00:00", "llm")],
     ),
     SeedGroup(
@@ -109,7 +123,9 @@ SEED: list[SeedGroup] = [
             "com.anthropic.claudefordesktop",
             "com.google.GeminiMacOS",
             "ai.perplexity.mac",
+            *AI_CHAT_APPS,
         ],
+        extra=AI_CHAT_EXTRA,
         domains=[
             "chatgpt.com",
             "chat.openai.com",
@@ -196,6 +212,8 @@ SEED: list[SeedGroup] = [
             "tv.apple.com",
             "dailymotion.com",
             "vimeo.com",
+            # Groups are tags: YouTube keeps its own group for per-video AI decisions.
+            *YOUTUBE_DOMAINS,
         ],
         limits=[("day", 60, 120)],
     ),

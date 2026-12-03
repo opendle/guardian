@@ -23,7 +23,7 @@ from ..hub import HubEvent, device_channel
 from ..models import AccessRequest, ChallengeResponse, Check, Device, DeviceEvent, Grant, Kid, Segment
 from ..push.notify import access_request_payload, challenge_payload, send
 from ..rules.check import run_check
-from ..rules.service import get_settings
+from ..rules.service import get_settings, watched_processes
 from ..security import new_token, normalize_pairing_code, sha256
 from ..state import AppState, get_db, get_state
 from ..subjects import SubjectIn, to_info, upsert_subject
@@ -197,12 +197,18 @@ class Timing(BaseModel):
     stale_cache_max_seconds: int = 86400
 
 
+class WatchedProcess(BaseModel):
+    name: str
+    label: str
+
+
 class ConfigOut(BaseModel):
     config_version: int
     device: DeviceRef
     kid: KidRef
     timing: Timing
     offline_default_action: Literal["allow", "block", "challenge"]
+    processes: list[WatchedProcess] = Field(description="Terminal commands to look for (`process` matchers)")
 
 
 @router.get("/config", response_model=ConfigOut)
@@ -221,6 +227,7 @@ def config(device: Device = Depends(current_device), db: Session = Depends(get_d
         kid=KidRef(id=kid.id, name=kid.name),
         timing=Timing(idle_seconds=s.idle_seconds, extension_missing_seconds=s.extension_missing_seconds),
         offline_default_action=offline,  # type: ignore[arg-type]
+        processes=[WatchedProcess(name=n, label=lab) for n, lab in watched_processes(db)],
     )
 
 

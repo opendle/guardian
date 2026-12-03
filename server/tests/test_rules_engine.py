@@ -34,6 +34,12 @@ def app(bundle: str, name: str = "") -> SubjectInfo:
     return to_info(SubjectIn(kind="app", bundle_id=bundle, app_name=name or bundle))
 
 
+def term(bundle: str, process: str, name: str = "") -> SubjectInfo:
+    return to_info(
+        SubjectIn(kind="app", bundle_id=bundle, app_name=bundle, process=process, process_name=name or None)
+    )
+
+
 def web(url: str, **meta: object) -> SubjectInfo:
     return to_info(SubjectIn(kind="web", url=url, title="t", meta=dict(meta)))
 
@@ -580,6 +586,12 @@ MATCH_CASES = [
     ("url_pattern", "https://example.com/a.b", web("https://example.com/aXb"), False),
     ("youtube_channel", "UC1", web("https://www.youtube.com/watch?v=1", channel_id="UC1"), True),
     ("youtube_channel", "UC1", web("https://www.youtube.com/watch?v=1"), False),
+    ("process", "claude", term("com.googlecode.iterm2", "claude"), True),
+    ("process", "claude", term("com.googlecode.iterm2", "Claude"), True),
+    ("process", "claude", term("com.googlecode.iterm2", "claudex"), False),
+    ("process", "claude", app("com.googlecode.iterm2"), False),
+    ("process", "claude", app("claude"), False),
+    ("app", "com.googlecode.iterm2", term("com.googlecode.iterm2", "claude"), True),
 ]
 
 
@@ -595,6 +607,7 @@ def test_matchers(kind: str, value: str, subject: SubjectInfo, expected: bool) -
         ("domain", "*.poki.com", "poki.com"),
         ("domain", " Roblox.com/ ", "roblox.com"),
         ("app", " com.x.y ", "com.x.y"),
+        ("process", " /opt/homebrew/bin/Claude ", "claude"),
     ],
 )
 def test_normalize_value(kind: str, raw: str, clean: str) -> None:
@@ -661,3 +674,16 @@ def test_hm_validation() -> None:
     assert timeutil.window("00:00", "00:00") == (0, 1440)
     assert timeutil.window("22:00", "07:00") == (1320, 540)
     assert timeutil.window("08:00", "24:00") == (480, 960)
+
+
+def test_terminal_command_subject() -> None:
+    s = term("com.googlecode.iterm2", "/usr/local/bin/claude", "Claude Code")
+    assert s.key == "app:com.googlecode.iterm2/claude"
+    assert (s.process, s.process_name, s.display_name) == (
+        "claude",
+        "Claude Code",
+        "Claude Code in com.googlecode.iterm2",
+    )
+    plain = term("com.apple.Terminal", "codex")
+    assert plain.process_name == "codex"
+    assert app("com.apple.Terminal").key == "app:com.apple.Terminal"

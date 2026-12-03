@@ -57,6 +57,8 @@ class SubjectOut(BaseModel):
     label: str
     bundle_id: str | None = None
     app_name: str | None = None
+    process: str | None = Field(default=None, description="Terminal command that runs in the app")
+    process_name: str | None = None
     url: str | None = None
     host: str | None = None
     title: str | None = None
@@ -123,6 +125,8 @@ class Ctx:
             label=subject_label(s),
             bundle_id=s.bundle_id,
             app_name=s.app_name,
+            process=info.process,
+            process_name=info.process_name,
             url=s.url,
             host=s.host,
             title=s.title,
@@ -294,7 +298,9 @@ def scope_options(ctx: Ctx, s: Subject) -> list[GrantScopeOut]:
     info = info_from_row(s)
     out = [GrantScopeOut(kind="subject", value=s.key, label=subject_label(s))]
     if info.kind == "app" and info.bundle_id:
-        out = [GrantScopeOut(kind="app", value=info.bundle_id, label=info.display_name)]
+        app = GrantScopeOut(kind="app", value=info.bundle_id, label=info.app_name or info.bundle_id)
+        # A terminal command: the command first; the whole terminal app is the wider scope.
+        out = [out[0], app] if info.process else [app]
     else:
         if info.channel_id:
             out.append(
