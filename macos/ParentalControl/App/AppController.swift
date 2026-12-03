@@ -23,7 +23,28 @@ final class AppController: NSObject, NSApplicationDelegate {
         let delegate = AppController()
         app.delegate = delegate
         app.setActivationPolicy(.accessory)
+        app.mainMenu = editMenu()
         app.run()
+    }
+
+    /// An accessory app shows no menu bar, but key equivalents (Cmd-V in the pairing fields) still come from
+    /// `mainMenu`. Without it, paste, copy, cut, select all and undo do nothing.
+    private static func editMenu() -> NSMenu {
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        editItem.submenu = edit
+        let main = NSMenu()
+        main.addItem(NSMenuItem(title: "", action: nil, keyEquivalent: ""))  // app menu slot
+        main.addItem(editItem)
+        return main
     }
 
     private var showNotification: Notification.Name { .init(env.bundleID + ".show") }
