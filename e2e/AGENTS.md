@@ -16,7 +16,7 @@ Owner: integration (any agent may run it; fix the component that breaks). Full-s
 | Target | Does |
 |---|---|
 | `make setup` | `pnpm install`, Playwright Chromium |
-| `make run` (= `make test`, root `make e2e-stack`) | `./run.sh` (about 5 min) |
+| `make run` (= `make test`, root `make e2e-stack`) | `./run.sh` (about 6 min) |
 | `make lint` | `tsc` |
 
 Env for `run.sh`: `E2E_LLM=1` (real LLM: two YouTube checks, key from the repo-root `.env`), `E2E_PORT` (default 18790), `E2E_SKIP_BUILD=1`. Extra arguments go to `playwright test`.

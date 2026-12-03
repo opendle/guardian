@@ -6,7 +6,7 @@ description: Run the full-stack end-to-end test (Docker image + web UI + dev Mac
 # Full-stack e2e
 
 1. Once: `make -C e2e setup`. The terminal needs Accessibility (it drives the dev app setup window).
-2. Run: `make e2e-stack` (about 5 min, builds everything first). With real LLM calls: `E2E_LLM=1 make e2e-stack`. Rerun without builds: `cd e2e && E2E_SKIP_BUILD=1 ./run.sh`. The steps share state: always run all of them.
+2. Run: `make e2e-stack` (about 6 min, builds everything first). With real LLM calls: `E2E_LLM=1 make e2e-stack`. Rerun without builds: `cd e2e && E2E_SKIP_BUILD=1 ./run.sh`. The steps share state: always run all of them.
 3. Read the result:
    - `e2e/test-results/shots/*.png`: web UI and kid pages at each step. Open them.
    - `e2e/test-results/mac.log` (dev app `[pc]` log) and `server.log` (container log).

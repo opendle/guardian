@@ -210,7 +210,7 @@ The web app shows each device status on the kid page (Devices) and on the Live p
 | Asleep | The Mac sleeps. | |
 | Off | The Mac was shut down or the kid logged out. | |
 | App stopped | The app was quit. | "The app was quit. Protection is off." |
-| Silent | No contact for 5 minutes (no network, or the app was killed). | "No contact. Protection may be off." |
+| Silent | No contact for 5 minutes (no network, or the app was killed). Also after 24 h asleep without contact (no push). | "No contact. Protection may be off." |
 | Extension missing | Chrome is open without the extension (removed, turned off, or a profile without it). | "The Chrome extension is missing or off." |
 | Unpaired | The kid unpaired the Mac from the menu. | "The device was unpaired." |
 | Waiting to pair | The device has a pairing code but is not paired yet. | |

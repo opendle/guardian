@@ -43,6 +43,8 @@ make e2e-stack        # full stack: image + web UI + dev Mac app + extension (sk
 | 5173 | web dev (Vite; proxies `/api`, `/updates`, `/healthz` to 8787) |
 | 47800 | Mac app localhost WebSocket (prod build) |
 | 47801 | Mac app localhost WebSocket (dev build) |
+| 8799 | web e2e server (`make -C web e2e`) |
+| 18790 | full-stack e2e container (`make e2e-stack`, `E2E_PORT`) |
 
 Dev `PUBLIC_URL=http://localhost:5173`. Dev data: `server/.data/`.
 

@@ -6,7 +6,7 @@ setup:
 	pnpm install
 	pnpm exec playwright install chromium
 
-# Docker image + dev Mac app + installed extension (about 8 min). E2E_LLM=1 adds real LLM calls.
+# Docker image + dev Mac app + installed extension (about 6 min). E2E_LLM=1 adds real LLM calls.
 run test:
 	./run.sh
 
