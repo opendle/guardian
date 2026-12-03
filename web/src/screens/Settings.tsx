@@ -26,6 +26,7 @@ import { Sheet } from "../ui/Sheet"
 import { useToast } from "../ui/Toast"
 import { Copyable } from "./KidDevices"
 import { KidForm, KID_COLORS } from "./KidProfile"
+import { AutoTextarea } from "../ui/AutoTextarea"
 
 export function SettingsPage() {
   return (
@@ -205,9 +206,7 @@ function Instructions() {
           {!s.data.llm_configured && <span className="end faint">AI not set up</span>}
         </h2>
         <div className="field">
-          <textarea
-            className="textarea"
-            rows={6}
+          <AutoTextarea
             aria-label="Instructions for the AI, all kids"
             value={value}
             onChange={(e) => setText(e.target.value)}

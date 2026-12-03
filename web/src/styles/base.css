@@ -498,6 +498,11 @@ button.row {
   line-height: 1.5;
 }
 
+.textarea.auto {
+  resize: none;
+  overflow: hidden;
+}
+
 .input.big {
   font-size: 1.125rem;
   min-height: 52px;

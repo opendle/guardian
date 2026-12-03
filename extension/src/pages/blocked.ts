@@ -57,6 +57,8 @@ main {
 textarea {
   width: 100%;
   min-height: 96px;
+  max-height: 40vh;
+  field-sizing: content;
   resize: none;
   padding: 13px 15px;
   border-radius: 14px;

@@ -7,6 +7,7 @@ import { keys } from "../api/queries"
 import type { Kid } from "../api/types"
 import { localDate } from "../lib/format"
 import { useToast } from "../ui/Toast"
+import { AutoTextarea } from "../ui/AutoTextarea"
 
 export const KID_COLORS = [
   "#ff6b6b",
@@ -71,10 +72,8 @@ export function KidForm({
       {value.instructions !== undefined && (
         <div className="field">
           <label htmlFor="kid-instr">Instructions for the AI</label>
-          <textarea
+          <AutoTextarea
             id="kid-instr"
-            className="textarea"
-            rows={5}
             value={value.instructions}
             onChange={(e) => onChange({ instructions: e.target.value })}
           />
