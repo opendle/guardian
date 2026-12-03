@@ -142,9 +142,10 @@ Server-side alert kinds (one open alert per device and kind; push to parents on 
 
 - Bundle ID `io.github.tubededentifrice.ParentalControl`; dev builds `io.github.tubededentifrice.ParentalControl.dev`, display name "Parental Control Dev". Separate Application Support dir, defaults, Keychain items and localhost port (prod 47800, dev 47801).
 - `LSUIElement`, menu-bar item (status, kid name, server, pairing). No Quit item. Started by an `SMAppService` LaunchAgent with `KeepAlive`.
-- Enforcement UI: app block and challenge = native overlay window over the screen while the app is frontmost; "Go back" hides the app. Chrome block/challenge are drawn by the extension; `extension_missing` is a native overlay over Chrome.
+- Enforcement UI: app block and challenge = native overlay window over the screen while the app is frontmost; "Go back" hides the app. A blocked app that loses the front is hidden. A blocked app that plays media in the background (display-sleep assertion, or `coreaudiod` audio for its PID) is asked to quit: macOS has no public way to pause another app. A background challenge gets no action until the app comes to the front. Chrome block/challenge are drawn by the extension; `extension_missing` is a native overlay over Chrome.
 - Never checked, never recorded (system UI): the app itself, `com.apple.loginwindow`, `com.apple.ScreenSaver.Engine`, `com.apple.dock`, `com.apple.SecurityAgent`, `com.apple.UserNotificationCenter`, `com.apple.Spotlight`, `com.apple.controlcenter`, `com.apple.notificationcenterui`.
-- Chrome (`com.google.Chrome`) is never checked as an app: it is checked per page through the extension.
+- Chrome (`com.google.Chrome`) and its web apps (`com.google.Chrome.app.*`) are never checked as apps: they are checked per page through the extension.
+- Decision cache expiry uses a monotonic clock (wall time at launch + `CLOCK_MONOTONIC`). A clock change also clears fresh entries. After a load from disk, no entry stays fresh more than `max_ttl_seconds`.
 - Dev safety: dev builds never register the LaunchAgent and enforce only on bundle IDs in `PC_DEV_ENFORCE` (default `com.apple.TextEdit`) and in Chrome for Testing profiles. They never install anything into the developer's Chrome.
 
 ## Decisions log
