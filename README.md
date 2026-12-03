@@ -23,3 +23,7 @@ Self-hosted parental control for kids on macOS with Chrome. Rules per group of a
 - [Specification](docs/spec.md) and [architecture](docs/architecture.md).
 - Protocols: [device](docs/device-protocol.md), [extension](docs/extension-protocol.md). [Data model](docs/data-model.md).
 - Contributors and agents: [AGENTS.md](AGENTS.md).
+
+## License
+
+[Apache License 2.0](LICENSE).
