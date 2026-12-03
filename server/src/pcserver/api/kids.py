@@ -16,7 +16,7 @@ from ..hub import device_channel
 from ..models import Device, Kid
 from ..security import format_pairing_code, new_pairing_code, sha256
 from ..state import AppState, get_db, get_state
-from .common import DeviceOut, KidOut, device_out, get_kid, kid_out
+from .common import DeviceOut, KidOut, device_out, get_kid, kid_device_ids, kid_out, publish_devices
 
 router = APIRouter(
     prefix="/api",
@@ -71,6 +71,7 @@ def update_kid(
 ) -> KidOut:
     k = get_kid(db, kid_id)
     fields = body.model_dump(exclude_unset=True)
+    before = (k.instructions, k.birthdate)
     for f, v in fields.items():
         if f == "name" and v is not None:
             v = v.strip()
@@ -78,6 +79,9 @@ def update_kid(
             continue
         setattr(k, f, v)
     db.commit()
+    if (k.instructions, k.birthdate) != before:
+        # LLM inputs changed: devices drop cached decisions and check again.
+        publish_devices(st, kid_device_ids(db, k.id), "invalidate_cache", {"all": True})
     return kid_out(st, db, k)
 
 

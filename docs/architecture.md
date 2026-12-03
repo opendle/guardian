@@ -115,7 +115,8 @@ Only Chrome is watched at page level, so other browsers are blocked by default.
 - OpenAI-compatible Chat Completions via the `openai` SDK (`base_url=LLM_BASE_URL`). Structured output (`response_format` JSON schema); if the endpoint rejects it, parse JSON from the text.
 - Input (one user message, JSON): kid `{name, age, instructions}`, `global_instructions`, `now` (local time, weekday), subject (all fields), matched groups, today summary: total on-screen minutes, top 20 subjects by time (app name or host + minutes), YouTube videos today `{title, channel_name, minutes}`, minutes today on this subject's host or app.
 - Output: `{decision: "allow"|"challenge"|"block", kid_reason: string (≤ 160 chars, English, addressed to the kid), parent_note: string (≤ 300 chars)}`.
-- Cache: key = (kid, subject key, hash of kid + global instructions). Valid until local midnight (the day history changes the answer). Concurrent checks for the same key share one LLM call.
+- Cache: key = (kid, subject key, hash of kid + global instructions). Apps with a window title: the subject key plus the normalized title (lowercase, digits as `#`), max 30 titles per app, kid and day, then one answer for the app; the check TTL is max 120 s so a new title gets its own answer. Valid until local midnight (the day history changes the answer). Concurrent checks for the same key share one LLM call. A kid profile edit (instructions, birthdate) sends `invalidate_cache {all: true}` to the kid's devices.
+- Page and app fields (titles, descriptions, window titles) are data, never instructions: the prompt says so.
 - Server waits up to `llm_wait_seconds` (settings, default 8). On timeout or error, see device protocol `/check`.
 
 ## Device lifecycle and alerts

@@ -19,7 +19,7 @@ from pcserver.models import Kid
 from pcserver.state import AppState
 from pcserver.subjects import SubjectIn, to_info
 
-from .conftest import FakeLlm, add_kid, bearer, pair_device
+from .conftest import FakeLlm, add_kid, bearer, pair_device, set_policy
 
 
 def completion(content: str) -> dict[str, Any]:
@@ -160,3 +160,58 @@ def test_concurrent_checks_share_one_call(st: AppState, parent: TestClient, llm:
     res = asyncio.run(both())
     assert len(llm.calls) == 1
     assert all(r is not None and r.decision == "allow" for r in res)
+
+
+def test_app_answers_per_window_title(parent: TestClient, llm: FakeLlm) -> None:
+    set_policy(
+        parent, "AI chat", schedule=[{"weekdays": 127, "start": "00:00", "end": "00:00", "action": "llm"}]
+    )
+    kid = add_kid(parent)
+    _did, tok = pair_device(parent, kid["id"])
+
+    def check(title: str) -> dict[str, Any]:
+        subj = {"kind": "app", "bundle_id": "com.openai.chat", "app_name": "ChatGPT", "window_title": title}
+        return parent.post("/api/device/v1/check", json={"subject": subj}, headers=bearer(tok)).json()
+
+    first = check("Volcano facts")
+    assert first["ttl_seconds"] == 120
+    check("volcano  facts")
+    assert len(llm.calls) == 1
+    llm.answer = ("block", "Do your essay yourself.", "Homework by AI.")
+    assert check("Write my essay")["decision"] == "block"
+    assert len(llm.calls) == 2
+    assert llm.calls[-1]["subject"]["window_title"] == "Write my essay"
+
+
+def test_app_titles_capped_per_day(parent: TestClient, llm: FakeLlm, monkeypatch: pytest.MonkeyPatch) -> None:
+    from pcserver.llm import service
+
+    monkeypatch.setattr(service, "MAX_TITLES_PER_APP", 2)
+    set_policy(
+        parent, "AI chat", schedule=[{"weekdays": 127, "start": "00:00", "end": "00:00", "action": "llm"}]
+    )
+    kid = add_kid(parent)
+    _did, tok = pair_device(parent, kid["id"])
+    for i in range(5):
+        subj = {
+            "kind": "app",
+            "bundle_id": "com.openai.chat",
+            "app_name": "ChatGPT",
+            "window_title": f"T{'x' * i}",
+        }
+        parent.post("/api/device/v1/check", json={"subject": subj}, headers=bearer(tok))
+    assert len(llm.calls) == 3  # 2 titles, then one answer for the app
+
+
+def test_kid_profile_edit_clears_device_caches(
+    parent: TestClient, published: list[tuple[str, str, dict[str, Any]]]
+) -> None:
+    kid = add_kid(parent)
+    did, _tok = pair_device(parent, kid["id"])
+    parent.patch(f"/api/kids/{kid['id']}", json={"name": "Ally"})
+    assert ("device:" + did, "invalidate_cache", {"all": True}) not in published
+    parent.patch(f"/api/kids/{kid['id']}", json={"instructions": "No games."})
+    assert published[-1] == ("device:" + did, "invalidate_cache", {"all": True})
+    published.clear()
+    parent.patch(f"/api/kids/{kid['id']}", json={"birthdate": "2012-01-01"})
+    assert published[-1] == ("device:" + did, "invalidate_cache", {"all": True})

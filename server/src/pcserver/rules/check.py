@@ -19,6 +19,8 @@ if TYPE_CHECKING:
     from ..state import AppState
 
 PENDING_TTL = 60
+# LLM answers for apps depend on the window title: re-check soon, so a new title gets its own answer.
+APP_TITLE_TTL = 120
 
 
 @dataclass
@@ -75,9 +77,10 @@ async def run_check(
             decision, source, reason, ttl = "challenge", "default", None, PENDING_TTL
         else:
             now = st.clock.now()
-            out = ev.outcome(
-                (llm.decision, llm.kid_reason), [("llm_cache", (llm.expires_at - now).total_seconds())]
-            )
+            bounds = [("llm_cache", (llm.expires_at - now).total_seconds())]
+            if subject.kind == "app" and subject.window_title:
+                bounds.append(("window_title", float(APP_TITLE_TTL)))
+            out = ev.outcome((llm.decision, llm.kid_reason), bounds)
             decision, source, reason, ttl = out.decision, out.source, out.reason, out.ttl_seconds
             parent_note = llm.parent_note or None
             trace["llm"] = {

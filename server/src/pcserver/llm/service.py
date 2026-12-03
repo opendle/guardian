@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from starlette.concurrency import run_in_threadpool
 
 from ..db import session_scope
@@ -48,7 +49,24 @@ class LlmUnavailable(Exception):
     pass
 
 
-Key = tuple[str, str, str]
+Key = tuple[str, str, str]  # (kid_id, cache key, instructions hash)
+
+# Apps: one answer per window title (a chat app shows many conversations), at most this many
+# titles per app, kid and day. After that, one answer for the app without title.
+MAX_TITLES_PER_APP = 30
+
+
+def normalize_title(title: str) -> str:
+    """Same key for titles that differ only in case, spaces or counters ("Inbox (3)")."""
+    t = re.sub(r"\d+", "#", title.lower())
+    return " ".join(t.split())[:200]
+
+
+def title_key(subject: SubjectInfo) -> str | None:
+    if subject.kind != "app" or not subject.window_title:
+        return None
+    t = normalize_title(subject.window_title)
+    return f"{subject.key}#{t}" if t else None
 
 
 class LlmService:
@@ -90,15 +108,35 @@ class LlmService:
                 settings = get_settings(db)
                 tz = tz_of(db)
                 ih = self._instructions_hash(kid, settings.global_instructions, now.astimezone(tz).date())
-                key: Key = (kid_id, subject.key, ih)
-                row = db.scalar(
-                    select(LlmAnswer).where(
-                        LlmAnswer.kid_id == kid_id,
-                        LlmAnswer.subject_key == subject.key,
-                        LlmAnswer.instructions_hash == ih,
+
+                def cached(cache_key: str) -> LlmAnswer | None:
+                    row = db.scalar(
+                        select(LlmAnswer).where(
+                            LlmAnswer.kid_id == kid_id,
+                            LlmAnswer.subject_key == cache_key,
+                            LlmAnswer.instructions_hash == ih,
+                        )
                     )
-                )
-                if row is not None and row.expires_at > now:
+                    return row if row is not None and row.expires_at > now else None
+
+                cache_key = title_key(subject) or subject.key
+                row = cached(cache_key)
+                if row is None and cache_key != subject.key:
+                    titles = db.scalar(
+                        select(func.count())
+                        .select_from(LlmAnswer)
+                        .where(
+                            LlmAnswer.kid_id == kid_id,
+                            LlmAnswer.subject_key.startswith(subject.key + "#", autoescape=True),
+                            LlmAnswer.instructions_hash == ih,
+                            LlmAnswer.expires_at > now,
+                        )
+                    )
+                    if (titles or 0) >= MAX_TITLES_PER_APP:
+                        cache_key = subject.key
+                        row = cached(cache_key)
+                key: Key = (kid_id, cache_key, ih)
+                if row is not None:
                     hit = LlmResult(
                         row.decision,
                         row.kid_reason,
@@ -123,7 +161,7 @@ class LlmService:
             return hit
         task = self.inflight.get(key)
         if task is None:
-            task = st.spawn(self._run(st, key, payload, expires))
+            task = st.spawn(self._run(st, key, subject.key, payload, expires))
             self.inflight[key] = task
         try:
             return await asyncio.wait_for(asyncio.shield(task), wait)
@@ -134,7 +172,9 @@ class LlmService:
             log.warning("LLM call failed: %s", type(e).__name__)
             return None
 
-    async def _run(self, st: AppState, key: Key, payload: dict[str, Any], expires: datetime) -> LlmResult:
+    async def _run(
+        self, st: AppState, key: Key, subject_key: str, payload: dict[str, Any], expires: datetime
+    ) -> LlmResult:
         assert self.client is not None
         if self._sem is None:
             self._sem = asyncio.Semaphore(self._max)
@@ -144,16 +184,16 @@ class LlmService:
 
             def store() -> list[str]:
                 with session_scope(st.sessions) as db:
-                    kid_id, subject_key, ih = key
+                    kid_id, cache_key, ih = key
                     row = db.scalar(
                         select(LlmAnswer).where(
                             LlmAnswer.kid_id == kid_id,
-                            LlmAnswer.subject_key == subject_key,
+                            LlmAnswer.subject_key == cache_key,
                             LlmAnswer.instructions_hash == ih,
                         )
                     )
                     if row is None:
-                        row = LlmAnswer(kid_id=kid_id, subject_key=subject_key, instructions_hash=ih)
+                        row = LlmAnswer(kid_id=kid_id, subject_key=cache_key, instructions_hash=ih)
                         db.add(row)
                     row.decision = d.decision
                     row.kid_reason = d.kid_reason
@@ -172,7 +212,7 @@ class LlmService:
             if key in self.pending:
                 self.pending.discard(key)
                 for did in device_ids:
-                    st.hub.publish(f"device:{did}", "invalidate_cache", {"keys": [key[1]]})
+                    st.hub.publish(f"device:{did}", "invalidate_cache", {"keys": [subject_key]})
             return LlmResult(d.decision, d.kid_reason, d.parent_note, expires, False, d.model, d.latency_ms)
         except Exception:
             self.pending.discard(key)
