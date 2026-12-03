@@ -41,10 +41,19 @@ def parse_decision(text: str) -> dict[str, Any]:
 
 
 class LlmClient:
-    def __init__(self, base_url: str, api_key: str, model: str, reasoning_effort: str | None = None) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str,
+        model: str,
+        reasoning_effort: str | None = None,
+        http_client: Any = None,
+    ) -> None:
         self.model = model
         self.reasoning_effort = reasoning_effort
-        self._client = AsyncOpenAI(base_url=base_url, api_key=api_key, timeout=60, max_retries=1)
+        self._client = AsyncOpenAI(
+            base_url=base_url, api_key=api_key, timeout=60, max_retries=1, http_client=http_client
+        )
         self._structured = True
 
     async def decide(self, payload: dict[str, Any]) -> LlmDecision:

@@ -98,7 +98,8 @@ def subject_seconds(db: Session, kid_id: str, start: datetime, end: datetime) ->
         .where(Segment.kid_id == kid_id, Segment.ended_at > start, Segment.started_at < end)
         .group_by(Segment.subject_id)
     ).all()
-    return {sid: max(0.0, float(s or 0)) for sid, s in rows}
+    # Round to ms: julianday arithmetic has float noise (1800 s can read 1799.9999).
+    return {sid: max(0.0, round(float(s or 0), 3)) for sid, s in rows}
 
 
 def subject_infos(db: Session, ids: list[str]) -> dict[str, SubjectInfo]:

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from ..clock import fmt_ts, parse_ts
 from ..models import Alert, Device, DeviceEvent, Kid
-from ..push.notify import alert_payload, send
+from ..push.notify import PushPayload, alert_payload
 from ..rules.service import get_settings
 
 if TYPE_CHECKING:
@@ -101,7 +101,9 @@ def apply_event(db: Session, device: Device, ev: DeviceEvent) -> list[Alert]:
     return out
 
 
-def notify_alerts(st: AppState, db: Session, alerts: list[Alert]) -> None:
+def notify_alerts(st: AppState, db: Session, alerts: list[Alert]) -> list[PushPayload]:
+    """Publish alert events. Returns push payloads: send them after the commit (push writes to the DB)."""
+    out: list[PushPayload] = []
     settings = get_settings(db)
     now = st.clock.now()
     for a in alerts:
@@ -129,7 +131,8 @@ def notify_alerts(st: AppState, db: Session, alerts: list[Alert]) -> None:
         )
         if settings.notify_device_alerts and a.notified_at is None:
             a.notified_at = now
-            send(st, alert_payload(a, device, kid))
+            out.append(alert_payload(a, device, kid))
+    return out
 
 
 def last_lifecycle(db: Session, device_id: str) -> DeviceEvent | None:
@@ -162,7 +165,7 @@ def device_status(db: Session, d: Device, now: datetime, silent_after_minutes: i
     return "silent" if d.paired_at else "pairing"
 
 
-def check_silent(st: AppState, db: Session) -> None:
+def check_silent(st: AppState, db: Session) -> list[PushPayload]:
     """Open `silent` alerts for paired devices without heartbeat (maintenance loop)."""
     settings = get_settings(db)
     now = st.clock.now()
@@ -194,9 +197,10 @@ def check_silent(st: AppState, db: Session) -> None:
         )
         if a:
             new.append(a)
-    if new:
-        db.flush()
-        notify_alerts(st, db, new)
+    if not new:
+        return []
+    db.flush()
+    return notify_alerts(st, db, new)
 
 
 def _ts(v: Any) -> datetime | None:

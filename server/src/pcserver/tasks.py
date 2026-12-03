@@ -24,6 +24,7 @@ from .models import (
     LlmAnswer,
     Segment,
 )
+from .push.notify import send
 from .state import AppState
 
 log = logging.getLogger(__name__)
@@ -73,7 +74,9 @@ def retention(st: AppState) -> None:
 
 def tick(st: AppState) -> None:
     with session_scope(st.sessions) as db:
-        check_silent(st, db)
+        payloads = check_silent(st, db)
+    for p in payloads:
+        send(st, p)
     expire_requests(st)
 
 

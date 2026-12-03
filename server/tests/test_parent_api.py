@@ -1,0 +1,421 @@
+"""Parent API: CRUD, timeline, stats, unknown, live, static files, CLI, demo data."""
+
+from __future__ import annotations
+
+import plistlib
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from pcserver.cli import main as admin
+from pcserver.clock import FrozenClock, fmt_ts
+from pcserver.config import Config
+from pcserver.db import session_scope
+from pcserver.demo import demo_seed
+from pcserver.state import AppState
+
+from .conftest import LiveServer, add_kid, bearer, group_id, login, pair_device, read_sse
+
+
+def test_requires_session(client: TestClient) -> None:
+    for path in (
+        "/api/kids",
+        "/api/groups",
+        "/api/settings",
+        "/api/requests",
+        "/api/live/snapshot",
+        "/api/auth/me",
+    ):
+        r = client.get(path)
+        assert r.status_code == 401, path
+        assert r.json()["error"]["code"] == "unauthorized"
+
+
+def test_kids_crud(parent: TestClient) -> None:
+    kid = add_kid(parent)
+    assert kid["age"] == 12
+    r = parent.patch(f"/api/kids/{kid['id']}", json={"name": "Alicia", "birthdate": None})
+    assert r.json()["name"] == "Alicia" and r.json()["age"] is None
+    assert [k["name"] for k in parent.get("/api/kids").json()] == ["Alicia"]
+    assert parent.post("/api/kids", json={"name": ""}).status_code == 400
+    _did, tok = pair_device(parent, kid["id"])
+    assert parent.delete(f"/api/kids/{kid['id']}").status_code == 204
+    assert parent.get(f"/api/kids/{kid['id']}").status_code == 404
+    assert parent.post("/api/device/v1/heartbeat", json={}, headers=bearer(tok)).status_code == 401
+
+
+def test_devices(parent: TestClient, clock: FrozenClock) -> None:
+    kid = add_kid(parent)
+    r = parent.post(f"/api/kids/{kid['id']}/devices", json={"name": "Mac"}).json()
+    assert r["device"]["status"] == "pairing"
+    assert len(r["code"]) == 9 and r["code"][4] == "-"
+    assert r["device"]["pairing_expires_at"] == fmt_ts(clock.now() + timedelta(minutes=15))
+    clock.advance(minutes=16)
+    assert parent.post("/api/device/v1/pair", json={"code": r["code"]}).status_code == 404
+    assert parent.get(f"/api/devices/{r['device']['id']}").json()["pairing_expires_at"] is None
+    assert parent.patch(f"/api/devices/{r['device']['id']}", json={"name": "iMac"}).json()["name"] == "iMac"
+    # Never paired: delete removes it.
+    assert parent.delete(f"/api/devices/{r['device']['id']}").status_code == 204
+    assert parent.get("/api/devices").json() == []
+    did, _tok = pair_device(parent, kid["id"])
+    assert parent.delete(f"/api/devices/{did}").status_code == 204
+    assert parent.get("/api/devices").json() == []
+    assert parent.get("/api/devices?include_revoked=true").json()[0]["status"] == "revoked"
+    assert parent.delete(f"/api/devices/{did}").status_code == 409
+
+
+def test_pair_rate_limit(client: TestClient) -> None:
+    from pcserver.device.routes import pair_limiter
+
+    pair_limiter.hits.clear()
+    for _ in range(10):
+        assert client.post("/api/device/v1/pair", json={"code": "AAAA-AAAA"}).status_code == 404
+    r = client.post("/api/device/v1/pair", json={"code": "AAAA-AAAA"})
+    assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
+    pair_limiter.hits.clear()
+
+
+def test_seed_groups(parent: TestClient) -> None:
+    groups = {g["name"]: g for g in parent.get("/api/groups").json()}
+    assert set(groups) >= {
+        "System", "Other browsers", "YouTube", "AI chat", "Games", "Social networks", "Video streaming", "Education", "Dev tools",
+    }  # fmt: skip
+    enabled = {n for n, g in groups.items() if any(p["enabled"] for p in g["policies"])}
+    assert enabled == {"System", "Other browsers"}
+    assert {"kind": "domain", "value": "youtube.com"} in [
+        {"kind": m["kind"], "value": m["value"]} for m in groups["YouTube"]["matchers"]
+    ]
+
+
+def test_groups_matchers_policies(
+    parent: TestClient, published: list[tuple[str, str, dict[str, Any]]]
+) -> None:
+    kid = add_kid(parent)
+    other = add_kid(parent, "Bob")
+    did, tok = pair_device(parent, kid["id"])
+    r = parent.post(
+        "/api/groups",
+        json={
+            "name": "Chess",
+            "color": "#000",
+            "matchers": [{"kind": "domain", "value": "https://www.Lichess.org/x"}],
+        },
+    )
+    assert r.status_code == 201
+    g = r.json()
+    assert g["matchers"][0]["value"] == "www.lichess.org"
+    assert parent.post("/api/groups", json={"name": "Chess"}).status_code == 409
+    m = parent.post(f"/api/groups/{g['id']}/matchers", json={"kind": "domain", "value": "chess.com"}).json()
+    assert (
+        parent.post(
+            f"/api/groups/{g['id']}/matchers", json={"kind": "domain", "value": "chess.com"}
+        ).status_code
+        == 409
+    )
+    assert (
+        parent.patch(f"/api/matchers/{m['id']}", json={"kind": "domain", "value": "lichess.org"}).status_code
+        == 200
+    )
+    published.clear()
+    p = parent.post(
+        f"/api/groups/{g['id']}/policies",
+        json={
+            "all_kids": False,
+            "kid_ids": [kid["id"]],
+            "schedule": [{"weekdays": 127, "start": "00:00", "end": "00:00", "action": "block"}],
+        },
+    )
+    assert p.status_code == 201
+    assert (f"device:{did}", "invalidate_cache", {"all": True}) in published
+    subj = {"kind": "web", "url": "https://lichess.org/abc", "title": "Chess"}
+    assert (
+        parent.post("/api/device/v1/check", json={"subject": subj}, headers=bearer(tok)).json()["decision"]
+        == "block"
+    )
+    # Preview for another kid: not in the policy.
+    pv = parent.post(f"/api/kids/{other['id']}/preview", json={"subject": subj}).json()
+    assert pv["decision"] == "allow" and pv["trace"]["groups"] == [{"id": g["id"], "name": "Chess"}]
+    # Toggle off, replace, validation.
+    pid = p.json()["id"]
+    assert parent.patch(f"/api/policies/{pid}", json={"enabled": False}).json()["enabled"] is False
+    assert (
+        parent.post("/api/device/v1/check", json={"subject": subj}, headers=bearer(tok)).json()["decision"]
+        == "allow"
+    )
+    bad = {"limits": [{"period": "day"}]}
+    assert parent.put(f"/api/policies/{pid}", json=bad).status_code == 400
+    assert (
+        parent.put(
+            f"/api/policies/{pid}", json={"schedule": [{"start": "25:00", "end": "01:00", "action": "block"}]}
+        ).status_code
+        == 400
+    )
+    assert (
+        parent.put(f"/api/policies/{pid}", json={"all_kids": False, "kid_ids": ["nope"]}).status_code == 400
+    )
+    ok = parent.put(
+        f"/api/policies/{pid}", json={"limits": [{"period": "week", "block_after_minutes": 60}]}
+    ).json()
+    assert ok["schedule"] == [] and ok["limits"][0]["period"] == "week" and ok["all_kids"] is True
+    assert parent.delete(f"/api/policies/{pid}").status_code == 204
+    assert parent.delete(f"/api/matchers/{m['id']}").status_code == 204
+    assert parent.delete(f"/api/groups/{g['id']}").status_code == 204
+    assert parent.get(f"/api/groups/{g['id']}").status_code == 404
+
+
+def test_settings(parent: TestClient, published: list[tuple[str, str, dict[str, Any]]]) -> None:
+    kid = add_kid(parent)
+    did, tok = pair_device(parent, kid["id"])
+    s = parent.get("/api/settings").json()
+    assert s["timezone"] == "UTC" and s["default_web_action"] == "allow" and s["llm_configured"] is True
+    assert len(s["vapid_public_key"]) > 80
+    assert parent.patch("/api/settings", json={"timezone": "Mars/Base"}).status_code == 400
+    r = parent.patch(
+        "/api/settings",
+        json={"timezone": "Europe/Paris", "offline_default_action": "block", "default_web_action": "llm"},
+    )
+    assert r.json()["timezone"] == "Europe/Paris"
+    assert (f"device:{did}", "config_changed", {"config_version": 2}) in published
+    assert (
+        parent.get("/api/device/v1/config", headers=bearer(tok)).json()["offline_default_action"] == "block"
+    )
+
+
+def usage(
+    client: TestClient,
+    tok: str,
+    subject: dict[str, Any],
+    start: Any,
+    minutes: float,
+    sid: str,
+    open_: bool = False,
+) -> None:
+    seg = {
+        "id": sid,
+        "subject": subject,
+        "started_at": fmt_ts(start),
+        "ended_at": fmt_ts(start + timedelta(minutes=minutes)),
+        "open": open_,
+    }
+    assert (
+        client.post("/api/device/v1/usage", json={"segments": [seg]}, headers=bearer(tok)).status_code == 200
+    )
+
+
+ROBER = {
+    "kind": "web",
+    "url": "https://www.youtube.com/watch?v=r1",
+    "title": "Glitter bomb - YouTube",
+    "meta": {
+        "site": "youtube",
+        "page": "watch",
+        "video_id": "r1",
+        "channel_id": "UCrober",
+        "channel_name": "Mark Rober",
+    },
+}
+FIGMA = {"kind": "app", "bundle_id": "com.figma.Desktop", "app_name": "Figma"}
+LICHESS = {"kind": "web", "url": "https://lichess.org/abc", "title": "Chess game"}
+
+
+def test_timeline_stats_unknown(parent: TestClient, clock: FrozenClock) -> None:
+    kid = add_kid(parent)
+    _d, tok = pair_device(parent, kid["id"])
+    t = clock.now() - timedelta(hours=2)
+    usage(parent, tok, ROBER, t, 10, "a1")
+    usage(parent, tok, ROBER, t + timedelta(minutes=10, seconds=30), 5, "a2")  # merged (gap 30 s)
+    usage(parent, tok, FIGMA, t + timedelta(minutes=16), 20, "a3")
+    usage(parent, tok, LICHESS, t + timedelta(minutes=36), 0.05, "a4")  # 3 s: hidden
+    usage(parent, tok, LICHESS, t + timedelta(minutes=40), 8, "a5")
+    usage(parent, tok, ROBER, t + timedelta(minutes=50), 5, "a6")  # gap > 120 s: new entry
+    parent.post(
+        "/api/device/v1/check",
+        json={"subject": {"kind": "app", "bundle_id": "com.apple.Safari"}},
+        headers=bearer(tok),
+    )
+    parent.post(
+        "/api/device/v1/check",
+        json={"subject": {"kind": "app", "bundle_id": "com.apple.Safari"}},
+        headers=bearer(tok),
+    )
+
+    tl = parent.get(f"/api/kids/{kid['id']}/timeline").json()
+    act = [e for e in tl["entries"] if e["type"] == "activity"]
+    assert [(e["subject"]["label"], e["seconds"]) for e in act] == [
+        ("Glitter bomb (Mark Rober)", 300),
+        ("Chess game", 480),
+        ("Figma", 1200),
+        ("Glitter bomb (Mark Rober)", 900),
+    ]
+    assert act[-1]["subject"]["youtube"]["channel_name"] == "Mark Rober"
+    assert [g["name"] for g in act[-1]["subject"]["groups"]] == ["YouTube"]
+    dec = [e for e in tl["entries"] if e["type"] == "decision"]
+    assert len(dec) == 1 and dec[0]["count"] == 2 and dec[0]["decision"] == "block"
+    assert tl["from"] == "2026-12-03T00:00:00.000Z"
+    detail = parent.get(f"/api/checks/{dec[0]['id']}").json()
+    assert detail["trace"]["groups"][0]["name"] == "Other browsers"
+
+    st = parent.get(f"/api/kids/{kid['id']}/stats").json()
+    assert st["total_seconds"] == 900 + 1200 + 3 + 480 + 300
+    assert {g["name"]: g["seconds"] for g in st["by_group"]} == {"YouTube": 1200}
+    assert st["by_app"] == [{"bundle_id": "com.figma.Desktop", "name": "Figma", "seconds": 1200}]
+    assert st["by_site"][0] == {"host": "youtube.com", "seconds": 1200}
+    assert st["by_youtube_channel"] == [
+        {"channel_id": "UCrober", "channel_name": "Mark Rober", "seconds": 1200}
+    ]
+    assert st["by_day"] == [{"date": "2026-12-03", "seconds": st["total_seconds"]}]
+    week = parent.get(
+        f"/api/kids/{kid['id']}/stats", params={"from": "2026-11-30T00:00:00Z", "to": "2026-12-07T00:00:00Z"}
+    ).json()
+    assert len(week["by_day"]) == 7 and week["total_seconds"] == st["total_seconds"]
+    assert (
+        parent.get(
+            f"/api/kids/{kid['id']}/stats",
+            params={"from": "2026-12-04T00:00:00Z", "to": "2026-12-03T00:00:00Z"},
+        ).status_code
+        == 400
+    )
+
+    unk = parent.get("/api/unknown").json()
+    assert {(u["matcher"]["kind"], u["matcher"]["value"], u["seconds"]) for u in unk} == {
+        ("app", "com.figma.Desktop", 1200),
+        ("youtube_channel", "UCrober", 1200),
+        ("domain", "lichess.org", 483),
+    }
+    assert unk[2]["example"] == "Chess game"
+    # Classify: it leaves the list.
+    figma = next(u["matcher"] for u in unk if u["matcher"]["kind"] == "app")
+    parent.post(f"/api/groups/{group_id(parent, 'Dev tools')}/matchers", json=figma)
+    assert [u["matcher"]["value"] for u in parent.get("/api/unknown").json()] == ["UCrober", "lichess.org"]
+
+
+def test_live_snapshot_and_stream(app: Any, st: AppState, clock: FrozenClock) -> None:
+    with TestClient(app) as tc:
+        login(tc, st)
+        kid = add_kid(tc)
+        _d, tok = pair_device(tc, kid["id"])
+        usage(tc, tok, ROBER, clock.now() - timedelta(minutes=3), 3, "l1", open_=True)
+        snap = tc.get("/api/live/snapshot").json()
+        k = snap["kids"][0]
+        assert k["current"]["subject"]["key"] == "web:https://www.youtube.com/watch?v=r1"
+        assert k["current"]["seconds"] == 180 and k["today_seconds"] == 180
+        assert k["devices"][0]["status"] == "online"
+        assert k["recent"][0]["type"] == "activity"
+        cookies = dict(tc.cookies)
+    st.sse_ping_seconds = 0.3
+    with (
+        LiveServer(app) as base,
+        httpx.Client(base_url=base, timeout=10, cookies=cookies) as h,
+        h.stream("GET", "/api/live") as s,
+    ):
+        lines = s.iter_lines()
+        ev = read_sse(lines, 1)
+        assert ev[0][0] == "snapshot" and ev[0][1]["kids"][0]["kid"]["name"] == "Alice"
+        clock.advance(seconds=10)
+        usage(h, tok, FIGMA, clock.now() - timedelta(seconds=5), 5 / 60, "l2", open_=True)  # type: ignore[arg-type]
+        h.post("/api/device/v1/access-requests", json={"id": "q1", "subject": FIGMA}, headers=bearer(tok))
+        evs = read_sse(lines, 2)
+        names = [e for e, _ in evs]
+        assert "request" in names and "activity" in names
+        act = next(d for e, d in evs if e == "activity")
+        assert act["current"]["subject"]["label"] == "Figma"
+
+
+def test_push_key_and_mobileconfig(parent: TestClient) -> None:
+    assert len(parent.get("/api/push/key").json()["public_key"]) == 87
+    r = parent.get("/api/chrome-policy.mobileconfig")
+    assert r.headers["content-type"] == "application/x-apple-aspen-config"
+    prof = plistlib.loads(r.content)
+    chrome = prof["PayloadContent"][0]
+    assert chrome["PayloadType"] == "com.google.Chrome"
+    assert chrome["IncognitoModeAvailability"] == 1
+    assert chrome["BrowserGuestModeEnabled"] is False
+    assert chrome["BrowserAddPersonEnabled"] is False
+    assert chrome["ExtensionDeveloperModeSettings"] == 0
+
+
+def test_static_spa_and_updates(client: TestClient, st: AppState) -> None:
+    assert "running" in client.get("/").text  # no build: placeholder
+    web = st.config.web_dist
+    assert web is not None
+    (web / "assets").mkdir(parents=True)
+    (web / "index.html").write_text("<html>app</html>")
+    (web / "assets" / "a.js").write_text("x")
+    assert client.get("/kids/123").text == "<html>app</html>"
+    r = client.get("/assets/a.js")
+    assert r.text == "x" and "immutable" in r.headers["cache-control"]
+    assert client.get("/assets/missing.js").status_code == 404
+    assert client.get("/api/nope").status_code == 404
+    up = st.config.data_dir / "updates" / "macos"
+    up.mkdir(parents=True)
+    (up / "appcast.xml").write_text("<rss/>")
+    r = client.get("/updates/macos/appcast.xml")
+    assert r.text == "<rss/>" and r.headers["content-type"].startswith("application/xml")
+    assert client.get("/updates/../app.db").status_code == 404
+    assert client.get("/updates/macos/%2e%2e/%2e%2e/app.db").status_code == 404
+    assert client.get("/healthz").json() == {"ok": True}
+
+
+def test_openapi_is_current(app: Any) -> None:
+    """server/openapi.json must match the code: run `make openapi`."""
+    import json
+
+    committed = json.loads((Path(__file__).parents[1] / "openapi.json").read_text())
+    assert app.openapi() == committed
+
+
+def test_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("PUBLIC_URL", "https://pc.example.org")
+    monkeypatch.setenv("PC_NO_DOTENV", "1")
+    admin(["invite", "--name", "Vincent"])
+    out = capsys.readouterr().out.strip()
+    assert out.startswith("https://pc.example.org/invite/") and len(out) > 60
+    admin(["adults"])
+    assert capsys.readouterr().out == ""
+    monkeypatch.setenv("PC_DEV", "1")
+    admin(["demo-seed"])
+    assert "Alice, Leo" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        admin(["demo-seed"])
+    admin(["devices"])
+    assert "Alice MacBook Air" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        admin(["revoke", "Nobody"])
+
+
+def test_demo_data_serves_all_views(parent: TestClient, st: AppState, clock: FrozenClock) -> None:
+    with session_scope(st.sessions) as db:
+        demo_seed(db, clock.now())
+    st.invalidate_rules()
+    kids = parent.get("/api/kids").json()
+    assert [k["name"] for k in kids] == ["Alice", "Leo"]
+    snap = parent.get("/api/live/snapshot").json()
+    assert all(k["current"] is not None for k in snap["kids"])
+    assert len(snap["pending_requests"]) == 2
+    leo = next(k for k in snap["kids"] if k["kid"]["name"] == "Leo")
+    assert leo["devices"][0]["extension"]["status"] == "missing"
+    for k in kids:
+        tl = parent.get(f"/api/kids/{k['id']}/timeline").json()["entries"]
+        assert {e["type"] for e in tl} >= {"activity"}
+        st_ = parent.get(
+            f"/api/kids/{k['id']}/stats", params={"from": fmt_ts(clock.now() - timedelta(days=7))}
+        ).json()
+        assert st_["total_seconds"] > 3600 and st_["by_youtube_channel"]
+    assert parent.get("/api/unknown").json()
+    assert parent.get("/api/requests").json()
+
+
+def test_config_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PUBLIC_URL", "https://pc.example.org/")
+    c = Config.from_env()
+    assert (c.public_url, c.rp_id, c.origin, c.secure_cookies) == (
+        "https://pc.example.org",
+        "pc.example.org",
+        "https://pc.example.org",
+        True,
+    )

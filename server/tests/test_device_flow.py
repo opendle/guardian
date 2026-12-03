@@ -1,0 +1,397 @@
+"""Device lifecycle, alerts, push notifications, requests and grants end to end."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Any
+
+from fastapi.testclient import TestClient
+
+from pcserver.clock import FrozenClock, fmt_ts
+from pcserver.db import session_scope
+from pcserver.state import AppState
+from pcserver.tasks import expire_requests, tick
+
+from .conftest import Pushes, add_kid, bearer, pair_device, set_policy
+
+SAFARI = {"kind": "app", "bundle_id": "com.apple.Safari", "app_name": "Safari"}
+
+
+def events(client: TestClient, token: str, clock: FrozenClock, *evs: tuple[str, str, dict[str, Any]]) -> None:
+    body = {
+        "sent_at": fmt_ts(clock.now()),
+        "events": [
+            {"id": eid, "type": t, "at": fmt_ts(clock.now()), "session_id": "s1", "data": d}
+            for eid, t, d in evs
+        ],
+    }
+    r = client.post("/api/device/v1/events", json=body, headers=bearer(token))
+    assert r.status_code == 200, r.text
+
+
+def subscribe(parent: TestClient, endpoint: str = "https://push.example/1") -> None:
+    r = parent.post(
+        "/api/push/subscriptions", json={"endpoint": endpoint, "keys": {"p256dh": "k", "auth": "a"}}
+    )
+    assert r.status_code == 204
+
+
+def device(parent: TestClient, device_id: str) -> dict[str, Any]:
+    return parent.get(f"/api/devices/{device_id}").json()
+
+
+def test_lifecycle_alerts_and_status(
+    parent: TestClient, st: AppState, clock: FrozenClock, pushes: Pushes
+) -> None:
+    subscribe(parent)
+    kid = add_kid(parent)
+    did, tok = pair_device(parent, kid["id"])
+    assert device(parent, did)["status"] == "online"
+
+    # Quit → alert + push; status stopped.
+    events(parent, tok, clock, ("e1", "stopping", {"reason": "quit"}))
+    d = device(parent, did)
+    assert d["status"] == "stopped"
+    assert [a["kind"] for a in d["open_alerts"]] == ["quit"]
+    assert pushes[-1]["type"] == "device_alert"
+    assert pushes[-1]["url"] == f"/devices/{did}"
+
+    # Restart closes the quit alert; unclean previous run → killed (event alert, pushed).
+    clock.advance(minutes=1)
+    events(
+        parent,
+        tok,
+        clock,
+        ("e2", "started", {"previous_run": {"clean_exit": False}, "boot_time": fmt_ts(clock.now())}),
+    )
+    parent.post("/api/device/v1/heartbeat", json={"state": {"screen": "active"}}, headers=bearer(tok))
+    d = device(parent, did)
+    assert d["status"] == "online" and d["open_alerts"] == []
+    assert pushes[-1]["body"].startswith("The app was stopped")
+
+    # Shutdown: no push, status off.
+    n = len(pushes)
+    clock.advance(minutes=1)
+    events(parent, tok, clock, ("e3", "stopping", {"reason": "shutdown"}))
+    assert device(parent, did)["status"] == "off"
+    assert len(pushes) == n
+
+    # Off devices never become silent.
+    clock.advance(minutes=30)
+    tick(st)
+    assert device(parent, did)["open_alerts"] == []
+
+
+def test_silent_alert_and_recovery(
+    parent: TestClient, st: AppState, clock: FrozenClock, pushes: Pushes
+) -> None:
+    subscribe(parent)
+    kid = add_kid(parent)
+    did, tok = pair_device(parent, kid["id"])
+    clock.advance(minutes=4)
+    tick(st)
+    assert device(parent, did)["status"] == "online"
+    clock.advance(minutes=2)
+    tick(st)
+    tick(st)
+    d = device(parent, did)
+    assert d["status"] == "silent"
+    assert [a["kind"] for a in d["open_alerts"]] == ["silent"]
+    assert sum(1 for p in pushes if p["type"] == "device_alert") == 1
+    parent.post("/api/device/v1/heartbeat", json={}, headers=bearer(tok))
+    assert device(parent, did)["status"] == "online"
+
+
+def test_extension_missing(parent: TestClient, clock: FrozenClock, pushes: Pushes) -> None:
+    subscribe(parent)
+    kid = add_kid(parent)
+    did, tok = pair_device(parent, kid["id"])
+    events(parent, tok, clock, ("x1", "extension_missing", {"since": fmt_ts(clock.now())}))
+    assert device(parent, did)["extension"]["status"] == "missing"
+    assert pushes[-1]["body"] == "The Chrome extension is missing or off."
+    events(parent, tok, clock, ("x2", "extension_ok", {"version": "1.2.0"}))
+    d = device(parent, did)
+    assert d["extension"] == {"status": "unknown", "version": "1.2.0"}
+    assert d["open_alerts"] == []
+
+
+def test_unpair_event(parent: TestClient, clock: FrozenClock, pushes: Pushes) -> None:
+    kid = add_kid(parent)
+    did, tok = pair_device(parent, kid["id"])
+    events(parent, tok, clock, ("u1", "unpair", {}))
+    assert device(parent, did)["status"] == "unpaired"
+    assert parent.post("/api/device/v1/heartbeat", json={}, headers=bearer(tok)).status_code == 401
+    # A new code pairs the same device again.
+    code = parent.post(f"/api/devices/{did}/pairing-code").json()["code"]
+    r = parent.post("/api/device/v1/pair", json={"code": code, "platform": "macos"})
+    assert r.json()["device_id"] == did
+    assert device(parent, did)["status"] == "online"
+
+
+def test_access_request_flow(
+    parent: TestClient,
+    st: AppState,
+    clock: FrozenClock,
+    pushes: Pushes,
+    published: list[tuple[str, str, dict[str, Any]]],
+) -> None:
+    subscribe(parent)
+    subscribe(parent, "https://push.example/gone")
+    kid = add_kid(parent)
+    did, tok = pair_device(parent, kid["id"])
+    r = parent.post("/api/device/v1/check", json={"subject": SAFARI}, headers=bearer(tok)).json()
+    assert (r["decision"], r["reason"]) == ("block", "Other browsers: blocked.")
+
+    r = parent.post(
+        "/api/device/v1/access-requests",
+        json={"id": "r1", "check_id": r["check_id"], "subject": SAFARI, "message": "School test"},
+        headers=bearer(tok),
+    )
+    assert r.status_code == 201
+    p = [x for x in pushes if x["type"] == "access_request"]
+    assert len(p) == 2  # both subscriptions tried
+    assert p[0]["title"] == "Alice asks for Safari"
+    assert p[0]["url"] == "/requests/r1"
+    assert p[0]["actions"][0]["action"] == "approve:30"
+    # The 410 subscription is removed.
+    pushes.clear()
+    parent.post("/api/push/test")
+    assert [x["endpoint"] for x in pushes] == ["https://push.example/1"]
+
+    reqs = parent.get("/api/requests?status=pending").json()
+    assert [x["id"] for x in reqs] == ["r1"]
+    assert reqs[0]["default_scope"] == {"kind": "app", "value": "com.apple.Safari", "label": "Safari"}
+    assert {o["kind"] for o in reqs[0]["scope_options"]} == {"app", "group"}
+
+    a = parent.post("/api/requests/r1/approve", json={"minutes": 20})
+    assert a.status_code == 200
+    assert a.json()["status"] == "approved" and a.json()["resolved_by"] == "Vincent"
+    assert (f"device:{did}", "invalidate_cache", {"all": True}) in published
+    resolved = [d for c, e, d in published if e == "request_resolved"]
+    assert resolved[-1]["grant"]["scope"]["value"] == "com.apple.Safari"
+
+    r = parent.post("/api/device/v1/check", json={"subject": SAFARI}, headers=bearer(tok)).json()
+    assert (r["decision"], r["source"], r["ttl_seconds"]) == ("allow", "grant", 900)
+    clock.advance(minutes=19)
+    r = parent.post("/api/device/v1/check", json={"subject": SAFARI}, headers=bearer(tok)).json()
+    assert (r["decision"], r["ttl_seconds"]) == ("allow", 60)
+    clock.advance(minutes=1)
+    assert (
+        parent.post("/api/device/v1/check", json={"subject": SAFARI}, headers=bearer(tok)).json()["decision"]
+        == "block"
+    )
+
+    # Grants list, early end.
+    g = parent.post(
+        f"/api/kids/{kid['id']}/grants",
+        json={"minutes": 10, "scope": {"kind": "domain", "value": "poki.com"}},
+    ).json()
+    assert [x["id"] for x in parent.get(f"/api/kids/{kid['id']}/grants").json()] == [g["id"]]
+    assert parent.delete(f"/api/grants/{g['id']}").status_code == 204
+    assert parent.get(f"/api/kids/{kid['id']}/grants").json() == []
+
+    # Deny + expiry.
+    parent.post("/api/device/v1/access-requests", json={"id": "r2", "subject": SAFARI}, headers=bearer(tok))
+    assert parent.post("/api/requests/r2/deny").json()["status"] == "denied"
+    assert parent.post("/api/requests/r2/approve", json={"minutes": 5}).status_code == 409
+    parent.post("/api/device/v1/access-requests", json={"id": "r3", "subject": SAFARI}, headers=bearer(tok))
+    clock.advance(minutes=61)
+    assert expire_requests(st) == 1
+    assert parent.get("/api/device/v1/access-requests/r3", headers=bearer(tok)).json()["status"] == "expired"
+
+
+def test_web_request_default_scope_is_domain(parent: TestClient) -> None:
+    kid = add_kid(parent)
+    _did, tok = pair_device(parent, kid["id"])
+    subj = {"kind": "web", "url": "https://www.poki.com/en/g/x", "title": "Poki"}
+    parent.post("/api/device/v1/access-requests", json={"id": "w1", "subject": subj}, headers=bearer(tok))
+    r = parent.get("/api/requests/w1").json()
+    assert r["default_scope"] == {"kind": "domain", "value": "poki.com", "label": "poki.com"}
+    yt = {
+        "kind": "web",
+        "url": "https://www.youtube.com/watch?v=1",
+        "title": "V - YouTube",
+        "meta": {"site": "youtube", "video_id": "1", "channel_id": "UC1", "channel_name": "Chan"},
+    }
+    parent.post("/api/device/v1/access-requests", json={"id": "w2", "subject": yt}, headers=bearer(tok))
+    r = parent.get("/api/requests/w2").json()
+    assert r["default_scope"]["kind"] == "subject"
+    assert [o["kind"] for o in r["scope_options"]] == ["subject", "youtube_channel", "domain", "group"]
+    a = parent.post(
+        "/api/requests/w2/approve", json={"minutes": 5, "scope": {"kind": "youtube_channel", "value": "UC1"}}
+    )
+    assert a.json()["grant"]["scope"]["label"] == "Chan"
+    assert (
+        parent.post(
+            "/api/requests/w1/approve", json={"minutes": 5, "scope": {"kind": "app", "value": "x"}}
+        ).status_code
+        == 400
+    )
+
+
+def test_challenge_continue_push_debounced(parent: TestClient, clock: FrozenClock, pushes: Pushes) -> None:
+    subscribe(parent)
+    kid = add_kid(parent)
+    _did, tok = pair_device(parent, kid["id"])
+    subj = {"kind": "web", "url": "https://www.instagram.com/", "title": "Instagram"}
+
+    def respond(i: int, choice: str = "continue") -> None:
+        body = {"id": f"c{i}", "subject": subj, "choice": choice, "at": fmt_ts(clock.now())}
+        assert (
+            parent.post("/api/device/v1/challenge-responses", json=body, headers=bearer(tok)).status_code
+            == 204
+        )
+
+    respond(1)
+    clock.advance(minutes=5)
+    respond(2)
+    respond(3, "go_back")
+    clock.advance(minutes=11)
+    respond(4)
+    assert [p["title"] for p in pushes if p["type"] == "challenge_continue"] == [
+        "Alice continued to Instagram"
+    ] * 2
+    parent.patch("/api/settings", json={"notify_challenge_continue": False})
+    clock.advance(minutes=11)
+    respond(5)
+    assert sum(1 for p in pushes if p["type"] == "challenge_continue") == 2
+
+
+def test_clock_skew_correction(parent: TestClient, clock: FrozenClock) -> None:
+    kid = add_kid(parent)
+    _did, tok = pair_device(parent, kid["id"])
+    client_now = clock.now() - timedelta(minutes=10)  # client clock 10 min late
+    seg = {
+        "id": "s1",
+        "subject": {"kind": "app", "bundle_id": "com.apple.TextEdit", "app_name": "TextEdit"},
+        "started_at": fmt_ts(client_now - timedelta(minutes=5)),
+        "ended_at": fmt_ts(client_now),
+        "open": False,
+    }
+    parent.post(
+        "/api/device/v1/usage", json={"sent_at": fmt_ts(client_now), "segments": [seg]}, headers=bearer(tok)
+    )
+    tl = parent.get(f"/api/kids/{kid['id']}/timeline").json()
+    act = [e for e in tl["entries"] if e["type"] == "activity"]
+    assert act[0]["ended_at"] == fmt_ts(clock.now())
+    assert act[0]["seconds"] == 300
+
+
+def test_segment_upsert_and_bad_input(parent: TestClient, clock: FrozenClock) -> None:
+    kid = add_kid(parent)
+    _did, tok = pair_device(parent, kid["id"])
+    subj = {"kind": "app", "bundle_id": "com.apple.TextEdit", "app_name": "TextEdit"}
+    t0 = clock.now() - timedelta(minutes=2)
+
+    def send(end: timedelta, open_: bool) -> None:
+        seg = {
+            "id": "s1",
+            "subject": subj,
+            "started_at": fmt_ts(t0),
+            "ended_at": fmt_ts(t0 + end),
+            "open": open_,
+        }
+        r = parent.post("/api/device/v1/usage", json={"segments": [seg]}, headers=bearer(tok))
+        assert r.json() == {"accepted": 1}
+
+    send(timedelta(seconds=15), True)
+    send(timedelta(seconds=30), True)
+    send(timedelta(seconds=20), False)  # late resend never shrinks
+    tl = parent.get(f"/api/kids/{kid['id']}/timeline?types=activity").json()["entries"]
+    assert len(tl) == 1 and tl[0]["seconds"] == 30 and tl[0]["open"] is False
+    r = parent.post("/api/device/v1/check", json={"subject": {"kind": "app"}}, headers=bearer(tok))
+    assert r.status_code == 400 and r.json()["error"]["code"] == "invalid_request"
+    r = parent.post(
+        "/api/device/v1/check", json={"subject": {"kind": "web", "url": "https://x.y/"}}, headers=bearer(tok)
+    )
+    assert r.status_code == 200
+
+
+def test_limits_across_devices(parent: TestClient, clock: FrozenClock) -> None:
+    """Usage sums all devices of the kid; other kids do not count."""
+    set_policy(parent, "Games", limits=[{"period": "day", "block_after_minutes": 30}])
+    alice = add_kid(parent)
+    bob = add_kid(parent, "Bob")
+    _d1, t1 = pair_device(parent, alice["id"], "Mac 1")
+    _d2, t2 = pair_device(parent, alice["id"], "Mac 2")
+    _d3, t3 = pair_device(parent, bob["id"], "Bob Mac")
+    game = {"kind": "web", "url": "https://poki.com/g", "title": "Poki"}
+    for i, tok in enumerate((t1, t2, t3)):
+        seg = {
+            "id": f"g{i}",
+            "subject": game,
+            "started_at": fmt_ts(clock.now() - timedelta(minutes=50)),
+            "ended_at": fmt_ts(clock.now() - timedelta(minutes=35)),
+            "open": False,
+        }
+        parent.post("/api/device/v1/usage", json={"segments": [seg]}, headers=bearer(tok))
+    a = parent.post("/api/device/v1/check", json={"subject": game}, headers=bearer(t1)).json()
+    b = parent.post("/api/device/v1/check", json={"subject": game}, headers=bearer(t3)).json()
+    assert a["decision"] == "block" and a["reason"] == "Daily limit for Games reached."
+    assert b["decision"] == "allow" and b["ttl_seconds"] == 900
+    with session_scope(parent.app.state.pc.sessions):  # type: ignore[attr-defined]
+        pass
+
+
+def test_llm_failure_and_not_configured(parent: TestClient, st: AppState, llm: Any) -> None:
+    set_policy(
+        parent, "YouTube", schedule=[{"weekdays": 127, "start": "00:00", "end": "00:00", "action": "llm"}]
+    )
+    kid = add_kid(parent)
+    _did, tok = pair_device(parent, kid["id"])
+    llm.fail = True
+    subj = {
+        "kind": "web",
+        "url": "https://www.youtube.com/watch?v=9",
+        "title": "x",
+        "meta": {"site": "youtube"},
+    }
+    r = parent.post("/api/device/v1/check", json={"subject": subj}, headers=bearer(tok)).json()
+    assert (r["decision"], r["source"], r["ttl_seconds"], r["llm_pending"]) == (
+        "challenge",
+        "default",
+        60,
+        True,
+    )
+    llm.fail = False
+    r = parent.post("/api/device/v1/check", json={"subject": subj}, headers=bearer(tok)).json()
+    assert (r["decision"], r["source"]) == ("allow", "llm")
+    st.llm.client = None
+    subj["url"] = "https://www.youtube.com/watch?v=10"
+    r = parent.post("/api/device/v1/check", json={"subject": subj}, headers=bearer(tok)).json()
+    assert (r["decision"], r["llm_pending"]) == ("challenge", False)
+
+
+def test_llm_cache_until_midnight_and_instructions(parent: TestClient, clock: FrozenClock, llm: Any) -> None:
+    set_policy(
+        parent, "YouTube", schedule=[{"weekdays": 127, "start": "00:00", "end": "00:00", "action": "llm"}]
+    )
+    kid = add_kid(parent)
+    _did, tok = pair_device(parent, kid["id"])
+    subj = {
+        "kind": "web",
+        "url": "https://www.youtube.com/watch?v=1",
+        "title": "x",
+        "meta": {"site": "youtube"},
+    }
+
+    def check() -> dict[str, Any]:
+        return parent.post("/api/device/v1/check", json={"subject": subj}, headers=bearer(tok)).json()
+
+    check()
+    check()
+    assert len(llm.calls) == 1
+    parent.patch(f"/api/kids/{kid['id']}", json={"instructions": "No YouTube on school days."})
+    check()
+    assert len(llm.calls) == 2
+    assert llm.calls[-1]["kid"]["instructions"] == "No YouTube on school days."
+    assert llm.calls[-1]["kid"]["age"] == 12
+    parent.patch("/api/settings", json={"global_instructions": "Be strict."})
+    check()
+    assert llm.calls[-1]["global_instructions"] == "Be strict."
+    # 18:04 UTC: cache ends at midnight UTC, TTL stays at 900 until 23:45.
+    clock.set(clock.now().replace(hour=23, minute=58, second=0, microsecond=0))
+    assert check()["ttl_seconds"] == 120
+    clock.advance(minutes=2)
+    check()
+    assert len(llm.calls) == 4

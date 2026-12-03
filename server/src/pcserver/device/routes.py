@@ -598,8 +598,10 @@ def events(
     for ev in sorted(new, key=lambda x: x.at):
         alerts.extend(apply_event(db, device, ev))
     db.flush()
-    notify_alerts(st, db, alerts)
+    payloads = notify_alerts(st, db, alerts)
     db.commit()
+    for p in payloads:
+        send(st, p)
     if new:
         st.hub.publish("parents", "device", {"device_id": device.id, "kid_id": device.kid_id})
     return Accepted(accepted=n)
