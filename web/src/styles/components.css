@@ -481,11 +481,14 @@ button.entry:hover {
 
 .why li {
   display: grid;
-  grid-template-columns: minmax(0, 9em) 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "group act"
+    "what what";
   align-items: center;
-  gap: 10px;
+  gap: 2px 10px;
   min-height: 40px;
-  padding: 6px 12px;
+  padding: 8px 12px;
   border-radius: 10px;
   font-size: 0.875rem;
 }
@@ -504,8 +507,24 @@ button.entry:hover {
   opacity: 0.5;
 }
 
+.w-group {
+  grid-area: group;
+}
+
+.w-act {
+  grid-area: act;
+}
+
+.w-what {
+  grid-area: what;
+  padding-left: 18px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+.why li.lost .w-what,
 .why li.none .w-what {
-  grid-column: 2 / 4;
+  color: var(--ink-3);
 }
 
 .w-group {

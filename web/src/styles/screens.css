@@ -1616,3 +1616,22 @@ a.esheet-url:hover {
   justify-content: space-between;
   gap: 10px;
 }
+
+@media (min-width: 900px) {
+  .stats-hero {
+    grid-template-columns: 240px minmax(0, 1fr);
+    align-items: end;
+    gap: 32px;
+    padding: 24px;
+  }
+}
+
+.btn.allow,
+.btn.deny {
+  font-family: var(--display);
+}
+
+.auth-mark {
+  outline: 1px solid var(--line-strong);
+  outline-offset: -1px;
+}

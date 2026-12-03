@@ -1,6 +1,6 @@
 // Screenshots of every screen (phone 390×844 and desktop 1440×900, light and dark) to out/screenshots/.
 // Run: make -C web screenshots
-import { expect, test, type Browser } from "@playwright/test"
+import { expect, test, type Browser, type Page } from "@playwright/test"
 import { mkdirSync } from "node:fs"
 import { AUTH } from "../playwright.config"
 
@@ -12,7 +12,13 @@ const SIZES = [
   { name: "desktop", viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false },
 ] as const
 
-async function shoot(browser: Browser, name: string, path: string, signedIn = true) {
+async function shoot(
+  browser: Browser,
+  name: string,
+  path: string,
+  signedIn = true,
+  act?: (page: Page) => Promise<void>,
+) {
   for (const s of SIZES)
     for (const scheme of ["light", "dark"] as const) {
       const ctx = await browser.newContext({
@@ -28,6 +34,10 @@ async function shoot(browser: Browser, name: string, path: string, signedIn = tr
       await page.goto(path)
       await page.waitForLoadState("networkidle").catch(() => {})
       await page.waitForTimeout(600)
+      if (act) {
+        await act(page)
+        await page.waitForTimeout(500)
+      }
       await page.screenshot({ path: `${OUT}/${name}-${s.name}-${scheme}.png` })
       await ctx.close()
     }
@@ -51,7 +61,17 @@ test("all screens", async ({ browser, request }) => {
   await shoot(browser, "kid-stats", `/kids/${kid}/stats`)
   await shoot(browser, "kid-devices", `/kids/${kid}/devices`)
   await shoot(browser, "kid-profile", `/kids/${kid}/profile`)
+  await shoot(browser, "kid-explain", `/kids/${kid}?date=${yesterday}`, true, async (page) => {
+    await page.getByRole("button", { name: "Events" }).click()
+    await page.locator(".timeline .entry.k-decision").first().click()
+    await page.getByTestId("verdict").waitFor()
+  })
   await shoot(browser, "rules", "/rules")
+  await shoot(browser, "rules-preview", "/rules", true, async (page) => {
+    await page.getByRole("textbox", { name: "Website" }).fill("www.tiktok.com")
+    await page.getByRole("button", { name: "Check" }).click()
+    await page.getByTestId("verdict").waitFor()
+  })
   await shoot(browser, "group", `/rules/${games.id}`)
   await shoot(browser, "sort", "/rules/sort")
   await shoot(browser, "settings", "/settings")

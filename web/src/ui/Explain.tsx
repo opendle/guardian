@@ -13,7 +13,9 @@ function ruleText(a: TraceAction): string {
     return `${PERIOD[d.period]} limit: ${minutesLabel(Math.round(d.used_minutes ?? 0))} of ${minutesLabel(d.after_minutes ?? 0)}`
   if (d.start && d.end) {
     const all = d.start === "00:00" && d.end === "00:00"
-    return `${weekdaysLabel(d.weekdays ?? 127)}${all ? ", all day" : ` ${d.start}–${d.end === "00:00" ? "24:00" : d.end}`}`
+    const time = all ? "all day" : `${d.start}–${d.end === "00:00" ? "24:00" : d.end}`
+    const days = (d.weekdays ?? 127) === 127 ? "" : `${weekdaysLabel(d.weekdays ?? 127)} `
+    return days || !all ? `${days}${time}` : "All day"
   }
   return ""
 }
