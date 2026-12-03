@@ -9,7 +9,7 @@ TypeScript (strict), esbuild, pnpm, Vitest, Playwright (Chromium with a temp per
 ## Rules
 
 - Never talk to the server. Only to the Mac app on `ws://127.0.0.1:<port>/ext/v1` (`config.json`).
-- `manifest.json` has a fixed `key` (stable ID). Write the ID in `docs/extension-protocol.md` (`EXTENSION_ID`). The private key is not needed for unpacked loading; do not commit one.
+- `public/manifest.json` has a fixed `key`: extension ID `bmelmhjknkcpdfhhpjhdmdpbjmjogcag` (also in `docs/extension-protocol.md`). Never change `key`. The private key is not in git; see the protocol doc for its Keychain location.
 - Canonical URL code passes every vector in `../contracts/url-canonicalization.json`. Message types are tested against `../contracts/extension/v1/`.
 - Dev/test: a fake Mac app (small WebSocket server in tests) on port 47801. Build writes a dev `config.json` only into `dist/` for tests.
 - The Mac app embeds `dist/` (via `make -C ../macos build`). Keep `make build` output deterministic.

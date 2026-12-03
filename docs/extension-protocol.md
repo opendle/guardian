@@ -7,7 +7,8 @@ Contract between the Chrome extension and the Mac app on the same Mac. The exten
 - The Mac app bundle contains the built extension at `Contents/Resources/ChromeExtension/`.
 - At launch, if the bundled `manifest.json` version differs from the installed one, the Mac app copies it to `~/Library/Application Support/<bundle_id>/ChromeExtension/` (write to a temp dir, then swap with rename). It then writes `config.json` into that folder.
 - The parent loads that folder once in Chrome (`chrome://extensions` > Developer mode > Load unpacked). The Mac app menu has "Show extension folder" for this.
-- `manifest.json` has a fixed `key`, so the extension ID is stable: `EXTENSION_ID = <set by the extension agent>`. The Mac app accepts only this origin.
+- `manifest.json` has a fixed `key`, so the extension ID is stable: `EXTENSION_ID = bmelmhjknkcpdfhhpjhdmdpbjmjogcag`. The Mac app accepts only the origin `chrome-extension://bmelmhjknkcpdfhhpjhdmdpbjmjogcag`.
+- The private key of `key` is not in git. It is not needed to load or update the unpacked extension (only to pack a `.crx`). It is in the parent Mac login Keychain, generic password, service `parental-control.extension-key`. Export: `security find-generic-password -s parental-control.extension-key -w | xxd -r -p > key.pem`.
 - Update: the Mac app sends `reload` (or `hello_ack.extension_version` is newer than the running version) → the extension calls `chrome.runtime.reload()`, which reloads the unpacked files from disk.
 
 `config.json` (written by the Mac app, read by the extension with `fetch(chrome.runtime.getURL("config.json"))`):
@@ -74,3 +75,4 @@ The Mac app owns the decision cache, server calls, offline queue and usage segme
 ## Changes
 
 - 2026-12-03: v1 first version.
+- 2026-12-03: set `EXTENSION_ID` (mac: accept this origin).

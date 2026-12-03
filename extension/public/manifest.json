@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Parental Control",
+  "version": "1.0.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoItF+Fxq/bAOWNX+HO4ZB9iHu12EbM0q+qHn1DrLZ/Wbcv6HwP6F3d80vG/13841pthgHySLAhlpYuNuQKDLkFTL6QU+M7MtvQ5nkOTHX5RyN4zE0TpSpMEYvxRuP0h6dxSZY+qeFezXFmYLLmbAJz93W4KQFVgdVkZs0ggdUk5O7jQQnIXWmhIUZtVI9knBTZDdgvJyf7pn1rOrZXCVt3xaBXR9gyV5X2slJGuqIKgz1/sdDWX6TnQKvDlz9QSNnP0kcymjgysR5Weu4y4A7W0taAzkk26BDmPs04gfhDSE+z9kLaHMLgyfVckFdtH3rD4Qnx5TzQmljE91pDQbBQIDAQAB",
+  "minimum_chrome_version": "120",
+  "background": {"service_worker": "background.js", "type": "module"},
+  "permissions": ["tabs", "storage", "alarms", "scripting", "webNavigation"],
+  "host_permissions": ["<all_urls>"],
+  "content_scripts": [
+    {"matches": ["http://*/*", "https://*/*"], "js": ["content.js"], "run_at": "document_start", "all_frames": false}
+  ]
+}
