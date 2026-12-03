@@ -46,7 +46,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         agent = Agent()
         agent.onUnpaired = { [weak self] in self?.showPairing() }
         agent.onStateChange = { [weak self] in self?.stateChanged() }
-        updater.willInstall = { [weak self] in self?.agent.stopReasonOverride = .update }
+        updater.willInstall = { [weak self] in self?.agent.noteStopReason(.update) }
         agent.startExtensionServer()
         menuBar = MenuBar(app: self)
         wireSetup()

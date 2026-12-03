@@ -62,7 +62,10 @@ final class Agent {
 
     var onUnpaired: (() -> Void)?
     var onStateChange: (() -> Void)?
-    var stopReasonOverride: StopReason?
+    private var stopHint = StopReasonHint()
+
+    /// A notice that the app will exit soon for this reason (power off, update).
+    func noteStopReason(_ r: StopReason) { stopHint.note(r, at: MonotonicClock.uptime()) }
 
     init() {
         lifecycle = Lifecycle(env: env)
@@ -90,9 +93,16 @@ final class Agent {
 
         decisions.onUnpaired = { [weak self] in self?.handleUnpaired() }
         monitor.onChange = { [weak self] in self?.tick() }
-        monitor.onSleep = { [weak self] in self?.systemWillSleep() }
+        monitor.onSleep = { [weak self] done in
+            guard let self else { return done() }
+            self.systemWillSleep(done: holdOnce(timeout: 2, release: done))
+        }
         monitor.onWake = { [weak self] in self?.systemDidWake() }
-        monitor.onPowerOff = { [weak self] in self?.stopReasonOverride = .shutdown }
+        monitor.onPowerOff = { [weak self] in self?.noteStopReason(.shutdown) }
+        monitor.onClockChange = { [weak self] in
+            Log.info("system clock changed")
+            self?.invalidate(keys: [], all: true)
+        }
         wireOverlay()
     }
 
@@ -149,7 +159,7 @@ final class Agent {
     /// Sends `stopping` with a short timeout and keeps it queued if that fails.
     func stop(reason: StopReason) async {
         // The quit Apple event knows logout vs shutdown; a power-off notice only says the session ends.
-        let reason = reason == .logout || reason == .shutdown ? reason : stopReasonOverride ?? reason
+        let reason = stopHint.resolve(reason, at: MonotonicClock.uptime())
         if let c = segments.close(at: Date()) { outbox.add(c) }
         overlay.hide()
         guard pairing != nil, let api else {
@@ -318,7 +328,7 @@ final class Agent {
             setTarget(nil)
         }
         updateExtensionHealth(chromeFront: chromeFront, chrome: chromeFront ? front : nil, now: now)
-        recheckExpiredWeb(now)
+        recheckExpiredWeb()
 
         var usage = r.subject
         if let s = usage, coversContent(s.key) { usage = nil }
@@ -602,10 +612,10 @@ final class Agent {
     }
 
     /// Re-check the focused tab when its cache entry expires.
-    private func recheckExpiredWeb(_ now: Date) {
+    private func recheckExpiredWeb() {
         guard let tab = hub.focusedTab else { return }
         let key = tab.subject.key
-        guard let exp = decisions.expiresAt(key), exp <= now, recheckSentFor[key] != exp else { return }
+        guard let exp = decisions.expiresAt(key), exp <= decisions.now, recheckSentFor[key] != exp else { return }
         recheckSentFor = [key: exp]
         hub.broadcast(.recheck(subjectKeys: [key], all: false))
     }
@@ -691,11 +701,21 @@ final class Agent {
 
     // MARK: Sleep and wake
 
-    private func systemWillSleep() {
-        guard pairing != nil else { return }
+    /// Sends `sleep` before the Mac sleeps, so the server does not see a silent device. `done` lets
+    /// sleep go on; the caller limits the wait to 2 s.
+    private func systemWillSleep(done: @escaping @MainActor () -> Void) {
+        guard pairing != nil, let api else { return done() }
         if let s = segments.close(at: Date()) { enqueue(s) }
         enqueue(DeviceEvent(type: .sleep, at: Date(), sessionID: lifecycle.sessionID))
-        kickUpload()
+        let batch = outbox.eventBatch()
+        Task {
+            if (try? await api.events(EventsRequest(sentAt: Date(), events: batch.map(\.value)), timeout: 2)) != nil {
+                outbox.sent(events: batch)
+                saveOutbox()
+            }
+            done()
+            kickUpload()
+        }
     }
 
     private func systemDidWake() {

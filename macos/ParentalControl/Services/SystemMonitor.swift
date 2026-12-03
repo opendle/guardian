@@ -7,9 +7,11 @@ import PCKit
 @MainActor
 final class SystemMonitor {
     var onChange: (() -> Void)?
-    var onSleep: (() -> Void)?
+    /// System sleep comes. Sleep waits until `done` runs (the caller limits the wait).
+    var onSleep: ((_ done: @escaping @MainActor () -> Void) -> Void)?
     var onWake: (() -> Void)?
     var onPowerOff: (() -> Void)?
+    var onClockChange: (() -> Void)?
 
     private(set) var systemAsleep = false
     private var screensaverRunning = false
@@ -34,14 +36,16 @@ final class SystemMonitor {
             self?.onChange?()
         }
         on(ws, NSWorkspace.willSleepNotification) { [weak self] in
-            self?.systemAsleep = true
-            self?.onSleep?()
+            guard let self else { return }
+            self.systemAsleep = true
+            if self.powerPort == 0 { self.onSleep?({}) }
         }
         on(ws, NSWorkspace.didWakeNotification) { [weak self] in
             self?.systemAsleep = false
             self?.onWake?()
         }
         on(ws, NSWorkspace.willPowerOffNotification) { [weak self] in self?.onPowerOff?() }
+        on(NotificationCenter.default, .NSSystemClockDidChange) { [weak self] in self?.onClockChange?() }
         let dist = DistributedNotificationCenter.default()
         on(dist, .init("com.apple.screenIsLocked")) { [weak self] in self?.onChange?() }
         on(dist, .init("com.apple.screenIsUnlocked")) { [weak self] in self?.onChange?() }
@@ -52,6 +56,54 @@ final class SystemMonitor {
         on(dist, .init("com.apple.screensaver.didstop")) { [weak self] in
             self?.screensaverRunning = false
             self?.onChange?()
+        }
+        registerPower()
+    }
+
+    // MARK: Sleep hold
+
+    private var powerPort: io_connect_t = 0
+    private var powerNotifyPort: IONotificationPortRef?
+    private var powerNotifier: io_object_t = 0
+
+    // `iokit_common_msg(0x270)` and `(0x280)`: the C macros do not import into Swift.
+    private static let canSystemSleep: UInt32 = 0xE000_0270
+    private static let systemWillSleep: UInt32 = 0xE000_0280
+
+    /// IOKit power notices let the app delay sleep (max 30 s by the system) to send the `sleep` event.
+    /// `NSWorkspace.willSleepNotification` cannot delay sleep.
+    private func registerPower() {
+        let refcon = Unmanaged.passUnretained(self).toOpaque()
+        powerPort = IORegisterForSystemPower(
+            refcon, &powerNotifyPort,
+            { refcon, _, type, arg in
+                guard let refcon else { return }
+                let monitor = Unmanaged<SystemMonitor>.fromOpaque(refcon).takeUnretainedValue()
+                MainActor.assumeIsolated { monitor.power(type, Int(bitPattern: arg)) }
+            }, &powerNotifier)
+        guard powerPort != 0, let powerNotifyPort else {
+            Log.error("IORegisterForSystemPower failed")
+            return
+        }
+        CFRunLoopAddSource(
+            CFRunLoopGetMain(), IONotificationPortGetRunLoopSource(powerNotifyPort).takeUnretainedValue(),
+            .commonModes)
+    }
+
+    private func power(_ type: UInt32, _ id: Int) {
+        switch type {
+        case Self.canSystemSleep:
+            IOAllowPowerChange(powerPort, id)
+        case Self.systemWillSleep:
+            systemAsleep = true
+            let port = powerPort
+            guard let onSleep else {
+                IOAllowPowerChange(port, id)
+                return
+            }
+            onSleep { IOAllowPowerChange(port, id) }
+        default:
+            break
         }
     }
 

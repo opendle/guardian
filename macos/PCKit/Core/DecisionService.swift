@@ -28,16 +28,27 @@ public final class DecisionService {
     private let store: JSONFileStore<DecisionCache>?
     private let clock: () -> Date
     private var inflight: [String: Task<Decision, Never>] = [:]
+    /// Bumped on invalidation. A check answer from an older generation is not stored.
+    private var generation = 0
+    private var keyGeneration: [String: Int] = [:]
+    static let maxRechecks = 3
 
-    public init(store: JSONFileStore<DecisionCache>?, clock: @escaping () -> Date = Date.init) {
+    /// - Parameter clock: monotonic by default (`MonotonicClock`), so clock changes do not move expiry.
+    public init(store: JSONFileStore<DecisionCache>?, clock: @escaping () -> Date = MonotonicClock.shared.now) {
         self.store = store
         self.clock = clock
         var c = store?.load() ?? DecisionCache()
         c.prune(now: clock(), staleMax: Timing().staleCacheMaxSeconds)
+        c.capExpiry(now: clock(), maxTTL: Timing().maxTTLSeconds)
         cache = c
     }
 
+    /// Time on the service clock. Compare it with `expiresAt`.
+    public var now: Date { clock() }
+
     public func fresh(_ key: String) -> Decision? { cache.fresh(key, now: clock()) }
+
+    private func generation(_ key: String) -> Int { generation + (keyGeneration[key] ?? 0) }
 
     public func expiresAt(_ key: String) -> Date? { cache.expiresAt(key) }
 
@@ -69,12 +80,19 @@ public final class DecisionService {
         let key = subject.key
         defer { inflight[key] = nil }
         guard let api else { return fallback(key) }
-        let req = CheckRequest(subject: subject, sentAt: clock())
         do {
-            let r = try await withTimeout(timing.checkTimeoutSeconds) { try await api.check(req, timeout: 60) }
-            let d = cache.store(r, forKey: key, now: clock(), maxTTL: timing.maxTTLSeconds)
-            save()
-            return d
+            var attempt = 0
+            while true {
+                let gen = generation(key)
+                let req = CheckRequest(subject: subject, sentAt: Date())
+                let r = try await withTimeout(timing.checkTimeoutSeconds) { try await api.check(req, timeout: 60) }
+                attempt += 1
+                // The cache was cleared while the check ran: the answer may be from the old rules.
+                if gen != generation(key), attempt < Self.maxRechecks { continue }
+                let d = cache.store(r, forKey: key, now: clock(), maxTTL: timing.maxTTLSeconds)
+                save()
+                return d
+            }
         } catch APIError.unpaired {
             onUnpaired?()
             return fallback(key)
@@ -99,6 +117,11 @@ public final class DecisionService {
     /// Returns the keys that were fresh.
     @discardableResult
     public func invalidate(keys: [String], all: Bool) -> [String] {
+        if all {
+            generation += 1
+        } else {
+            for k in keys { keyGeneration[k, default: 0] += 1 }
+        }
         let dropped = all ? cache.invalidateAll(now: clock()) : cache.invalidate(keys, now: clock())
         save()
         return dropped

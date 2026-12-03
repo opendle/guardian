@@ -10,9 +10,9 @@ Swift 6, SwiftUI, AppKit where needed, Network.framework (localhost WebSocket), 
 
 | Path | What |
 |---|---|
-| `PCKit/` | Framework, no UI: protocol models (`Protocol/`), decision cache and service, segments, idle rules, outbox, extension hub and installer (`Core/`), API client, SSE stream, WebSocket server (`Network/`). Unit tested. |
+| `PCKit/` | Framework, no UI: protocol models (`Protocol/`), decision cache and service (monotonic clock: Mac clock changes do not move expiry), stop reason hint, sleep hold, segments, idle rules, outbox, extension hub and installer (`Core/`), API client, SSE stream, WebSocket server (`Network/`). Unit tested. |
 | `ParentalControl/App/` | `AppController` (entry, single instance, signals, pairing), `Agent` (runtime: tick, enforcement, uploads, stream, extension health), `AppEnvironment` (dev/prod IDs, paths, enforcement filter). |
-| `ParentalControl/Services/` | `SystemMonitor` (frontmost app, lock/sleep, idle, media assertions, windows), `Lifecycle` (running marker), `PairingStore` (Keychain), `Updater` (Sparkle), `LaunchAgent`. |
+| `ParentalControl/Services/` | `SystemMonitor` (frontmost app, lock/sleep, idle, media assertions, windows; holds system sleep up to 2 s to send `sleep`), `Lifecycle` (running marker), `PairingStore` (Keychain), `Updater` (Sparkle), `LaunchAgent`. |
 | `ParentalControl/UI/` | Overlays (block, challenge, pending, extension missing), setup window (pairing, Chrome step), menu bar. |
 | `PCKitTests/` | XCTest: contracts (`../contracts/`), cache, segments, idle, outbox, SSE, API client (URLProtocol mock server), decision service, WebSocket server end to end. |
 | `scripts/` | `release.sh`, `embed-extension.sh` (build phase), `make-icon.swift`, `sparkle-public-key.swift`. |

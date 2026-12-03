@@ -81,7 +81,7 @@ public struct DecisionCache: Codable, Sendable, Equatable {
         _ key: String, now: Date, staleMax: TimeInterval, offlineDefault: DecisionValue
     ) -> Decision {
         let previous = entries[key]
-        if let previous, let at = previous.serverAt, now.timeIntervalSince(at) < staleMax {
+        if let previous, let at = previous.serverAt, (0..<staleMax).contains(now.timeIntervalSince(at)) {
             var d = previous.decision
             d.source = "default"
             d.checkID = nil
@@ -113,9 +113,17 @@ public struct DecisionCache: Codable, Sendable, Equatable {
     @discardableResult
     public mutating func invalidateAll(now: Date) -> [String] { invalidate(Array(entries.keys), now: now) }
 
+    /// Drops entries past `staleMax` and entries from the future (the clock was set back).
     public mutating func prune(now: Date, staleMax: TimeInterval) {
         entries = entries.filter { _, e in
-            now < e.expiresAt || (e.serverAt.map { now.timeIntervalSince($0) < staleMax } ?? false)
+            if let at = e.serverAt, at > now { return false }
+            return now < e.expiresAt || (e.serverAt.map { now.timeIntervalSince($0) < staleMax } ?? false)
         }
+    }
+
+    /// After a load from disk: no entry stays fresh longer than `maxTTL` from now, whatever the
+    /// clock did while the app was not running.
+    public mutating func capExpiry(now: Date, maxTTL: TimeInterval) {
+        for k in entries.keys { entries[k]!.expiresAt = min(entries[k]!.expiresAt, now + maxTTL) }
     }
 }

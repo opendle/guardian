@@ -88,6 +88,74 @@ final class DecisionCacheTests: XCTestCase {
     }
 }
 
+final class ClockTests: XCTestCase {
+    final class Box: @unchecked Sendable {
+        var wall = t0
+        var mono: TimeInterval = 1000
+    }
+
+    func testMonotonicClockIgnoresWallClockChanges() {
+        let b = Box()
+        let c = MonotonicClock(wall: { b.wall }, mono: { b.mono })
+        b.wall = t0 - 86400
+        b.mono += 10
+        XCTAssertEqual(c.now(), t0 + 10)
+    }
+
+    func testFallbackRejectsAnswerFromTheFuture() {
+        var c = DecisionCache()
+        c.store(response("app:a", .allow, ttl: 60), forKey: "app:a", now: t0, maxTTL: 900)
+        XCTAssertEqual(c.fallback("app:a", now: t0 - 3600, staleMax: 86400, offlineDefault: .block).value, .block)
+    }
+
+    func testPruneDropsFutureAndCapLimitsExpiry() {
+        var c = DecisionCache()
+        c.store(response("app:a", .allow, ttl: 900), forKey: "app:a", now: t0, maxTTL: 900)
+        c.store(response("app:b", .allow, ttl: 900), forKey: "app:b", now: t0 - 86400, maxTTL: 900)
+        c.prune(now: t0 - 3600, staleMax: 86400)
+        XCTAssertNil(c.entries["app:a"])
+        XCTAssertNotNil(c.entries["app:b"])
+        var d = DecisionCache()
+        d.store(response("app:a", .allow, ttl: 900), forKey: "app:a", now: t0 + 86400, maxTTL: 900)
+        d.capExpiry(now: t0, maxTTL: 900)
+        XCTAssertNotNil(d.fresh("app:a", now: t0 + 899))
+        XCTAssertNil(d.fresh("app:a", now: t0 + 900))
+    }
+}
+
+final class StopReasonHintTests: XCTestCase {
+    func testHintOnlyRightBeforeExit() {
+        var h = StopReasonHint()
+        XCTAssertEqual(h.resolve(.signal, at: 10), .signal)
+        h.note(.shutdown, at: 100)
+        XCTAssertEqual(h.resolve(.signal, at: 105), .shutdown)
+        XCTAssertEqual(h.resolve(.quit, at: 130), .shutdown)
+        // Cancelled logout: a later quit or kill keeps its own reason.
+        XCTAssertEqual(h.resolve(.quit, at: 100 + StopReasonHint.window + 1), .quit)
+        XCTAssertEqual(h.resolve(.signal, at: 3600), .signal)
+        XCTAssertEqual(h.resolve(.logout, at: 101), .logout)
+    }
+}
+
+@MainActor
+final class HoldOnceTests: XCTestCase {
+    func testReleasesOnceOnDone() async {
+        var n = 0
+        let done = holdOnce(timeout: 0.1) { n += 1 }
+        done()
+        done()
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(n, 1)
+    }
+
+    func testReleasesOnTimeout() async {
+        var n = 0
+        _ = holdOnce(timeout: 0.05) { n += 1 }
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(n, 1)
+    }
+}
+
 final class IdleTests: XCTestCase {
     let app = Subject.app(bundleID: "com.apple.TextEdit", name: "TextEdit")
 

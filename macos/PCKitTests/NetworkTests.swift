@@ -140,7 +140,7 @@ final class StubAPI: DeviceAPI, @unchecked Sendable {
     func check(_ req: CheckRequest, timeout: TimeInterval) async throws -> CheckResponse {
         lock.withLock { calls += 1 }
         if delay > 0 { try await Task.sleep(for: .seconds(delay)) }
-        var r = try result.get()
+        var r = try lock.withLock { result }.get()
         r.subjectKey = req.subject.key
         return r
     }
@@ -225,6 +225,33 @@ final class DecisionServiceTests: XCTestCase {
         s.onUnpaired = { unpaired = true }
         _ = await s.decide(subject)
         XCTAssertTrue(unpaired)
+    }
+
+    func testExpiryUsesMonotonicClock() async {
+        let b = ClockTests.Box()
+        let clock = MonotonicClock(wall: { b.wall }, mono: { b.mono })
+        let s = DecisionService(store: nil, clock: clock.now)
+        let api = StubAPI(.success(response("x", .block, ttl: 60)))
+        s.api = api
+        _ = await s.decide(subject)
+        b.wall = t0 - 86400
+        b.mono += 61
+        XCTAssertNil(s.fresh(subject.key))
+    }
+
+    func testInvalidateDuringCheckRechecks() async {
+        let api = StubAPI(.success(response("x", .allow)))
+        api.delay = 0.2
+        let s = service(api)
+        let subject = self.subject
+        let t = Task { await s.decide(subject) }
+        try? await Task.sleep(for: .milliseconds(50))
+        api.lock.withLock { api.result = .success(response("x", .block)) }
+        s.invalidate(keys: [], all: true)
+        let d = await t.value
+        XCTAssertEqual(d.value, .block)
+        XCTAssertEqual(s.fresh(subject.key)?.value, .block)
+        XCTAssertEqual(api.calls, 2)
     }
 
     func testPersistence() async throws {
