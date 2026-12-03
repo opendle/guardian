@@ -1,0 +1,62 @@
+import { expect, test } from "@playwright/test"
+import { kids } from "./helpers"
+
+test("edit a weekly schedule and a limit, then preview the decision", async ({ page, request }) => {
+  await page.goto("/rules")
+  await page.getByRole("link", { name: /^Games/ }).click()
+  await expect(page.getByRole("textbox", { name: "Group name" })).toHaveValue("Games")
+
+  const policy = page.getByTestId("policy").first()
+  // Turn the policy on.
+  await policy.getByRole("switch").click()
+  await expect(policy.getByText("On", { exact: true })).toBeVisible()
+
+  // Paint "Block" on Mon–Fri, 08:00–12:00.
+  await policy.getByRole("radio", { name: "Block" }).click()
+  const area = policy.getByTestId("week-area")
+  const box = (await area.boundingBox())!
+  const x = (h: number) => box.x + (h / 24) * box.width + 2
+  const y = (d: number) => box.y + ((d + 0.5) / 7) * box.height
+  await page.mouse.move(x(8), y(0))
+  await page.mouse.down()
+  await page.mouse.move(x(10), y(2), { steps: 5 })
+  await page.mouse.move(x(11.8), y(4), { steps: 5 })
+  await page.mouse.up()
+  await expect(policy.getByText("08:00–12:00").first()).toBeVisible()
+
+  // Change the daily challenge limit.
+  await policy.getByRole("spinbutton", { name: "Challenge after minutes" }).fill("30")
+  await policy.getByRole("button", { name: "Save" }).click()
+  await expect(page.locator(".toast", { hasText: "Saved" })).toBeVisible()
+
+  const groups = await (await request.get("/api/groups")).json()
+  const games = groups.find((g: { name: string }) => g.name === "Games")
+  const p = games.policies[0]
+  expect(p.enabled).toBe(true)
+  expect(p.schedule).toContainEqual(
+    expect.objectContaining({ weekdays: 31, start: "08:00", end: "12:00", action: "block" }),
+  )
+  expect(p.limits[0].challenge_after_minutes).toBe(30)
+
+  // Rules list summarises it.
+  await page.getByRole("link", { name: "Rules" }).first().click()
+  const row = page.getByRole("link", { name: /^Games/ })
+  await expect(row.getByText("Challenge after 30 min a day")).toBeVisible()
+
+  // Preview: most restrictive wins, with the reason.
+  const [alice] = (await kids(request)).filter((k) => k.name === "Alice")
+  expect(alice).toBeTruthy()
+  await page.getByRole("textbox", { name: "Website" }).fill("www.tiktok.com")
+  await page.getByRole("button", { name: "Check" }).click()
+  await expect(page.getByTestId("verdict")).toContainText("Challenged")
+  await expect(page.locator(".why li.win")).toContainText("Social networks")
+})
+
+test("sort an unknown site into a group", async ({ page }) => {
+  await page.goto("/rules/sort")
+  const row = page.getByRole("button", { name: /lichess\.org/ })
+  await row.click()
+  await page.getByRole("dialog").getByRole("button", { name: "Education" }).click()
+  await expect(page.locator(".toast", { hasText: "lichess.org added to Education" })).toBeVisible()
+  await expect(row).toBeHidden()
+})

@@ -1,0 +1,141 @@
+/// <reference lib="webworker" />
+import type { PushPayload } from "./api/types"
+
+declare const self: ServiceWorkerGlobalScope
+
+const SHELL = "pc-shell-v1"
+const ASSETS = "pc-assets-v1"
+const PRECACHE = ["/", "/manifest.webmanifest", "/icon-192.png", "/apple-touch-icon.png"]
+
+self.addEventListener("install", (e) => {
+  e.waitUntil(
+    caches
+      .open(SHELL)
+      .then((c) => c.addAll(PRECACHE))
+      .then(() => self.skipWaiting()),
+  )
+})
+
+self.addEventListener("activate", (e) => {
+  e.waitUntil(
+    (async () => {
+      for (const k of await caches.keys()) if (k !== SHELL && k !== ASSETS) await caches.delete(k)
+      await self.clients.claim()
+    })(),
+  )
+})
+
+self.addEventListener("fetch", (e) => {
+  const req = e.request
+  if (req.method !== "GET") return
+  const url = new URL(req.url)
+  if (url.origin !== location.origin) return
+  if (/^\/(api|updates|healthz)(\/|$)/.test(url.pathname)) return
+  if (req.mode === "navigate") {
+    // Network first: deploys show at once; the cached shell opens offline.
+    e.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res.ok) void caches.open(SHELL).then((c) => c.put("/", res.clone()))
+          return res
+        })
+        .catch(async () => (await caches.match("/")) ?? Response.error()),
+    )
+    return
+  }
+  if (url.pathname.startsWith("/assets/")) {
+    e.respondWith(
+      caches.match(req).then(
+        (hit) =>
+          hit ??
+          fetch(req).then((res) => {
+            if (res.ok) void caches.open(ASSETS).then((c) => c.put(req, res.clone()))
+            return res
+          }),
+      ),
+    )
+  }
+})
+
+self.addEventListener("push", (e) => {
+  let p: PushPayload
+  try {
+    p = e.data?.json() as PushPayload
+  } catch {
+    return
+  }
+  if (!p) return
+  const opts: NotificationOptions & { actions?: { action: string; title: string }[]; renotify?: boolean } = {
+    body: p.body,
+    tag: p.tag,
+    data: p,
+    icon: "/icon-192.png",
+    badge: "/badge.png",
+    renotify: true,
+  }
+  if (p.actions?.length && "actions" in Notification.prototype) opts.actions = p.actions
+  e.waitUntil(self.registration.showNotification(p.title, opts))
+})
+
+async function call(path: string, body?: unknown): Promise<boolean> {
+  try {
+    const res = await fetch(path, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+async function open(url: string) {
+  const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true })
+  const win = wins.find((w) => new URL(w.url).origin === location.origin)
+  if (win) {
+    await win.focus()
+    win.postMessage({ type: "navigate", url })
+    return
+  }
+  await self.clients.openWindow(url)
+}
+
+self.addEventListener("notificationclick", (e) => {
+  const p = e.notification.data as PushPayload | undefined
+  e.notification.close()
+  if (!p) return
+  e.waitUntil(
+    (async () => {
+      const id = p.request_id
+      if (id && e.action.startsWith("approve:")) {
+        const minutes = Number(e.action.slice("approve:".length))
+        if (await call(`/api/requests/${id}/approve`, { minutes })) return
+      } else if (id && e.action === "deny") {
+        if (await call(`/api/requests/${id}/deny`)) return
+      }
+      await open(p.url || "/")
+    })(),
+  )
+})
+
+self.addEventListener("pushsubscriptionchange", (e) => {
+  const ev = e as Event & { waitUntil(p: Promise<unknown>): void }
+  ev.waitUntil(
+    (async () => {
+      const res = await fetch("/api/push/key", { credentials: "same-origin" })
+      if (!res.ok) return
+      const { public_key } = (await res.json()) as { public_key: string }
+      const pad = "=".repeat((4 - (public_key.length % 4)) % 4)
+      const raw = atob((public_key + pad).replace(/-/g, "+").replace(/_/g, "/"))
+      const key = Uint8Array.from(raw, (c) => c.charCodeAt(0))
+      const sub = await self.registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: key,
+      })
+      const j = sub.toJSON()
+      await call("/api/push/subscriptions", { endpoint: sub.endpoint, keys: j.keys })
+    })(),
+  )
+})

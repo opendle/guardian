@@ -1,0 +1,69 @@
+/* Color carries meaning only: kid identity (kid.color), group identity (group.color),
+   and the four actions. All chrome is ink on mist. */
+
+:root {
+  color-scheme: light;
+  --bg: #f2f4f3;
+  --surface: #ffffff;
+  --surface-2: #e8ecea;
+  --surface-3: #dde3e0;
+  --line: #dbe1de;
+  --line-strong: #c4ccc8;
+  --ink: #17201c;
+  --ink-2: #4c5853;
+  --ink-3: #7b8782;
+  --on-ink: #f6f8f7;
+  --focus: #2f7bd8;
+  --shadow: 0 1px 2px rgb(23 32 28 / 6%), 0 8px 24px -12px rgb(23 32 28 / 18%);
+  --shadow-pop: 0 2px 6px rgb(23 32 28 / 8%), 0 24px 48px -16px rgb(23 32 28 / 30%);
+
+  --allow: #1c8a5c;
+  --challenge: #b9770e;
+  --block: #c43d36;
+  --llm: #6553d1;
+  --idle: #9aa49f;
+
+  --allow-soft: color-mix(in oklab, var(--allow) 12%, var(--surface));
+  --challenge-soft: color-mix(in oklab, var(--challenge) 14%, var(--surface));
+  --block-soft: color-mix(in oklab, var(--block) 11%, var(--surface));
+  --llm-soft: color-mix(in oklab, var(--llm) 12%, var(--surface));
+
+  --font: "Atkinson Hyperlegible Next Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --display: "Bricolage Grotesque Variable", ui-sans-serif, system-ui, sans-serif;
+
+  --r-sm: 8px;
+  --r: 12px;
+  --r-lg: 20px;
+  --gutter: 16px;
+  --nav-h: 64px;
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-t: env(safe-area-inset-top, 0px);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0f1412;
+    --surface: #171d1a;
+    --surface-2: #1f2723;
+    --surface-3: #28322d;
+    --line: #26302b;
+    --line-strong: #36423c;
+    --ink: #e6ece9;
+    --ink-2: #a7b3ad;
+    --ink-3: #75827c;
+    --on-ink: #101513;
+    --focus: #6aa8f0;
+    --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 8px 24px -12px rgb(0 0 0 / 60%);
+    --shadow-pop: 0 2px 6px rgb(0 0 0 / 40%), 0 24px 48px -16px rgb(0 0 0 / 70%);
+    --allow: #3dbb86;
+    --challenge: #e0a447;
+    --block: #ef6a61;
+    --llm: #9a8bf2;
+    --idle: #5f6b66;
+    --allow-soft: color-mix(in oklab, var(--allow) 16%, var(--surface));
+    --challenge-soft: color-mix(in oklab, var(--challenge) 16%, var(--surface));
+    --block-soft: color-mix(in oklab, var(--block) 16%, var(--surface));
+    --llm-soft: color-mix(in oklab, var(--llm) 18%, var(--surface));
+  }
+}

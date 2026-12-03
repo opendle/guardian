@@ -1,0 +1,44 @@
+import type { Device } from "../api/types"
+
+export type Tone = "ok" | "warn" | "bad" | "idle"
+
+export const STATUS_LABEL: Record<Device["status"], string> = {
+  pairing: "Waiting to pair",
+  online: "Online",
+  asleep: "Asleep",
+  off: "Off",
+  stopped: "App stopped",
+  silent: "Silent",
+  unpaired: "Unpaired",
+  revoked: "Removed",
+}
+
+const STATUS_TONE: Record<Device["status"], Tone> = {
+  pairing: "warn",
+  online: "ok",
+  asleep: "idle",
+  off: "idle",
+  stopped: "bad",
+  silent: "bad",
+  unpaired: "bad",
+  revoked: "idle",
+}
+
+/** One device: the worst of app status and Chrome extension. */
+export function deviceState(d: Device): { tone: Tone; label: string } {
+  const tone = STATUS_TONE[d.status]
+  if (d.status === "online" && d.extension.status === "missing")
+    return { tone: "bad", label: "Extension missing" }
+  if (d.status === "online" && d.screen === "locked") return { tone: "idle", label: "Locked" }
+  return { tone, label: STATUS_LABEL[d.status] }
+}
+
+const ORDER: Tone[] = ["bad", "warn", "ok", "idle"]
+
+/** Kid-level summary: the most urgent device state. */
+export function protection(devices: Device[]): { tone: Tone; label: string } {
+  if (!devices.length) return { tone: "warn", label: "No device" }
+  const states = devices.map(deviceState)
+  states.sort((a, b) => ORDER.indexOf(a.tone) - ORDER.indexOf(b.tone))
+  return states[0]!
+}

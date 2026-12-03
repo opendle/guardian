@@ -1,0 +1,481 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  Apple,
+  ChevronRight,
+  FileCog,
+  Download,
+  KeyRound,
+  LogOut,
+  Plus,
+  Send,
+  Share,
+  Trash2,
+  UserPlus,
+} from "lucide-react"
+import { useEffect, useState } from "react"
+import { Link } from "react-router"
+import { api, data } from "../api/client"
+import { keys, useAdults, useKids, useMe, useSettings, useSettingsMutation } from "../api/queries"
+import { age, ago, localDate } from "../lib/format"
+import { latestRelease } from "../lib/appcast"
+import { disablePush, enablePush, needsInstall, pushState, type PushState } from "../lib/push"
+import { addPasskey, isCancel } from "../lib/webauthn"
+import { Switch } from "../ui/controls"
+import { KidAvatar } from "../ui/Kid"
+import { Sheet } from "../ui/Sheet"
+import { useToast } from "../ui/Toast"
+import { Copyable } from "./KidDevices"
+import { KidForm, KID_COLORS } from "./KidProfile"
+
+export function SettingsPage() {
+  return (
+    <>
+      <header className="page-head">
+        <h1>Settings</h1>
+      </header>
+      <div className="settings">
+        <div className="settings-col">
+          <Kids />
+          <Notifications />
+          <Instructions />
+        </div>
+        <div className="settings-col">
+          <Downloads />
+          <Adults />
+          <Passkeys />
+          <SignOut />
+        </div>
+      </div>
+    </>
+  )
+}
+
+function Kids() {
+  const kids = useKids()
+  const [adding, setAdding] = useState(false)
+  return (
+    <section className="section" id="kids">
+      <h2>
+        Kids
+        <button className="btn ghost sm end" onClick={() => setAdding(true)}>
+          <Plus size={16} /> Add
+        </button>
+      </h2>
+      {kids.data && kids.data.length > 0 && (
+        <div className="list">
+          {kids.data.map((k) => (
+            <Link key={k.id} to={`/kids/${k.id}/profile`} className="row">
+              <KidAvatar kid={k} size={32} />
+              <span className="grow title">{k.name}</span>
+              {k.birthdate && <span className="faint num">{age(k.birthdate)} y</span>}
+              <ChevronRight size={18} className="faint" />
+            </Link>
+          ))}
+        </div>
+      )}
+      <AddKid
+        open={adding || (location.hash === "#kids" && !kids.data?.length)}
+        onClose={() => setAdding(false)}
+      />
+    </section>
+  )
+}
+
+function AddKid({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [v, setV] = useState({ name: "", birthdate: "", color: KID_COLORS[0]! })
+  const qc = useQueryClient()
+  const toast = useToast()
+  return (
+    <Sheet open={open} onClose={onClose} title="Add a kid">
+      <form
+        className="form"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          try {
+            await data(api.POST("/api/kids", { body: { ...v, birthdate: v.birthdate || null } }))
+            void qc.invalidateQueries({ queryKey: keys.kids })
+            setV({ name: "", birthdate: "", color: KID_COLORS[0]! })
+            if (location.hash) history.replaceState(null, "", location.pathname)
+            onClose()
+          } catch (err) {
+            toast({ text: (err as Error).message, tone: "error" })
+          }
+        }}
+      >
+        <KidForm value={v} onChange={(p) => setV({ ...v, ...p })} />
+        <button className="btn primary big" disabled={!v.name.trim()}>
+          Add
+        </button>
+      </form>
+    </Sheet>
+  )
+}
+
+function Notifications() {
+  const s = useSettings()
+  const m = useSettingsMutation()
+  const toast = useToast()
+  const [st, setSt] = useState<PushState | null>(null)
+  useEffect(() => {
+    void pushState().then(setSt)
+  }, [])
+  const install = needsInstall()
+  return (
+    <section className="section">
+      <h2>Notifications</h2>
+      <div className="list">
+        <div className="row">
+          <span className="grow">
+            <span className="title">This device</span>
+            {st === "denied" && <span className="sub">Blocked in browser settings</span>}
+            {st === "unsupported" && install && (
+              <span className="sub">
+                Add to Home Screen first <Share size={13} style={{ verticalAlign: "-2px" }} />
+              </span>
+            )}
+          </span>
+          {st === "on" && (
+            <button
+              className="btn ghost sm"
+              onClick={async () => {
+                await data(api.POST("/api/push/test"))
+                toast({ text: "Test sent", tone: "ok" })
+              }}
+            >
+              <Send size={15} /> Test
+            </button>
+          )}
+          <Switch
+            label="Notifications on this device"
+            checked={st === "on"}
+            disabled={st === "unsupported" || st === "denied" || st === null}
+            onChange={async (on) => {
+              try {
+                setSt(on ? await enablePush() : await disablePush())
+              } catch (e) {
+                toast({ text: (e as Error).message, tone: "error" })
+              }
+            }}
+          />
+        </div>
+        {s.data && (
+          <>
+            <div className="row">
+              <span className="grow title">Continued after a challenge</span>
+              <Switch
+                label="Continued after a challenge"
+                checked={s.data.notify_challenge_continue}
+                onChange={(v) => m.mutate({ notify_challenge_continue: v })}
+              />
+            </div>
+            <div className="row">
+              <span className="grow title">Device alerts</span>
+              <Switch
+                label="Device alerts"
+                checked={s.data.notify_device_alerts}
+                onChange={(v) => m.mutate({ notify_device_alerts: v })}
+              />
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  )
+}
+
+function Instructions() {
+  const s = useSettings()
+  const m = useSettingsMutation()
+  const toast = useToast()
+  const [text, setText] = useState<string | null>(null)
+  const value = text ?? s.data?.global_instructions ?? ""
+  const dirty = text !== null && text !== s.data?.global_instructions
+  const zones =
+    (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone") ?? []
+  if (!s.data) return null
+  return (
+    <>
+      <section className="section">
+        <h2>
+          Instructions for the AI
+          {!s.data.llm_configured && <span className="end faint">AI not set up</span>}
+        </h2>
+        <div className="field">
+          <textarea
+            className="textarea"
+            rows={6}
+            aria-label="Instructions for the AI, all kids"
+            value={value}
+            onChange={(e) => setText(e.target.value)}
+          />
+        </div>
+        {dirty && (
+          <div className="form-actions">
+            <button
+              className="btn primary"
+              onClick={() =>
+                m.mutate(
+                  { global_instructions: value },
+                  {
+                    onSuccess: () => {
+                      setText(null)
+                      toast({ text: "Saved", tone: "ok" })
+                    },
+                  },
+                )
+              }
+            >
+              Save
+            </button>
+            <button className="btn ghost" onClick={() => setText(null)}>
+              Discard
+            </button>
+          </div>
+        )}
+      </section>
+      <section className="section">
+        <h2>Time zone</h2>
+        <select
+          className="select"
+          value={s.data.timezone}
+          aria-label="Time zone"
+          onChange={(e) => m.mutate({ timezone: e.target.value })}
+        >
+          {(zones.includes(s.data.timezone) ? zones : [s.data.timezone, ...zones]).map((z) => (
+            <option key={z}>{z}</option>
+          ))}
+        </select>
+      </section>
+    </>
+  )
+}
+
+function Downloads() {
+  const rel = useQuery({
+    queryKey: ["appcast"],
+    queryFn: async () => {
+      const res = await fetch("/updates/macos/appcast.xml", { cache: "no-cache" })
+      if (!res.ok) return null
+      return latestRelease(await res.text())
+    },
+    staleTime: 10 * 60_000,
+  })
+  return (
+    <section className="section">
+      <h2>Install on a kid Mac</h2>
+      <div className="list">
+        {rel.data ? (
+          <a className="row" href={rel.data.url} download>
+            <span className="dl-icon">
+              <Apple size={20} />
+            </span>
+            <span className="grow">
+              <span className="title">Mac app</span>
+              <span className="sub num">Version {rel.data.version}</span>
+            </span>
+            <Download size={18} className="faint" />
+          </a>
+        ) : (
+          <div className="row disabled">
+            <span className="dl-icon">
+              <Apple size={20} />
+            </span>
+            <span className="grow">
+              <span className="title">Mac app</span>
+              <span className="sub">{rel.isPending ? " " : "No release on this server"}</span>
+            </span>
+          </div>
+        )}
+        <a className="row" href="/api/chrome-policy.mobileconfig" download>
+          <span className="dl-icon">
+            <FileCog size={20} />
+          </span>
+          <span className="grow">
+            <span className="title">Chrome profile</span>
+            <span className="sub">.mobileconfig</span>
+          </span>
+          <Download size={18} className="faint" />
+        </a>
+      </div>
+    </section>
+  )
+}
+
+function Adults() {
+  const adults = useAdults()
+  const me = useMe()
+  const qc = useQueryClient()
+  const [inviting, setInviting] = useState(false)
+  const [confirm, setConfirm] = useState<string | null>(null)
+  return (
+    <section className="section">
+      <h2>
+        Adults
+        <button className="btn ghost sm end" onClick={() => setInviting(true)}>
+          <UserPlus size={16} /> Invite
+        </button>
+      </h2>
+      <div className="list">
+        {adults.data?.map((a) => {
+          const self = a.id === me.data?.adult.id
+          return (
+            <div key={a.id} className="row">
+              <span className="adult-avatar">{a.name.slice(0, 1)}</span>
+              <span className="grow title">
+                {a.name}
+                {self && <span className="faint"> (you)</span>}
+              </span>
+              {!self && (
+                <button
+                  className={confirm === a.id ? "btn danger sm" : "icon-btn"}
+                  aria-label={`Remove ${a.name}`}
+                  onClick={async () => {
+                    if (confirm !== a.id) return setConfirm(a.id)
+                    await data(api.DELETE("/api/adults/{adult_id}", { params: { path: { adult_id: a.id } } }))
+                    void qc.invalidateQueries({ queryKey: keys.adults })
+                  }}
+                >
+                  <Trash2 size={16} />
+                  {confirm === a.id && "Remove"}
+                </button>
+              )}
+            </div>
+          )
+        })}
+      </div>
+      <InviteSheet open={inviting} onClose={() => setInviting(false)} />
+    </section>
+  )
+}
+
+function InviteSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [name, setName] = useState("")
+  const [link, setLink] = useState<{ url: string; expires_at: string } | null>(null)
+  const toast = useToast()
+  const close = () => {
+    setName("")
+    setLink(null)
+    onClose()
+  }
+  return (
+    <Sheet open={open} onClose={close} title={link ? `Invite for ${name}` : "Invite an adult"}>
+      {link ? (
+        <div className="form">
+          <Copyable label="Link" value={link.url} />
+          <p className="muted num">Valid until {ago(link.expires_at).replace(" ago", "")}</p>
+          {"share" in navigator && (
+            <button
+              className="btn primary big"
+              onClick={() => navigator.share({ title: "Parental Control", url: link.url }).catch(() => {})}
+            >
+              <Share size={18} /> Share
+            </button>
+          )}
+        </div>
+      ) : (
+        <form
+          className="form"
+          onSubmit={async (e) => {
+            e.preventDefault()
+            try {
+              setLink(await data(api.POST("/api/adults/invites", { body: { name: name.trim() } })))
+            } catch (err) {
+              toast({ text: (err as Error).message, tone: "error" })
+            }
+          }}
+        >
+          <div className="field">
+            <label htmlFor="inv-name">Name</label>
+            <input
+              id="inv-name"
+              className="input big"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              autoFocus
+            />
+          </div>
+          <button className="btn primary big" disabled={!name.trim()}>
+            Create link
+          </button>
+        </form>
+      )}
+    </Sheet>
+  )
+}
+
+function Passkeys() {
+  const me = useMe()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const keysList = me.data?.passkeys ?? []
+  return (
+    <section className="section">
+      <h2>
+        Your passkeys
+        <button
+          className="btn ghost sm end"
+          onClick={async () => {
+            try {
+              qc.setQueryData(keys.me, await addPasskey())
+              toast({ text: "Passkey added", tone: "ok" })
+            } catch (e) {
+              if (!isCancel(e)) toast({ text: (e as Error).message, tone: "error" })
+            }
+          }}
+        >
+          <Plus size={16} /> Add
+        </button>
+      </h2>
+      {keysList.length > 0 && (
+        <div className="list">
+          {keysList.map((p) => (
+            <div key={p.id} className="row">
+              <KeyRound size={18} className="faint" />
+              <span className="grow">
+                <span className="title">{p.label}</span>
+                <span className="sub">
+                  {p.last_used_at ? `Used ${ago(p.last_used_at)}` : `Added ${localDate(p.created_at)}`}
+                </span>
+              </span>
+              {keysList.length > 1 && (
+                <button
+                  className="icon-btn"
+                  aria-label={`Remove ${p.label}`}
+                  onClick={async () => {
+                    await data(
+                      api.DELETE("/api/auth/passkeys/{passkey_id}", {
+                        params: { path: { passkey_id: p.id } },
+                      }),
+                    )
+                    void qc.invalidateQueries({ queryKey: keys.me })
+                  }}
+                >
+                  <Trash2 size={16} />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
+function SignOut() {
+  const qc = useQueryClient()
+  return (
+    <section className="section">
+      <button
+        className="btn block"
+        onClick={async () => {
+          await disablePush().catch(() => {})
+          await data(api.POST("/api/auth/logout"))
+          qc.setQueryData(keys.me, null)
+          qc.removeQueries({ predicate: (q) => q.queryKey[0] !== keys.me[0] })
+        }}
+      >
+        <LogOut size={18} /> Sign out
+      </button>
+    </section>
+  )
+}

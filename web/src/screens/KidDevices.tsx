@@ -1,0 +1,329 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { Check, Copy, KeyRound, Laptop, Pencil, Plus, Trash2 } from "lucide-react"
+import { useEffect, useState } from "react"
+import { useLocation } from "react-router"
+import { api, data } from "../api/client"
+import { keys, useDevices } from "../api/queries"
+import type { Device, Pairing } from "../api/types"
+import { ago, clock, timer } from "../lib/format"
+import { useNow } from "../lib/live"
+import { Empty } from "../ui/controls"
+import { ALERT_TEXT } from "../ui/Entry"
+import { Sheet } from "../ui/Sheet"
+import { useToast } from "../ui/Toast"
+import { deviceState } from "./status"
+
+export function KidDevices({ kidId }: { kidId: string }) {
+  const devices = useDevices(kidId)
+  const [adding, setAdding] = useState(false)
+  const [pairing, setPairing] = useState<Pairing | null>(null)
+  const [editing, setEditing] = useState<Device | null>(null)
+  const hash = useLocation().hash.slice(1)
+
+  return (
+    <>
+      {devices.isPending ? (
+        <div className="skeleton" style={{ height: 160 }} />
+      ) : devices.data?.length ? (
+        <div className="devices">
+          {devices.data.map((d) => (
+            <DeviceCard
+              key={d.id}
+              d={d}
+              focused={d.id === hash}
+              onCode={setPairing}
+              onEdit={() => setEditing(d)}
+            />
+          ))}
+        </div>
+      ) : (
+        <Empty icon={<Laptop size={40} />} title="No device" />
+      )}
+      <div className="devices-add">
+        <button className="btn primary" onClick={() => setAdding(true)}>
+          <Plus size={18} /> Add device
+        </button>
+      </div>
+      <AddDevice
+        kidId={kidId}
+        open={adding}
+        onClose={() => setAdding(false)}
+        onCreated={(p) => {
+          setAdding(false)
+          setPairing(p)
+        }}
+      />
+      <PairingSheet pairing={pairing} onClose={() => setPairing(null)} />
+      <EditDevice key={editing?.id ?? "none"} device={editing} onClose={() => setEditing(null)} />
+    </>
+  )
+}
+
+function DeviceCard({
+  d,
+  focused,
+  onCode,
+  onEdit,
+}: {
+  d: Device
+  focused: boolean
+  onCode: (p: Pairing) => void
+  onEdit: () => void
+}) {
+  const s = deviceState(d)
+  const toast = useToast()
+  const qc = useQueryClient()
+  const alerts = d.open_alerts
+  const newCode = async () => {
+    try {
+      const p = await data(
+        api.POST("/api/devices/{device_id}/pairing-code", { params: { path: { device_id: d.id } } }),
+      )
+      void qc.invalidateQueries({ queryKey: ["devices"] })
+      onCode(p)
+    } catch (e) {
+      toast({ text: (e as Error).message, tone: "error" })
+    }
+  }
+  const facts: [string, string | null | undefined][] = [
+    ["Last seen", d.last_seen_at ? ago(d.last_seen_at) : null],
+    [
+      "Chrome extension",
+      d.extension.status === "ok"
+        ? (d.extension.version ?? "OK")
+        : d.extension.status === "missing"
+          ? "Missing"
+          : null,
+    ],
+    ["App", d.client_version],
+    ["macOS", d.os_version],
+    ["Model", d.hardware_model],
+  ]
+  return (
+    <article
+      id={d.id}
+      className={`device${focused ? " focused" : ""}`}
+      ref={(el) => {
+        if (focused && el) el.scrollIntoView({ block: "center" })
+      }}
+    >
+      <header className="device-head">
+        <span className={`device-icon tone-${s.tone}`}>
+          <Laptop size={22} />
+        </span>
+        <div className="grow">
+          <h2>{d.name}</h2>
+          <span className={`dstate tone-${s.tone}`}>
+            <span className={`dot tone-${s.tone}`} />
+            {s.label}
+          </span>
+        </div>
+        <button className="icon-btn" onClick={onEdit} aria-label="Rename or remove">
+          <Pencil size={18} />
+        </button>
+      </header>
+      {alerts.length > 0 && (
+        <ul className="device-alerts">
+          {alerts.map((a) => (
+            <li key={a.id}>
+              {ALERT_TEXT[a.kind] ?? a.kind}
+              <span className="num">since {clock(a.opened_at)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {d.status === "pairing" || d.status === "unpaired" ? (
+        <button className="btn" onClick={newCode}>
+          <KeyRound size={18} /> New pairing code
+        </button>
+      ) : (
+        <dl className="facts">
+          {facts
+            .filter(([, v]) => v)
+            .map(([k, v]) => (
+              <div key={k}>
+                <dt>{k}</dt>
+                <dd className="num">{v}</dd>
+              </div>
+            ))}
+        </dl>
+      )}
+    </article>
+  )
+}
+
+function AddDevice({
+  kidId,
+  open,
+  onClose,
+  onCreated,
+}: {
+  kidId: string
+  open: boolean
+  onClose: () => void
+  onCreated: (p: Pairing) => void
+}) {
+  const [name, setName] = useState("")
+  const [busy, setBusy] = useState(false)
+  const qc = useQueryClient()
+  const toast = useToast()
+  return (
+    <Sheet open={open} onClose={onClose} title="Add device">
+      <form
+        className="form"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          setBusy(true)
+          try {
+            const p = await data(
+              api.POST("/api/kids/{kid_id}/devices", {
+                params: { path: { kid_id: kidId } },
+                body: { name: name.trim() },
+              }),
+            )
+            void qc.invalidateQueries({ queryKey: ["devices"] })
+            setName("")
+            onCreated(p)
+          } catch (err) {
+            toast({ text: (err as Error).message, tone: "error" })
+          } finally {
+            setBusy(false)
+          }
+        }}
+      >
+        <div className="field">
+          <label htmlFor="dev-name">Device name</label>
+          <input
+            id="dev-name"
+            className="input big"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="MacBook Air"
+            autoFocus
+            required
+          />
+        </div>
+        <button className="btn primary big" disabled={busy || !name.trim()}>
+          Get pairing code
+        </button>
+      </form>
+    </Sheet>
+  )
+}
+
+function PairingSheet({ pairing, onClose }: { pairing: Pairing | null; onClose: () => void }) {
+  const now = useNow()
+  const id = pairing?.device.id
+  const dev = useQuery({
+    queryKey: keys.device(id ?? ""),
+    queryFn: () => data(api.GET("/api/devices/{device_id}", { params: { path: { device_id: id! } } })),
+    enabled: !!id,
+    refetchInterval: (q) => (q.state.data && q.state.data.status !== "pairing" ? false : 3000),
+  })
+  const qc = useQueryClient()
+  const paired = dev.data && dev.data.status !== "pairing" && dev.data.paired_at
+  useEffect(() => {
+    if (paired) void qc.invalidateQueries({ queryKey: ["devices"] })
+  }, [paired, qc])
+  const left = pairing ? (new Date(pairing.expires_at).getTime() - now) / 1000 : 0
+  const code = pairing ? pairing.code.replace(/^(.{4})(.{4})$/, "$1-$2") : ""
+  return (
+    <Sheet open={!!pairing} onClose={onClose} title={pairing?.device.name ?? ""}>
+      {pairing &&
+        (paired ? (
+          <div className="paired">
+            <span className="paired-icon">
+              <Check size={32} strokeWidth={3} />
+            </span>
+            <h2>Paired</h2>
+            <button className="btn primary big" onClick={onClose}>
+              Done
+            </button>
+          </div>
+        ) : (
+          <div className="pairing">
+            <Copyable label="Server" value={location.origin} />
+            <div className={`pair-code${left <= 0 ? " expired" : ""}`} data-testid="pairing-code">
+              <span className="pc-label">Code</span>
+              <span className="pc-value">{code}</span>
+              <span className="pc-exp num">{left > 0 ? timer(left) : "Expired"}</span>
+            </div>
+          </div>
+        ))}
+    </Sheet>
+  )
+}
+
+export function Copyable({ label, value }: { label: string; value: string }) {
+  const [done, setDone] = useState(false)
+  return (
+    <div className="copyable">
+      <span className="pc-label">{label}</span>
+      <span className="cp-value">{value}</span>
+      <button
+        className="icon-btn"
+        aria-label={`Copy ${label}`}
+        onClick={async () => {
+          await navigator.clipboard?.writeText(value).catch(() => {})
+          setDone(true)
+          setTimeout(() => setDone(false), 1500)
+        }}
+      >
+        {done ? <Check size={18} /> : <Copy size={18} />}
+      </button>
+    </div>
+  )
+}
+
+function EditDevice({ device, onClose }: { device: Device | null; onClose: () => void }) {
+  const [name, setName] = useState(device?.name ?? "")
+  const [confirm, setConfirm] = useState(false)
+  const qc = useQueryClient()
+  const toast = useToast()
+  if (!device) return <Sheet open={false} onClose={onClose} title="" children={null} />
+  const save = async () => {
+    await data(
+      api.PATCH("/api/devices/{device_id}", { params: { path: { device_id: device.id } }, body: { name } }),
+    )
+    void qc.invalidateQueries({ queryKey: ["devices"] })
+    onClose()
+  }
+  const remove = async () => {
+    await data(api.DELETE("/api/devices/{device_id}", { params: { path: { device_id: device.id } } }))
+    void qc.invalidateQueries({ queryKey: ["devices"] })
+    toast({ text: `${device.name} removed`, tone: "ok" })
+    onClose()
+  }
+  return (
+    <Sheet open onClose={onClose} title={device.name}>
+      <form
+        className="form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void save()
+        }}
+      >
+        <div className="field">
+          <label htmlFor="dev-rename">Device name</label>
+          <input
+            id="dev-rename"
+            className="input big"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </div>
+        <button className="btn primary big" disabled={!name.trim() || name === device.name}>
+          Save
+        </button>
+        <button
+          type="button"
+          className="btn danger big"
+          onClick={() => (confirm ? void remove() : setConfirm(true))}
+        >
+          <Trash2 size={18} />
+          {confirm ? "Remove for good" : "Remove device"}
+        </button>
+      </form>
+    </Sheet>
+  )
+}

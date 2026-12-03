@@ -1,29 +1,37 @@
-# web tasks. Owner: web agent. Replace the placeholder recipes with real ones.
-# Keep these target names: the root Makefile calls them.
+# web tasks. Owner: web agent. The root Makefile calls: setup dev test lint fmt build.
 
-.PHONY: setup dev test lint fmt build api-types e2e
+.PHONY: setup dev test lint fmt build api-types e2e screenshots icons
 
 setup:
-	@echo "web: setup not implemented yet"
+	pnpm install --frozen-lockfile
+	pnpm exec playwright install chromium
 
+# Vite on :5173; proxies /api, /updates, /healthz to PC_API (default http://127.0.0.1:8787).
 dev:
-	@echo "web: dev not implemented yet"
+	pnpm exec vite
 
 test:
-	@echo "web: test not implemented yet"
+	pnpm exec vitest run
 
 lint:
-	@echo "web: lint not implemented yet"
+	pnpm lint
 
 fmt:
-	@echo "web: fmt not implemented yet"
+	pnpm fmt
 
 build:
-	@echo "web: build not implemented yet"
+	pnpm build
 
 api-types:
-	@echo "web: api-types not implemented yet"
+	pnpm api-types
 
-e2e:
-	@echo "web: e2e not implemented yet"
+# Builds, then runs Playwright against a real server (own data dir, demo seed) on :8799.
+e2e: build
+	pnpm exec playwright test --project=setup --project=e2e
 
+# Every screen, phone + desktop, light + dark, to out/screenshots/.
+screenshots: build
+	pnpm exec playwright test --project=setup --project=screens
+
+icons:
+	node scripts/icons.mjs
