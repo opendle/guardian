@@ -30,6 +30,9 @@ def main() -> None:
         forwarded_allow_ips="*",
         log_level=cfg.log_level,
         timeout_graceful_shutdown=3,
+        # Longer than the idle timeout of reverse proxy upstream pools (Caddy 120 s, Traefik 90 s).
+        # With the 5 s default, a proxy can reuse a connection that uvicorn just closed: random 502s.
+        timeout_keep_alive=130,
     )
 
 
