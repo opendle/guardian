@@ -43,6 +43,7 @@ Env: `PUBLIC_URL`, `DATA_DIR`, `PORT`, `WEB_DIST`, `LLM_BASE_URL`, `LLM_API_KEY`
 - Every schema change has an Alembic migration (skill `db-migration`). Never edit a committed migration.
 - Seed data is idempotent, keyed by `seed_key`: a seeded group is created once and never changed later.
 - Time: inject the clock (`AppState.clock`); never call `datetime.now()` in rules code.
+- Get-or-create (client IDs, subject keys, unique values): use `db.insert_ignore` (INSERT … ON CONFLICT DO NOTHING), then read. Never check-then-insert: parallel device requests race.
 - Push sends write to the DB: send after the commit, never inside an open write transaction.
 - Async and streaming routes must not hold a DB session: use `detached_device`/`detached_adult` and `session_scope` in `run_in_threadpool`.
 

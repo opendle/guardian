@@ -11,7 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .models import Subject
+from .db import insert_ignore
+from .models import Subject, new_id
 
 
 class SubjectIn(BaseModel):
@@ -109,22 +110,30 @@ def info_from_row(row: Subject) -> SubjectInfo:
 def upsert_subject(db: Session, info: SubjectInfo, now: datetime) -> Subject:
     row = db.scalar(select(Subject).where(Subject.key == info.key))
     if row is None:
-        row = Subject(
-            key=info.key,
-            kind=info.kind,
-            bundle_id=info.bundle_id,
-            app_name=info.app_name,
-            url=info.url,
-            host=info.host,
-            title=info.title,
-            description=info.description,
-            meta=info.meta,
-            first_seen_at=now,
-            last_seen_at=now,
+        # Two devices can send the same new subject at once: insert-or-ignore, then read.
+        created = insert_ignore(
+            db,
+            Subject,
+            {
+                "id": new_id(),
+                "key": info.key,
+                "kind": info.kind,
+                "bundle_id": info.bundle_id,
+                "app_name": info.app_name,
+                "url": info.url,
+                "host": info.host,
+                "title": info.title,
+                "description": info.description,
+                "meta": info.meta,
+                "first_seen_at": now,
+                "last_seen_at": now,
+            },
+            ["key"],
         )
-        db.add(row)
-        db.flush()
-        return row
+        row = db.scalar(select(Subject).where(Subject.key == info.key))
+        assert row is not None
+        if created:
+            return row
     # Keep the latest non-empty details.
     if info.app_name:
         row.app_name = info.app_name

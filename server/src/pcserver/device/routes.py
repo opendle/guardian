@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from ..clock import fmt_ts, parse_ts
-from ..db import session_scope
+from ..db import insert_ignore, session_scope
 from ..errors import ApiError, ErrorResponse, bad_request, not_found
 from ..hub import HubEvent, device_channel
 from ..models import AccessRequest, ChallengeResponse, Check, Device, DeviceEvent, Grant, Kid, Segment
@@ -295,21 +295,23 @@ def usage(
         if b < a:
             continue
         srow = upsert_subject(db, info, b)
-        row = db.get(Segment, seg.id)
+        values = {
+            "id": seg.id,
+            "device_id": device.id,
+            "kid_id": device.kid_id,
+            "subject_id": srow.id,
+            "started_at": a,
+            "ended_at": b,
+            "open": seg.open,
+            "updated_at": now,
+        }
+        if insert_ignore(db, Segment, values, ["id"]):
+            n += 1
+            continue
+        row = db.get(Segment, seg.id, populate_existing=True)
         if row is None:
-            db.add(
-                Segment(
-                    id=seg.id,
-                    device_id=device.id,
-                    kid_id=device.kid_id,
-                    subject_id=srow.id,
-                    started_at=a,
-                    ended_at=b,
-                    open=seg.open,
-                    updated_at=now,
-                )
-            )
-        elif row.device_id == device.id:
+            continue
+        if row.device_id == device.id:
             row.ended_at = max(row.ended_at, b)
             row.started_at = min(row.started_at, a)
             row.open = row.open and seg.open
@@ -342,8 +344,6 @@ def challenge_response(
     device: Device = Depends(current_device),
     db: Session = Depends(get_db),
 ) -> Response:
-    if db.get(ChallengeResponse, body.id) is not None:
-        return Response(status_code=204)
     now = st.clock.now()
     at = client_ts(body.at, skew(st, body.sent_at))
     srow = upsert_subject(db, subject_info(body.subject), now)
@@ -353,24 +353,31 @@ def challenge_response(
             ChallengeResponse.subject_id == srow.id,
             ChallengeResponse.choice == "continue",
             ChallengeResponse.at > at - CHALLENGE_DEBOUNCE,
+            ChallengeResponse.id != body.id,
         )
     )
-    cr = ChallengeResponse(
-        id=body.id,
-        check_id=body.check_id,
-        device_id=device.id,
-        kid_id=device.kid_id,
-        subject_id=srow.id,
-        choice=body.choice,
-        at=at,
+    created = insert_ignore(
+        db,
+        ChallengeResponse,
+        {
+            "id": body.id,
+            "check_id": body.check_id,
+            "device_id": device.id,
+            "kid_id": device.kid_id,
+            "subject_id": srow.id,
+            "choice": body.choice,
+            "at": at,
+        },
+        ["id"],
     )
-    db.add(cr)
     db.commit()
+    if not created:
+        return Response(status_code=204)
     st.hub.publish(
         "parents",
         "challenge",
         {
-            "id": cr.id,
+            "id": body.id,
             "kid_id": device.kid_id,
             "subject_key": srow.key,
             "choice": body.choice,
@@ -451,23 +458,29 @@ def create_access_request(
     db: Session = Depends(get_db),
 ) -> AccessRequestCreated:
     now = st.clock.now()
-    r = db.get(AccessRequest, body.id)
-    if r is None:
+    created = False
+    if db.get(AccessRequest, body.id) is None:
         srow = upsert_subject(db, subject_info(body.subject), now)
-        r = AccessRequest(
-            id=body.id,
-            kid_id=device.kid_id,
-            device_id=device.id,
-            subject_id=srow.id,
-            check_id=body.check_id,
-            message=(body.message or "").strip() or None,
-            status="pending",
-            created_at=now,
-            expires_at=now + REQUEST_TTL,
+        created = insert_ignore(
+            db,
+            AccessRequest,
+            {
+                "id": body.id,
+                "kid_id": device.kid_id,
+                "device_id": device.id,
+                "subject_id": srow.id,
+                "check_id": body.check_id,
+                "message": (body.message or "").strip() or None,
+                "status": "pending",
+                "created_at": now,
+                "expires_at": now + REQUEST_TTL,
+            },
+            ["id"],
         )
-        db.add(r)
         db.commit()
-        db.refresh(r)
+    r = db.get(AccessRequest, body.id, populate_existing=True)
+    assert r is not None
+    if created:
         kid = db.get(Kid, device.kid_id)
         assert kid is not None
         st.hub.publish("parents", "request", {"request_id": r.id, "kid_id": kid.id, "status": "pending"})
@@ -580,20 +593,19 @@ def events(
     n = 0
     for e in body.events:
         n += 1
-        if db.get(DeviceEvent, e.id) is not None:
-            continue
-        ev = DeviceEvent(
-            id=e.id,
-            device_id=device.id,
-            session_id=e.session_id or "",
-            type=e.type,
-            at=client_ts(e.at, off),
-            received_at=now,
-            data=e.data,
-        )
-        db.add(ev)
-        new.append(ev)
-    db.flush()
+        values = {
+            "id": e.id,
+            "device_id": device.id,
+            "session_id": e.session_id or "",
+            "type": e.type,
+            "at": client_ts(e.at, off),
+            "received_at": now,
+            "data": e.data,
+        }
+        if insert_ignore(db, DeviceEvent, values, ["id"]):
+            ev = db.get(DeviceEvent, e.id)
+            assert ev is not None
+            new.append(ev)
     alerts = []
     for ev in sorted(new, key=lambda x: x.at):
         alerts.extend(apply_event(db, device, ev))

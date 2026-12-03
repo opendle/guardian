@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import DateTime, Engine, create_engine, event
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.types import TypeDecorator
 
@@ -63,3 +64,9 @@ def session_scope(factory: sessionmaker[Session]) -> Iterator[Session]:
         raise
     finally:
         s.close()
+
+
+def insert_ignore(db: Session, model: type[Base], values: dict[str, Any], key: list[str]) -> bool:
+    """INSERT … ON CONFLICT DO NOTHING. Race-safe get-or-create: returns True if this call created the row."""
+    stmt = sqlite_insert(model).values(**values).on_conflict_do_nothing(index_elements=key)
+    return db.execute(stmt).rowcount == 1  # type: ignore[attr-defined]

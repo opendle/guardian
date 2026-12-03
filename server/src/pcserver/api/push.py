@@ -11,8 +11,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..auth.sessions import current_adult
+from ..db import insert_ignore
 from ..errors import ErrorResponse
-from ..models import Adult, PushSubscription
+from ..models import Adult, PushSubscription, new_id
 from ..push.notify import PushPayload
 from ..state import AppState, get_db, get_state
 
@@ -50,10 +51,22 @@ def subscribe(
     st: AppState = Depends(get_state),
     db: Session = Depends(get_db),
 ) -> Response:
+    insert_ignore(
+        db,
+        PushSubscription,
+        {
+            "id": new_id(),
+            "endpoint": body.endpoint,
+            "adult_id": adult.id,
+            "p256dh": body.keys.p256dh,
+            "auth": body.keys.auth,
+            "created_at": st.clock.now(),
+            "failure_count": 0,
+        },
+        ["endpoint"],
+    )
     sub = db.scalar(select(PushSubscription).where(PushSubscription.endpoint == body.endpoint))
-    if sub is None:
-        sub = PushSubscription(endpoint=body.endpoint, created_at=st.clock.now())
-        db.add(sub)
+    assert sub is not None
     sub.adult_id = adult.id
     sub.p256dh = body.keys.p256dh
     sub.auth = body.keys.auth
