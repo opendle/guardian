@@ -7,10 +7,12 @@ Contract between the Chrome extension and the Mac app on the same Mac. The exten
 - The Mac app bundle contains the built extension at `Contents/Resources/ChromeExtension/`.
 - The bundled `manifest.json` version is `<app MARKETING_VERSION>.<app build number>`, set at app build time. Each app release ships a new extension version.
 - At launch, if the bundled `manifest.json` version differs from the installed one, the Mac app copies it to `~/Library/Application Support/<bundle_id>/ChromeExtension/` (write to a temp dir, then swap with rename). It then writes `config.json` into that folder.
-- The parent loads that folder once in Chrome (`chrome://extensions` > Developer mode > Load unpacked). The Mac app menu has "Show extension folder" for this.
+- Two install modes:
+  - **Policy (preferred):** the Chrome profile (`/api/chrome-policy.mobileconfig`) sets `ExtensionInstallForcelist` to `<EXTENSION_ID>;<server>/updates/chrome/update.xml`. Chrome downloads the signed `.crx` from the server and keeps it updated. The kid cannot turn it off or remove it. Developer mode is not necessary (Family Link turns it off). Each Mac release packs the bundled extension as `ParentalControl-<version>.crx` and publishes it to the server data folder `updates/chrome/`.
+  - **Unpacked:** the parent loads the Application Support folder once in Chrome (`chrome://extensions` > Developer mode > Load unpacked). The Mac app menu has "Show extension folder" for this.
 - `manifest.json` has a fixed `key`, so the extension ID is stable: `EXTENSION_ID = bmelmhjknkcpdfhhpjhdmdpbjmjogcag`. The Mac app accepts only the origin `chrome-extension://bmelmhjknkcpdfhhpjhdmdpbjmjogcag`.
 - The private key of `key` is not in git. It is not needed to load or update the unpacked extension (only to pack a `.crx`). It is in the parent Mac login Keychain, generic password, service `parental-control.extension-key`. Export: `security find-generic-password -s parental-control.extension-key -w | xxd -r -p > key.pem`.
-- Update: the Mac app sends `reload` (or `hello_ack.extension_version` is newer than the running version) → the extension calls `chrome.runtime.reload()`, which reloads the unpacked files from disk. The extension reloads at most once per minute for the same target version (no loop if the files on disk are not updated).
+- Update: the Mac app sends `reload` (or `hello_ack.extension_version` is newer than the running version) → an unpacked extension calls `chrome.runtime.reload()`, which reloads the files from disk. A policy-installed extension calls `chrome.runtime.requestUpdateCheck()` and reloads on `onUpdateAvailable`. At most once per minute for the same target version (no loop if the new version is not available yet).
 
 `config.json` (written by the Mac app, read by the extension with `fetch(chrome.runtime.getURL("config.json"))`):
 
@@ -20,13 +22,15 @@ Contract between the Chrome extension and the Mac app on the same Mac. The exten
 
 Dev builds: port 47801, `channel: "dev"`.
 
+A policy-installed extension has no `config.json` (the Mac app cannot write into Chrome's copy). It uses `{"port": 47800, "token": "", "channel": "prod"}`. The Mac app accepts the empty token. The `Origin` check (prod: only `EXTENSION_ID`) stays.
+
 ## Transport
 
 - WebSocket `ws://127.0.0.1:<port>/ext/v1`. The Mac app listens on `127.0.0.1` only.
 - The Mac app rejects the upgrade when `Origin` is not `chrome-extension://<EXTENSION_ID>` (dev builds accept any `chrome-extension://` origin).
 - The service worker opens the socket at start and on `chrome.alarms` (every 30 s) if closed. It sends `heartbeat` every 10 s; this traffic also keeps the MV3 service worker alive.
 - Messages: JSON text frames `{"type": "...", ...}`. Requests carry `id` (string); the reply carries the same `id` as `reply_to`.
-- First message must be `hello` with the right token, else the Mac app closes the socket (code 4401).
+- First message must be `hello` with the right token (or `""`, see above), else the Mac app closes the socket (code 4401).
 - The extension tracks tabs in `normal`, `popup` and `app` windows. `app` = installed web apps ("Install page as app", macOS bundle `com.google.Chrome.app.<id>`) and `--app` windows. `window_focused` is true when one of them has focus.
 - Many Chrome profiles = many extension instances = many sockets. Each has an `instance_id` (UUID kept in `chrome.storage.local`).
 
@@ -81,3 +85,4 @@ The Mac app owns the decision cache, server calls, offline queue and usage segme
 - 2026-12-03: precise `media_tabs` rules; `recheck` also at TTL expiry of media tabs; `app` windows tracked like normal windows (mac: send `recheck` for media tab keys, treat `com.google.Chrome.app.*` as Chrome).
 - 2026-12-03: set `EXTENSION_ID` (mac: accept this origin).
 - 2026-12-03: clarify `state.tab = null` on extension pages, no `check` for `about:blank`, local pending delay, reload guard (mac: none).
+- 2026-12-03: policy install (`.crx` from the server): empty `hello.token` accepted, update through `requestUpdateCheck` (mac: accept `""`; done).

@@ -34,10 +34,13 @@ function blockedUrl(payload: BlockPayload): string {
 const conn = new Connection(
   {
     loadConfig: async () => {
-      const res = await fetch(chrome.runtime.getURL("config.json"), { cache: "no-store" });
-      if (!res.ok) return null;
-      const c = (await res.json()) as AppConfig;
-      return typeof c.port === "number" && typeof c.token === "string" ? c : null;
+      const res = await fetch(chrome.runtime.getURL("config.json"), { cache: "no-store" }).catch(() => null);
+      if (res?.ok) {
+        const c = (await res.json()) as AppConfig;
+        return typeof c.port === "number" && typeof c.token === "string" ? c : null;
+      }
+      // Policy install (.crx): the Mac app cannot write config.json. Use the prod port, no token.
+      return (await isPolicyInstall()) ? POLICY_CONFIG : null;
     },
     hello: (id, token) => ({
       type: "hello",
@@ -113,8 +116,19 @@ async function reload(target: string): Promise<void> {
   };
   if (lastReload?.version === target && Date.now() - lastReload.at < RELOAD_GUARD_MS) return;
   await chrome.storage.local.set({ lastReload: { version: target, at: Date.now() } });
-  chrome.runtime.reload();
+  // A packed extension does not read files from disk: ask Chrome for the update instead.
+  if ((await chrome.management.getSelf()).installType === "development") chrome.runtime.reload();
+  else void chrome.runtime.requestUpdateCheck().catch(() => undefined);
 }
+
+const POLICY_CONFIG: AppConfig = { port: 47800, token: "", channel: "prod" };
+
+async function isPolicyInstall(): Promise<boolean> {
+  return (await chrome.management.getSelf().catch(() => null))?.installType === "admin";
+}
+
+// Apply a downloaded update at once (default: on the next idle restart).
+chrome.runtime.onUpdateAvailable.addListener(() => chrome.runtime.reload());
 
 // ---- Fail-closed timer (survives service worker restarts) ----
 

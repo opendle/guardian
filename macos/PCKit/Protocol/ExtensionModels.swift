@@ -8,6 +8,9 @@ public enum ExtensionProtocol {
     public static let extensionID = "bmelmhjknkcpdfhhpjhdmdpbjmjogcag"
     public static let origin = "chrome-extension://\(extensionID)"
     public static let closeBadToken: UInt16 = 4401
+    /// A policy-installed extension (.crx) has no `config.json`, so it has no token. It sends "".
+    /// Prod builds accept only the fixed extension origin, so the origin check stays.
+    public static let policyToken = ""
 }
 
 public struct ExtTab: Codable, Sendable, Equatable {

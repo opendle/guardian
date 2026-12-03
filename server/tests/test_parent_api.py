@@ -380,6 +380,25 @@ def test_push_key_and_mobileconfig(parent: TestClient) -> None:
     assert chrome["BrowserGuestModeEnabled"] is False
     assert chrome["BrowserAddPersonEnabled"] is False
     assert chrome["ExtensionDeveloperModeSettings"] == 0
+    assert "ExtensionInstallForcelist" not in chrome
+
+
+def test_chrome_extension_force_install(client: TestClient, st: AppState) -> None:
+    ext = "bmelmhjknkcpdfhhpjhdmdpbjmjogcag"
+    r = client.get("/updates/chrome/update.xml")
+    assert r.headers["content-type"].startswith("application/xml") and "noupdate" in r.text
+    d = st.config.data_dir / "updates" / "chrome"
+    d.mkdir(parents=True)
+    for v in ("1.0.0.9", "1.0.0.58", "1.0.0.100", "bad"):
+        (d / f"ParentalControl-{v}.crx").write_bytes(b"Cr24")
+    r = client.get("/updates/chrome/update.xml")
+    url = st.config.public_url
+    assert f"appid='{ext}'" in r.text
+    assert f"codebase='{url}/updates/chrome/ParentalControl-1.0.0.100.crx' version='1.0.0.100'" in r.text
+    r = client.get("/updates/chrome/ParentalControl-1.0.0.100.crx")
+    assert r.headers["content-type"] == "application/x-chrome-extension"
+    chrome = plistlib.loads(client.get("/api/chrome-policy.mobileconfig").content)["PayloadContent"][0]
+    assert chrome["ExtensionInstallForcelist"] == [f"{ext};{url}/updates/chrome/update.xml"]
 
 
 def test_static_spa_and_updates(client: TestClient, st: AppState) -> None:

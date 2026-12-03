@@ -14,6 +14,9 @@
 #                      (default: relative URLs, resolved against the appcast URL)
 #   NOTARY_TIMEOUT     max wait for Apple (default: 1h). On timeout the build is kept.
 #   RESUME             1 = do not build again: wait for the kept submission, then staple and publish
+#   EXTENSION_DEST     where the signed .crx goes (default: RELEASE_DEST with /macos replaced by /chrome).
+#                      The server publishes it for the Chrome force-install policy. Key: Keychain item
+#                      parental-control.extension-key (docs/extension-protocol.md). No key: no .crx.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -116,6 +119,19 @@ codesign --verify --deep --strict "$APP"
 
 ZIP="$OUT/ParentalControl-$VERSION-$BUILD_NUMBER.zip"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+
+# Signed .crx of the bundled extension (same version as in the app).
+EXT_DIR="$APP/Contents/Resources/ChromeExtension"
+if [ -f "$EXT_DIR/manifest.json" ] && security find-generic-password -s parental-control.extension-key >/dev/null 2>&1; then
+  step "pack extension"
+  KEY_PEM=$(mktemp)
+  (umask 077 && security find-generic-password -s parental-control.extension-key -w | xxd -r -p >"$KEY_PEM")
+  node "$ROOT/../extension/scripts/pack-crx.mjs" "$EXT_DIR" "$KEY_PEM" "$OUT/ParentalControl-$VERSION.$BUILD_NUMBER.crx" ||
+    { rm -f "$KEY_PEM"; fail "pack-crx failed."; }
+  rm -f "$KEY_PEM"
+else
+  echo "release: WARNING: no bundled extension or no extension key: no .crx in this release." >&2
+fi
 fi
 
 # 6. Notarize.
@@ -162,4 +178,17 @@ case $RELEASE_DEST in
   *:*) rsync -a "$STAGE/appcast.xml" "$ZIP" "$RELEASE_DEST/" ;;
   *) mkdir -p "$RELEASE_DEST" && cp "$STAGE/appcast.xml" "$ZIP" "$RELEASE_DEST/" ;;
 esac
+CRX="$OUT/ParentalControl-$VERSION.$BUILD_NUMBER.crx"
+if [ -f "$CRX" ]; then
+  case $RELEASE_DEST in */macos) EXTENSION_DEST=${EXTENSION_DEST:-${RELEASE_DEST%/macos}/chrome} ;; esac
+  if [ -n "${EXTENSION_DEST:-}" ]; then
+    step "publish extension to $EXTENSION_DEST"
+    case $EXTENSION_DEST in
+      *:*) ssh "${EXTENSION_DEST%%:*}" mkdir -p "${EXTENSION_DEST#*:}" && rsync -a "$CRX" "$EXTENSION_DEST/" ;;
+      *) mkdir -p "$EXTENSION_DEST" && cp "$CRX" "$EXTENSION_DEST/" ;;
+    esac
+  else
+    echo "release: WARNING: set EXTENSION_DEST to publish $CRX." >&2
+  fi
+fi
 echo "release: $VERSION ($BUILD_NUMBER) published. Notarized: $([ $NOTARIZE = 1 ] && echo yes || echo no)."

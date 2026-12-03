@@ -16,6 +16,7 @@ from ..errors import ErrorResponse
 from ..models import Adult, PushSubscription, new_id
 from ..push.notify import PushPayload
 from ..state import AppState, get_db, get_state
+from ..static import CHROME_UPDATE_PATH, EXTENSION_ID, latest_crx
 
 router = APIRouter(prefix="/api", responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse}})
 
@@ -115,9 +116,10 @@ CHROME_POLICIES = {
 }
 
 
-def chrome_mobileconfig(public_url: str) -> bytes:
+def chrome_mobileconfig(public_url: str, force_install: bool = False) -> bytes:
+    """`force_install`: install the extension from this server (needs a .crx in updates/chrome)."""
     ns = uuid.uuid5(uuid.NAMESPACE_URL, public_url)
-    payload = {
+    payload: dict[str, object] = {
         "PayloadType": "com.google.Chrome",
         "PayloadVersion": 1,
         "PayloadIdentifier": "io.github.tubededentifrice.ParentalControl.chrome",
@@ -126,13 +128,16 @@ def chrome_mobileconfig(public_url: str) -> bytes:
         "PayloadEnabled": True,
         **CHROME_POLICIES,
     }
+    if force_install:
+        payload["ExtensionInstallForcelist"] = [f"{EXTENSION_ID};{public_url}{CHROME_UPDATE_PATH}"]
     profile = {
         "PayloadType": "Configuration",
         "PayloadVersion": 1,
         "PayloadIdentifier": "io.github.tubededentifrice.ParentalControl.profile",
         "PayloadUUID": str(uuid.uuid5(ns, "profile")).upper(),
         "PayloadDisplayName": "Parental Control: Chrome",
-        "PayloadDescription": "Turns off Incognito, Guest mode and new profiles in Google Chrome.",
+        "PayloadDescription": ("Installs the Parental Control extension. " if force_install else "")
+        + "Turns off Incognito, Guest mode and new profiles in Google Chrome.",
         "PayloadOrganization": "Parental Control",
         "PayloadScope": "System",
         "PayloadRemovalDisallowed": False,
@@ -150,7 +155,9 @@ def chrome_mobileconfig(public_url: str) -> bytes:
 def chrome_policy(st: AppState = Depends(get_state)) -> Response:
     """Public: the kid Mac install page links to it. It holds no secret."""
     return Response(
-        chrome_mobileconfig(st.config.public_url),
+        chrome_mobileconfig(
+            st.config.public_url, force_install=latest_crx(st.config.data_dir / "updates") is not None
+        ),
         media_type="application/x-apple-aspen-config",
         headers={"Content-Disposition": 'attachment; filename="parental-control-chrome.mobileconfig"'},
     )

@@ -175,6 +175,13 @@ final class ExtensionServerTests: XCTestCase {
         XCTAssertTrue(hub.instances.isEmpty)
     }
 
+    func testPolicyInstalledExtensionHasEmptyToken() async throws {
+        let t = socket()
+        try await hello(t, token: ExtensionProtocol.policyToken)
+        let ack = try await receive(t)
+        XCTAssertEqual(ack["type"], "hello_ack")
+    }
+
     func testMessageBeforeHelloCloses() async throws {
         let t = socket()
         try await send(t, try contract("extension/v1/heartbeat.json")["message"]!)

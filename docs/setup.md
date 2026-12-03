@@ -155,7 +155,7 @@ xattr -dr com.apple.quarantine "/Applications/Parental Control.app"
    curl -s https://pc.example.org/updates/macos/appcast.xml
    ```
 
-The appcast and the zip go to `deploy/data/updates/macos/` on the server. The server publishes them at `https://pc.example.org/updates/macos/`. The appcast keeps the last 5 versions. Kid Macs check every hour and install a new version at once. The Chrome extension is in the app: it updates with the app.
+The appcast and the zip go to `deploy/data/updates/macos/` on the server. The server publishes them at `https://pc.example.org/updates/macos/`. The appcast keeps the last 5 versions. Kid Macs check every hour and install a new version at once. The release also publishes the Chrome extension as a signed `.crx` to `deploy/data/updates/chrome/` (it needs the extension key in the Keychain, service `parental-control.extension-key`). Chrome updates the extension from there.
 
 ## 4. Set up a kid Mac
 
@@ -176,23 +176,25 @@ Do these steps once per kid Mac. The kid account can be an admin account: the ap
 4. In the **Pair This Mac** window, enter the server address (`https://pc.example.org`) and the pairing code. Select **Pair**.
 5. Optional: in the menu bar icon, select **Allow Window Titles…** and allow Parental Control in System Settings > Privacy & Security > Accessibility. The timeline then shows window titles of apps.
 
-### Chrome extension (once per Chrome profile)
+### Chrome profile and extension
+
+The Chrome profile installs the extension in each Chrome profile. The kid cannot turn it off or remove it, and developer mode is not necessary. The profile also turns off Incognito, Guest mode and new Chrome profiles.
+
+1. On the kid Mac, on the install page, select **Chrome profile**.
+2. Open the downloaded file.
+3. Open System Settings > General > Device Management. Open **Parental Control: Chrome**, then select **Install**.
+4. Restart Chrome. After some seconds, the extension shows in `chrome://extensions` with "Installed by your administrator". The app setup window then shows **Done**.
+5. If the extension does not show, open `chrome://policy` and look at `ExtensionInstallForcelist`. Chrome can refuse an extension from outside the Chrome Web Store on a Mac that is not enrolled in MDM.
+
+If you installed the profile before the server had a `.crx` (`updates/chrome/` is empty before the first Mac release with the extension key), install the profile again.
+
+Unpacked install (only without the profile, and only where developer mode is available):
 
 1. In the setup window, step **Add the Chrome Extension**, select **Open** (or open `chrome://extensions` in Chrome).
 2. Turn on **Developer mode** (top right). Keep it on: the extension updates need it.
 3. In the setup window, select **Show Folder**. The app copies the folder path.
 4. In Chrome, select **Load unpacked**. Press Command-Shift-G, paste the path, and select the folder.
-5. The setup window shows **Done** when the extension is connected.
-6. Repeat steps 1–4 for each Chrome profile on this Mac. The menu bar item **Chrome Extension…** opens the same steps.
-
-### Chrome policy profile
-
-The profile turns off Incognito, Guest mode and new Chrome profiles. Without it, a kid can open Chrome without the extension.
-
-1. On the kid Mac, on the install page, select **Chrome profile**.
-2. Open the downloaded file.
-3. Open System Settings > General > Device Management. Open **Parental Control: Chrome**, then select **Install**.
-4. Restart Chrome.
+5. Repeat for each Chrome profile.
 
 ## 5. Backups
 

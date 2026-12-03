@@ -12,6 +12,8 @@ from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Red
 from starlette.exceptions import HTTPException
 
 SPARKLE = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
+EXTENSION_ID = "bmelmhjknkcpdfhhpjhdmdpbjmjogcag"
+CHROME_UPDATE_PATH = "/updates/chrome/update.xml"
 
 # Served at /install.sh. curl sets no quarantine flag, so this works before notarization too.
 INSTALL_SH = """#!/bin/bash
@@ -72,6 +74,35 @@ def _safe(base: Path, rel: str) -> Path | None:
     return p if p.is_file() else None
 
 
+def latest_crx(updates_dir: Path) -> tuple[str, str] | None:
+    """(version, file name) of the newest `ParentalControl-<version>.crx` in `updates/chrome/`."""
+    best: tuple[tuple[int, ...], str, str] | None = None
+    for p in (updates_dir / "chrome").glob("ParentalControl-*.crx"):
+        version = p.stem.removeprefix("ParentalControl-")
+        parts = version.split(".")
+        if not all(x.isdigit() for x in parts):
+            continue
+        key = tuple(int(x) for x in parts)
+        if best is None or key > best[0]:
+            best = (key, version, p.name)
+    return (best[1], best[2]) if best else None
+
+
+def chrome_update_xml(public_url: str, updates_dir: Path) -> str:
+    """Chrome extension update manifest (gupdate) for the force-install policy."""
+    latest = latest_crx(updates_dir)
+    check = (
+        f"<updatecheck codebase='{public_url}/updates/chrome/{latest[1]}' version='{latest[0]}'/>"
+        if latest
+        else "<updatecheck status='noupdate'/>"
+    )
+    return (
+        "<?xml version='1.0' encoding='UTF-8'?>\n"
+        "<gupdate xmlns='http://www.google.com/update2/response' protocol='2.0'>"
+        f"<app appid='{EXTENSION_ID}'>{check}</app></gupdate>\n"
+    )
+
+
 def install_static(app: FastAPI, web_dist: Path | None, updates_dir: Path, public_url: str) -> None:
     script = INSTALL_SH.replace("__BASE_Q__", shlex.quote(public_url)).replace("__BASE__", public_url)
 
@@ -80,6 +111,11 @@ def install_static(app: FastAPI, web_dist: Path | None, updates_dir: Path, publi
         return PlainTextResponse(
             script, media_type="text/x-shellscript", headers={"Cache-Control": "no-cache"}
         )
+
+    @app.get(CHROME_UPDATE_PATH, include_in_schema=False)
+    def chrome_update() -> Response:
+        xml = chrome_update_xml(public_url, updates_dir)
+        return Response(xml, media_type="application/xml", headers={"Cache-Control": "no-cache"})
 
     @app.get("/updates/macos/latest.zip", include_in_schema=False)
     def latest() -> Response:
@@ -95,7 +131,7 @@ def install_static(app: FastAPI, web_dist: Path | None, updates_dir: Path, publi
         p = _safe(updates_dir, path)
         if p is None:
             raise HTTPException(404, "Not found.")
-        media = "application/xml" if p.suffix == ".xml" else None
+        media = {".xml": "application/xml", ".crx": "application/x-chrome-extension"}.get(p.suffix)
         return FileResponse(p, media_type=media, headers={"Cache-Control": "no-cache"})
 
     @app.get("/{path:path}", include_in_schema=False)

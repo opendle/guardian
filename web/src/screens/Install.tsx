@@ -47,16 +47,13 @@ export function InstallPage() {
           <Copyable label="Server" value={origin} />
           <p className="muted">Get the code in the parent app: kid &gt; Devices &gt; Add device.</p>
         </Step>
-        <Step n={3} title="Add the Chrome extension">
-          <p>Follow the steps in the app. Do this for each Chrome profile.</p>
-        </Step>
-        <Step n={4} title="Lock Chrome">
+        <Step n={3} title="Set up Chrome">
           <a className="btn sm" href="/api/chrome-policy.mobileconfig" download>
             <Download size={16} /> Chrome profile
           </a>
           <p>
             Open the file. Then select Install in System Settings &gt; General &gt; Device Management. Restart
-            Chrome.
+            Chrome. The extension installs by itself.
           </p>
         </Step>
       </ol>

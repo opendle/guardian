@@ -145,7 +145,9 @@ public final class ExtensionHub {
     }
 
     private func hello(_ msg: ExtInbound, from id: UUID) {
-        guard case .hello(let rid, let tok, _, let version, let instanceID, let chrome) = msg, tok == token else {
+        guard case .hello(let rid, let tok, _, let version, let instanceID, let chrome) = msg,
+            tok == token || tok == ExtensionProtocol.policyToken
+        else {
             Log.info("extension socket: bad hello")
             close?(id, ExtensionProtocol.closeBadToken)
             return
