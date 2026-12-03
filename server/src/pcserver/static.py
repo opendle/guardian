@@ -29,14 +29,23 @@ curl -fL --progress-bar "$BASE/updates/macos/latest.zip" -o "$TMP/app.zip"
 ditto -x -k "$TMP/app.zip" "$TMP"
 codesign --verify --deep --strict "$TMP/Parental Control.app"
 
-osascript -e 'tell application id "io.github.tubededentifrice.ParentalControl" to quit' >/dev/null 2>&1 || true
 SUDO=""
 [ -w /Applications ] && { [ ! -e "$APP" ] || [ -w "$APP" ]; } || SUDO=sudo
-$SUDO rm -rf "$APP"
-$SUDO ditto "$TMP/Parental Control.app" "$APP"
-$SUDO xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
-open "$APP"
-echo "Installed. Pair this Mac in the window that opens."
+# Swap the bundle in one step: launchd may start the app at any time.
+$SUDO rm -rf "$APP.new" "$APP.old"
+$SUDO ditto "$TMP/Parental Control.app" "$APP.new"
+$SUDO xattr -dr com.apple.quarantine "$APP.new" 2>/dev/null || true
+[ ! -e "$APP" ] || $SUDO mv "$APP" "$APP.old"
+$SUDO mv "$APP.new" "$APP"
+$SUDO rm -rf "$APP.old"
+
+LABEL=io.github.tubededentifrice.ParentalControl.agent
+if launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
+  launchctl kickstart -k "gui/$(id -u)/$LABEL"
+else
+  open "$APP"
+fi
+echo "Installed."
 """
 
 

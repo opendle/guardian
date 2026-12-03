@@ -53,8 +53,16 @@ final class AppController: NSObject, NSApplicationDelegate {
         #if DEBUG
             Snapshots.runIfRequested()
         #endif
-        let others = NSRunningApplication.runningApplications(withBundleIdentifier: env.bundleID)
+        var others = NSRunningApplication.runningApplications(withBundleIdentifier: env.bundleID)
             .filter { $0 != .current }
+        if !others.isEmpty, LaunchAgent.launchedByLaunchd {
+            // A copy opened by hand starts launchd, then exits: wait for it instead of handing off to it.
+            let deadline = Date() + 3
+            while Date() < deadline, others.contains(where: { !$0.isTerminated }) {
+                RunLoop.current.run(until: Date() + 0.1)
+            }
+            others = others.filter { !$0.isTerminated }
+        }
         if !others.isEmpty {
             handOff()
             return
