@@ -6,6 +6,8 @@
 #   VERSION            marketing version (default: MARKETING_VERSION in Config/Base.xcconfig)
 #   SIGN_IDENTITY      codesign identity (default: the first "Developer ID Application")
 #   ALLOW_DEV_SIGNING  1 = use "Apple Development" when there is no Developer ID (no notarization)
+#   SKIP_NOTARIZE      1 = sign with Developer ID, do not notarize (first install before Apple accepts).
+#                      Kid Macs need the quarantine flag removed once. A later notarized release updates it.
 #   NOTARY_PROFILE     notarytool keychain profile (default: parental-control-notary)
 #   SPARKLE_KEY_FILE   EdDSA private key file instead of the login Keychain item (CI, tests)
 #   DOWNLOAD_PREFIX    absolute URL prefix for the zip, e.g. https://pc.example.com/updates/macos/
@@ -45,6 +47,10 @@ else
   fail "no \"Developer ID Application\" certificate in the Keychain.
   Create it at developer.apple.com > Certificates (Developer ID Application), install it, then run again.
   To release without notarization, run with ALLOW_DEV_SIGNING=1."
+fi
+if [ "${SKIP_NOTARIZE:-0}" = 1 ]; then
+  NOTARIZE=0
+  echo "release: WARNING: no notarization. On the kid Mac, remove the quarantine flag once: xattr -dr com.apple.quarantine '/Applications/Parental Control.app'" >&2
 fi
 if [ $NOTARIZE = 1 ] && ! xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1; then
   fail "no notarytool profile \"$NOTARY_PROFILE\". Create it once:

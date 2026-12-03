@@ -57,7 +57,7 @@ Signing: Debug signs ad hoc. Optional overrides: copy `Config/Local.xcconfig.exa
 - Follow root AGENTS.md > Safety. Never register the LaunchAgent, never install the Chrome profile or the extension into the developer's Chrome. Never run a Release build here. Run `make clean-dev-state` after manual tests.
 - Window titles need Accessibility. The menu shows "Allow Window Titles…" only while it is not granted.
 - Sparkle EdDSA private key: login Keychain only (`make sparkle-keys`). `release.sh` reads the public key with `generate_keys -p` and sets `SUPublicEDKey`.
-- Releases need a Developer ID Application certificate and a `notarytool` profile (see skill `macos-release`). Without them, `ALLOW_DEV_SIGNING=1` makes an unnotarized release.
+- Releases need a Developer ID Application certificate and a `notarytool` profile (see skill `macos-release`). Without them, `ALLOW_DEV_SIGNING=1` makes an unnotarized release. `SKIP_NOTARIZE=1` signs with Developer ID and skips notarization.
 - Enforcement outside the front app: a blocked app that loses the front is hidden; a blocked app that plays media in the background is asked to quit (`terminate`, at most every 30 s). Both only where `mayEnforce` allows.
 - Overlays are `NSPanel`s with `.nonactivatingPanel` above the menu bar: they take keyboard focus but the covered app stays frontmost, so tracking keeps working. Do not activate the app for overlays.
 - Kid-facing text: short, calm, English, no helper text. Check UI changes with `make snapshots`.

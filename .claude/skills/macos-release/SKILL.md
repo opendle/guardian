@@ -15,6 +15,8 @@ Run on the parent Mac only. Never run the Release app on the developer Mac.
 
 Without steps 2–3, release with `ALLOW_DEV_SIGNING=1` (Apple Development, no notarization). The first install on a kid Mac then needs `xattr -dr com.apple.quarantine "/Applications/Parental Control.app"`. Sparkle updates do not add quarantine.
 
+Developer ID present but Apple has not accepted the first submission yet: release with `SKIP_NOTARIZE=1`. Same quarantine step on the first install. Keep the same Developer ID for the later notarized release: the Keychain item and Sparkle checks then stay valid, and kid Macs update to it with no action.
+
 ## Release
 
 1. Bump `MARKETING_VERSION` in `macos/Config/Base.xcconfig` if needed (max 3 parts). The build number is the git commit count. The bundled extension gets version `<MARKETING_VERSION>.<build number>`: do not bump `extension/public/manifest.json`. Commit.
