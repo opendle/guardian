@@ -552,3 +552,17 @@ def test_long_sleep_opens_silent_alert_without_push(
     assert not any(p["type"] == "device_alert" for p in pushes)
     parent.post("/api/device/v1/heartbeat", json={}, headers=bearer(tok))
     assert device(parent, did)["status"] == "online"
+
+
+def test_access_request_retry_is_one_request(parent: TestClient, pushes: Pushes) -> None:
+    subscribe(parent)
+    kid = add_kid(parent)
+    _did, tok = pair_device(parent, kid["id"])
+    body = {"id": "0193a6c7-0000-7000-8000-00000000000a", "subject": SAFARI, "message": "Test"}
+    ids = {
+        parent.post("/api/device/v1/access-requests", json=body, headers=bearer(tok)).json()["request_id"]
+        for _ in range(3)
+    }
+    assert ids == {body["id"]}
+    assert sum(1 for p in pushes if p["type"] == "access_request") == 1
+    assert len(parent.get("/api/requests?status=pending").json()) == 1
