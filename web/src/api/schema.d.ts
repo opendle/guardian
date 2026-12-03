@@ -703,6 +703,8 @@ export interface paths {
     /**
      * Preview
      * @description Decision for a subject now, without logging. May call the LLM.
+     *
+     *     A web subject without `meta` (a pasted URL) gets the page details first, as the extension sends them.
      */
     post: operations["preview_api_kids__kid_id__preview_post"]
     delete?: never
@@ -1837,6 +1839,16 @@ export interface components {
     }
     /** PreviewOut */
     PreviewOut: {
+      /**
+       * Title
+       * @description Checked subject: page or video title, or app name
+       */
+      title: string
+      /**
+       * Channel
+       * @description YouTube channel name, if any
+       */
+      channel: string | null
       /**
        * Decision
        * @enum {string}

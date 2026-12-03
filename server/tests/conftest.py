@@ -59,6 +59,19 @@ def clock() -> FrozenClock:
     return FrozenClock(START)
 
 
+@pytest.fixture(autouse=True)
+def no_page_fetch(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests never fetch real pages (preview enrichment). A test sets its own fake fetch."""
+    import httpx
+
+    from pcserver import enrich
+
+    async def refuse(url: str) -> str:
+        raise httpx.ConnectError(f"no network in tests: {url}")
+
+    monkeypatch.setattr(enrich, "fetch_text", refuse)
+
+
 @pytest.fixture
 def llm() -> FakeLlm:
     return FakeLlm()

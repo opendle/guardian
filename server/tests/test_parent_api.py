@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import plistlib
 from datetime import timedelta
 from pathlib import Path
@@ -77,6 +78,47 @@ def test_pair_rate_limit(client: TestClient) -> None:
     r = client.post("/api/device/v1/pair", json={"code": "AAAA-AAAA"})
     assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
     pair_limiter.hits.clear()
+
+
+YT_PAGE = """<html><head><meta property="og:title" content="I Built a Glitter Bomb &amp; More">
+<meta name="description" content="Engineering for good."></head><body><script>
+var ytInitialPlayerResponse = {"videoDetails":{"videoId":"abc123","channelId":"UCY1kMZp36IQSyNx_9h4mpCg",
+"lengthSeconds":"1234","author":"Mark Rober","isLiveContent":false},
+"microformat":{"ownerChannelName":"Mark Rober"}};
+var x = {"ownerProfileUrl":"http://www.youtube.com/@MarkRober"};</script></body></html>"""
+
+
+def test_preview_fetches_page_details(parent: TestClient, llm: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from pcserver import enrich
+
+    fetched: list[str] = []
+
+    async def fake(url: str) -> str:
+        fetched.append(url)
+        return YT_PAGE
+
+    monkeypatch.setattr(enrich, "fetch_text", fake)
+    kid = add_kid(parent)
+    group = next(g for g in parent.get("/api/groups").json() if g["name"] == "YouTube")
+    body = {"enabled": True, "all_kids": True, "kid_ids": [], "limits": []}
+    body["schedule"] = [{"weekdays": 127, "start": "00:00", "end": "00:00", "action": "llm"}]
+    if group["policies"]:
+        parent.put(f"/api/policies/{group['policies'][0]['id']}", json=body)
+    else:
+        parent.post(f"/api/groups/{group['id']}/policies", json=body)
+    url = "https://www.youtube.com/watch?v=abc123"
+    r = parent.post(f"/api/kids/{kid['id']}/preview", json={"subject": {"kind": "web", "url": url}})
+    assert r.status_code == 200, r.text
+    pv = r.json()
+    assert fetched == [url]
+    assert pv["title"] == "I Built a Glitter Bomb & More" and pv["channel"] == "Mark Rober"
+    assert pv["source"] == "llm" and pv["parent_note"] == "Educational."
+    sent = json.dumps(llm.calls[-1])
+    assert "Mark Rober" in sent and "Glitter Bomb" in sent
+    # A subject with meta (from a device) is not fetched again.
+    subj = {"kind": "web", "url": url, "title": "x", "meta": {"site": "youtube", "video_id": "abc123"}}
+    parent.post(f"/api/kids/{kid['id']}/preview", json={"subject": subj})
+    assert fetched == [url]
 
 
 def test_unlock_codes(parent: TestClient, clock: FrozenClock) -> None:

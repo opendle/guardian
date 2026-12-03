@@ -1,4 +1,4 @@
-import { Inbox, Laptop, MessageCircleQuestion, Volume2 } from "lucide-react"
+import { Inbox, Laptop, MessageCircleQuestion, Sparkles, Volume2 } from "lucide-react"
 import type { Action, TimelineEntry } from "../api/types"
 import { clock, dur, durShort, minutesLabel } from "../lib/format"
 import { subjectTitle, subjectWhere } from "../lib/subject"
@@ -15,6 +15,11 @@ export const ALERT_TEXT: Record<string, string> = {
 
 function grantMinutes(g: { starts_at: string; ends_at: string }): number {
   return Math.round((new Date(g.ends_at).getTime() - new Date(g.starts_at).getTime()) / 60000)
+}
+
+/** The AI justification of an AI decision: the note for parents, else the reason shown to the kid. */
+export function aiNote(d?: { source: string; reason?: string | null; parent_note?: string | null } | null) {
+  return d?.source === "llm" ? d.parent_note || d.reason || null : null
 }
 
 export function entryKey(e: TimelineEntry): string {
@@ -37,6 +42,7 @@ export function Entry({
     const a = e as Extract<TimelineEntry, { started_at: string }>
     const where = subjectWhere(a.subject)
     const d = a.decision?.decision
+    const ai = aiNote(a.decision)
     return (
       <Tag className={`entry activity${a.open ? " open" : ""}`} onClick={click}>
         <time className="t num">{clock(a.started_at)}</time>
@@ -52,6 +58,12 @@ export function Entry({
                     {g.name}
                   </span>
                 ))}
+            </span>
+          )}
+          {!compact && ai && (
+            <span className="sub wrap ai-note">
+              <Sparkles size={12} aria-label="AI" />
+              {ai}
             </span>
           )}
         </span>

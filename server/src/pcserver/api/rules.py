@@ -487,6 +487,8 @@ class PreviewIn(BaseModel):
 
 
 class PreviewOut(BaseModel):
+    title: str = Field(description="Checked subject: page or video title, or app name")
+    channel: str | None = Field(description="YouTube channel name, if any")
     decision: Decision
     source: Source
     reason: str | None
@@ -498,7 +500,10 @@ class PreviewOut(BaseModel):
 
 @router.post("/kids/{kid_id}/preview", response_model=PreviewOut, tags=["rules"])
 async def preview(kid_id: str, body: PreviewIn, request: Request) -> PreviewOut:
-    """Decision for a subject now, without logging. May call the LLM."""
+    """Decision for a subject now, without logging. May call the LLM.
+
+    A web subject without `meta` (a pasted URL) gets the page details first, as the extension sends them.
+    """
     st: AppState = request.app.state.pc
     from starlette.concurrency import run_in_threadpool
 
@@ -509,12 +514,18 @@ async def preview(kid_id: str, body: PreviewIn, request: Request) -> PreviewOut:
             get_kid(db, kid_id)
 
     await run_in_threadpool(exists)
+    from .. import enrich
+
+    subject = await enrich.enrich(body.subject, enrich.fetch_text)
     try:
-        info = to_info(body.subject)
+        info = to_info(subject)
     except ValueError as e:
         raise bad_request(str(e)) from e
     r = await run_check(st, kid_id, None, info, log=False)
+    channel = info.meta.get("channel_name")
     return PreviewOut(
+        title=info.display_name,
+        channel=channel if isinstance(channel, str) else None,
         decision=r.decision,  # type: ignore[arg-type]
         source=r.source,  # type: ignore[arg-type]
         reason=r.reason,

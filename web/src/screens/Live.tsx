@@ -1,4 +1,4 @@
-import { ChevronRight, Plus, UserRound } from "lucide-react"
+import { ChevronRight, Plus, Sparkles, UserRound } from "lucide-react"
 import { useState } from "react"
 import { Link } from "react-router"
 import type { KidLive } from "../api/types"
@@ -7,7 +7,7 @@ import { useLive, useNow } from "../lib/live"
 import { subjectTitle, subjectWhere } from "../lib/subject"
 import { Empty } from "../ui/controls"
 import { ActionPill, DECISION_PAST } from "../ui/actions"
-import { Entry, entryKey } from "../ui/Entry"
+import { aiNote, Entry, entryKey } from "../ui/Entry"
 import { KidAvatar } from "../ui/Kid"
 import { SubjectIcon } from "../ui/SubjectIcon"
 import { deviceState, protection } from "./status"
@@ -103,6 +103,7 @@ function KidPanel({ k }: { k: KidLive }) {
   const recent = k.recent.filter((e) => !isCur(e))
   const curEntry = k.recent.find(isCur)
   const curDecision = curEntry?.type === "activity" ? curEntry.decision?.decision : undefined
+  const curAi = curEntry?.type === "activity" ? aiNote(curEntry.decision) : null
 
   return (
     <article className="kpanel" style={{ "--c": k.kid.color } as React.CSSProperties}>
@@ -130,6 +131,12 @@ function KidPanel({ k }: { k: KidLive }) {
                     {g.name}
                   </span>
                 ))}
+              </p>
+            )}
+            {curAi && (
+              <p className="now-ai">
+                <Sparkles size={13} aria-label="AI" />
+                {curAi}
               </p>
             )}
           </div>

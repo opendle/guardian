@@ -61,6 +61,11 @@ test("all screens", async ({ browser, request }) => {
   await shoot(browser, "requests", pending[0] ? `/requests/${pending[0].id}` : "/requests")
   await shoot(browser, "kid-timeline", `/kids/${kid}?date=${yesterday}`)
   await shoot(browser, "kid-stats", `/kids/${kid}/stats`)
+  await shoot(browser, "kid-check", `/kids/${kid}/check`, true, async (page) => {
+    await page.getByRole("textbox", { name: "Website" }).fill("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+    await page.getByRole("button", { name: "Check" }).click()
+    await page.getByTestId("verdict").waitFor({ timeout: 20_000 })
+  })
   await shoot(browser, "kid-devices", `/kids/${kid}/devices`)
   await shoot(browser, "kid-unlock", `/kids/${kid}/devices`, true, async (page) => {
     await page.getByRole("button", { name: "Unlock code" }).click()

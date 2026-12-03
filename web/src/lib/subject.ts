@@ -1,4 +1,5 @@
 import type { MatcherKind, Subject, SubjectIn } from "../api/types"
+import { canonicalUrl } from "./canonical"
 
 export function isYouTubeVideo(s: Subject): boolean {
   return !!s.youtube && (s.youtube.page === "watch" || s.youtube.page === "shorts" || !!s.youtube.video_id)
@@ -49,9 +50,8 @@ export function parseTarget(raw: string, kind: "app" | "web"): SubjectIn | null 
   try {
     const u = new URL(url)
     if (!u.hostname.includes(".") && u.protocol.startsWith("http")) return null
-    u.hash = ""
-    const out = u.toString()
-    return { kind: "web", url: out, title: u.hostname }
+    // No title: the server fetches the page details, as the extension sends them for a real visit.
+    return { kind: "web", url: canonicalUrl(u.toString()) }
   } catch {
     return null
   }

@@ -1796,3 +1796,44 @@ a.esheet-url:hover {
     grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
   }
 }
+
+/* ---------- AI justification, Check ---------- */
+
+.entry .ai-note,
+.now-ai {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--ink-2);
+}
+
+.entry .ai-note svg,
+.now-ai svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--llm);
+}
+
+.now-ai {
+  margin: 6px 0 0;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.check-subject {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cs-title {
+  margin: 0;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.cs-where {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 0.875rem;
+}

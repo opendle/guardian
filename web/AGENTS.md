@@ -9,8 +9,8 @@ React 19, React Router, TanStack Query, `openapi-fetch`, Vite, TypeScript (stric
 ## Layout
 
 - `src/api/`: `schema.d.ts` (generated), `client.ts` (typed client, errors, 401 handler), `types.ts` (aliases, `Trace`), `queries.ts` (query keys and hooks).
-- `src/lib/`: pure logic with tests (`format`, `schedule` grid ⇄ entries, `subject`, `appcast`), `live.tsx` (SSE `/api/live` context), `push.ts`, `webauthn.ts`.
-- `src/ui/`: shared parts (`Entry` timeline line, `Explain` decision trace, `WeekEditor`, `GroupPicker`, `Sheet`, `Toast`).
+- `src/lib/`: pure logic with tests (`format`, `schedule` grid ⇄ entries, `subject`, `appcast`, `canonical` (same URL rules as the extension, contract vectors)), `live.tsx` (SSE `/api/live` context), `push.ts`, `webauthn.ts`.
+- `src/ui/`: shared parts (`Entry` timeline line with the AI note, `Explain` decision trace, `DecisionCheck` (paste a URL, see the decision; Rules page and kid "Check" tab), `WeekEditor`, `GroupPicker`, `Sheet`, `Toast`).
 - `src/screens/`: one file per screen. `src/styles/`: `tokens.css` (colors, light + dark), `base.css`, `components.css`, `screens.css`.
 - `src/sw.ts`: service worker (offline shell, Web Push, notification actions). Built to `dist/sw.js`; type-checked with `tsconfig.sw.json`.
 - `public/`: manifest, icons (`make icons` renders them from `scripts/icons.mjs`).
