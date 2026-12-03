@@ -9,7 +9,7 @@ Contract between the Chrome extension and the Mac app on the same Mac. The exten
 - The parent loads that folder once in Chrome (`chrome://extensions` > Developer mode > Load unpacked). The Mac app menu has "Show extension folder" for this.
 - `manifest.json` has a fixed `key`, so the extension ID is stable: `EXTENSION_ID = bmelmhjknkcpdfhhpjhdmdpbjmjogcag`. The Mac app accepts only the origin `chrome-extension://bmelmhjknkcpdfhhpjhdmdpbjmjogcag`.
 - The private key of `key` is not in git. It is not needed to load or update the unpacked extension (only to pack a `.crx`). It is in the parent Mac login Keychain, generic password, service `parental-control.extension-key`. Export: `security find-generic-password -s parental-control.extension-key -w | xxd -r -p > key.pem`.
-- Update: the Mac app sends `reload` (or `hello_ack.extension_version` is newer than the running version) → the extension calls `chrome.runtime.reload()`, which reloads the unpacked files from disk.
+- Update: the Mac app sends `reload` (or `hello_ack.extension_version` is newer than the running version) → the extension calls `chrome.runtime.reload()`, which reloads the unpacked files from disk. The extension reloads at most once per minute for the same target version (no loop if the files on disk are not updated).
 
 `config.json` (written by the Mac app, read by the extension with `fetch(chrome.runtime.getURL("config.json"))`):
 
@@ -34,14 +34,14 @@ Dev builds: port 47801, `channel: "dev"`.
 |---|---|---|
 | `hello` | `id, token, protocol: 1, extension_version, instance_id, chrome_version` | first message |
 | `heartbeat` | `window_focused: bool` | every 10 s |
-| `state` | `window_focused: bool, tab: {tab_id, window_id, subject, media_playing: bool} \| null` | on every change: tab activated, URL or metadata changed, window focus changed, media started/stopped. `tab` = active tab of the focused window, `null` if no Chrome window is focused |
+| `state` | `window_focused: bool, tab: {tab_id, window_id, subject, media_playing: bool} \| null` | on every change: tab activated, URL or metadata changed, window focus changed, media started/stopped. `tab` = active tab of the focused window, `null` if no Chrome window is focused or the active tab shows an extension page (block page). `media_playing` = the tab is audible or has a playing `<video>`/`<audio>` |
 | `check` | `id, tab_id, subject` | request a decision; reply `decision` |
 | `challenge_response` | `id, tab_id, check_id?, subject, choice: "continue"\|"go_back"` | reply `ack` |
 | `access_request` | `id, tab_id, check_id?, subject, message?` | reply `access_request_ack` |
 
 `subject` = web subject of the device protocol (canonical URL, `meta`). The extension canonicalizes URLs.
 
-When to `check`: when the active tab of the focused window shows a new subject key (navigation, SPA navigation, tab switch, window focus). On YouTube, wait until `meta.channel_id` is known (max 2 s) before the check. Background tabs are checked when they become active.
+When to `check`: when the active tab of the focused window shows a new subject key (navigation, SPA navigation, tab switch, window focus). On YouTube, wait until `meta.channel_id` is known (max 2 s) before the check. Background tabs are checked when they become active. No `check` for `about:blank` and extension pages. Without a decision after `hello_ack.timing.pending_ui_delay_ms`, the extension shows the pending state by itself.
 
 ## Mac app → extension
 
@@ -62,7 +62,7 @@ The Mac app owns the decision cache, server calls, offline queue and usage segme
 
 - `pending`: in-page overlay (closed shadow root, max z-index), dims the page, small spinner; pause all `<video>`/`<audio>`; block input.
 - `challenge`: in-page modal over the paused page: the reason if any, a short line that parents will be told, buttons **Go back** (primary) and **Continue**. Choice → `challenge_response`, then `go_back` = `history.back()`, or close the tab if there is no history.
-- `block`: redirect the tab to the extension page `blocked.html#<base64url JSON {url, subject_key, reason, check_id}>`. The page shows the reason and **Ask a parent** (optional message) and **Go back**. After `request_resolved` approved, it goes to the original URL.
+- `block`: redirect the tab to the extension page `blocked.html#<base64url JSON {url, subject_key, reason, check_id, mode, subject, replaced}>` (internal to the extension; `blocked.html` is web-accessible so the page can replace its own history entry). The page shows the reason and **Ask a parent** (optional message) and **Go back**. After `request_resolved` approved, it goes to the original URL.
 - `allow`: remove any overlay.
 - Overlays are re-added if page scripts remove them (MutationObserver).
 - Pages where scripts cannot run (`chrome://`, Chrome Web Store): `block` uses the redirect; `challenge` uses the redirect to `blocked.html` with a challenge layout.
@@ -76,3 +76,4 @@ The Mac app owns the decision cache, server calls, offline queue and usage segme
 
 - 2026-12-03: v1 first version.
 - 2026-12-03: set `EXTENSION_ID` (mac: accept this origin).
+- 2026-12-03: clarify `state.tab = null` on extension pages, no `check` for `about:blank`, local pending delay, reload guard (mac: none).
