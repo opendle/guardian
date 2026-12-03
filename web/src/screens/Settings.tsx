@@ -82,7 +82,11 @@ function Kids() {
 }
 
 function AddKid({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [v, setV] = useState({ name: "", birthdate: "", color: KID_COLORS[0]! })
+  const kids = useKids()
+  const used = new Set(kids.data?.map((k) => k.color))
+  const [form, setV] = useState({ name: "", birthdate: "", color: "" })
+  // Each kid gets its own color by default: color is how parents tell kids apart.
+  const v = { ...form, color: form.color || (KID_COLORS.find((c) => !used.has(c)) ?? KID_COLORS[0]!) }
   const qc = useQueryClient()
   const toast = useToast()
   return (
@@ -94,7 +98,7 @@ function AddKid({ open, onClose }: { open: boolean; onClose: () => void }) {
           try {
             await data(api.POST("/api/kids", { body: { ...v, birthdate: v.birthdate || null } }))
             void qc.invalidateQueries({ queryKey: keys.kids })
-            setV({ name: "", birthdate: "", color: KID_COLORS[0]! })
+            setV({ name: "", birthdate: "", color: "" })
             if (location.hash) history.replaceState(null, "", location.pathname)
             onClose()
           } catch (err) {
@@ -102,7 +106,7 @@ function AddKid({ open, onClose }: { open: boolean; onClose: () => void }) {
           }
         }}
       >
-        <KidForm value={v} onChange={(p) => setV({ ...v, ...p })} />
+        <KidForm value={v} onChange={(p) => setV({ ...form, ...p })} />
         <button className="btn primary big" disabled={!v.name.trim()}>
           Add
         </button>
