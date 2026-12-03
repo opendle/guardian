@@ -65,7 +65,8 @@ If the package is private, run `docker login ghcr.io` first.
 The proxy must:
 - pass `Host` and `X-Forwarded-For`/`X-Forwarded-Proto`;
 - not buffer the event streams (`/api/live`, `/api/device/v1/stream`);
-- keep these streams open for at least 90 s without data.
+- keep these streams open for at least 90 s without data;
+- not ask for a login (for example Cloudflare Access): the Mac app cannot pass it. The server has its own passkey login. With a Cloudflare tunnel, the tunnel rule for this host must not require Access.
 
 Caddy:
 
