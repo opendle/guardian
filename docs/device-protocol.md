@@ -28,6 +28,8 @@ App:
 | `app_name` | string | localized display name |
 | `window_title` | string? | focused window title, if available |
 | `is_browser` | bool? | `true` when the app can open `https:` URLs (`NSWorkspace.urlsForApplications(toOpen:)`): a web browser or a web-app shell. Never sent for Chrome itself. The server matches it with `browser` matchers (seed group "Other browsers") |
+| `process` | string? | a terminal command from config `processes` that runs in this terminal app (see [Terminal commands](#terminal-commands)). The server matches it with `process` matchers |
+| `process_name` | string? | display name of `process` (its config `label`) |
 
 Web:
 
@@ -41,7 +43,19 @@ Web:
 
 YouTube `meta` fields (`site = "youtube"`): `video_id?`, `channel_id?`, `channel_name?`, `channel_handle?`, `duration_seconds?`, `is_short?`, `is_live?`, `page: "watch"|"shorts"|"channel"|"search"|"home"|"other"`.
 
-**Subject key** (cache key, log key): `app:<bundle_id>` or `web:<url>`.
+**Subject key** (cache key, log key): `app:<bundle_id>`, `app:<bundle_id>/<process>` when `process` is set, or `web:<url>`.
+
+### Terminal commands
+
+A command-line tool (for example `claude`) runs inside a terminal app, so the frontmost app is the terminal. The client reports the tool as the `process` of the terminal app subject.
+
+- Terminal apps: Terminal, iTerm2, Ghostty, Warp, WezTerm, kitty, Alacritty, Hyper, Tabby, Rio (client list). Other apps get no `process`.
+- Watched names: config `processes`. The client looks only for these names.
+- Search: the processes of the current user that descend from the terminal app process (iTerm2: also from its `iTermServer` processes). Stopped (`Ctrl-Z`) and zombie processes do not count.
+- A process has name N when one of these basenames equals N: its executable path, its `argv[0]`, or, for a script interpreter (`node`, `bun`, `deno`, `python*`, `ruby`, `perl`), its script `argv[1]` without `.js`, `.mjs`, `.cjs`, `.ts`, `.py`.
+- Several watched commands run (for example in different tabs): the client reports the one whose terminal device (tty) had the most recent input.
+- No watched command runs: the plain app subject.
+- The client scans at most once per second, only while a terminal app is frontmost.
 
 **Canonical URL** (computed by the client that reads the page; the server treats `url` as opaque):
 1. Lowercase scheme and host. Remove default port. Remove the fragment.
@@ -80,9 +94,12 @@ The client stores `server_url`, `device_id`, `device_token` (Keychain). One pair
     "max_ttl_seconds": 900,
     "stale_cache_max_seconds": 86400
   },
-  "offline_default_action": "challenge"
+  "offline_default_action": "challenge",
+  "processes": [{"name": "claude", "label": "Claude Code"}]
 }
 ```
+
+`processes`: terminal commands to look for (see [Terminal commands](#terminal-commands)), from all `process` matchers. `name` is lowercase. `label` is the matcher label, else `name`. A change to `process` matchers changes `config_version`.
 
 The client fetches config at start, on `config_changed`, and on each stream (re)connect.
 
@@ -209,3 +226,4 @@ Sparkle feed: `{server_url}/updates/macos/appcast.xml`. No auth.
 
 - 2026-12-03: v1 first version.
 - 2026-12-03: app subject `is_browser`; segment `background`; final `open: false` segment version wins (may shrink); stable access request `id` on retries; late `sleep` closes `silent` (mac must act; server done).
+- 2026-12-03: app subject `process` and `process_name` (terminal commands), subject key `app:<bundle_id>/<process>`; config `processes` (server and mac must act).

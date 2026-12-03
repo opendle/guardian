@@ -15,6 +15,11 @@
       "max_ttl_seconds": 900,
       "stale_cache_max_seconds": 86400
     },
-    "offline_default_action": "challenge"
+    "offline_default_action": "challenge",
+    "processes": [
+      {"name": "claude", "label": "Claude Code"},
+      {"name": "codex", "label": "Codex"},
+      {"name": "opencode", "label": "OpenCode"}
+    ]
   }}
 }

@@ -1,0 +1,17 @@
+{
+  "method": "POST",
+  "path": "/api/device/v1/check",
+  "request": {
+    "subject": {"kind": "app", "bundle_id": "com.googlecode.iterm2", "app_name": "iTerm2", "window_title": "claude", "process": "claude", "process_name": "Claude Code"},
+    "sent_at": "2026-12-03T18:04:05.123Z"
+  },
+  "response": {"status": 200, "body": {
+    "check_id": "0193a6c3-0000-7000-8000-000000000007",
+    "subject_key": "app:com.googlecode.iterm2/claude",
+    "decision": "challenge",
+    "source": "rule",
+    "reason": "You used AI chat for 45 minutes today.",
+    "ttl_seconds": 300,
+    "llm_pending": false
+  }}
+}
