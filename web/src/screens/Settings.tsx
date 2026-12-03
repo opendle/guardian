@@ -372,7 +372,7 @@ function InviteSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
           {"share" in navigator && (
             <button
               className="btn primary big"
-              onClick={() => navigator.share({ title: "Parental Control", url: link.url }).catch(() => {})}
+              onClick={() => navigator.share({ title: "Guardian", url: link.url }).catch(() => {})}
             >
               <Share size={18} /> Share
             </button>

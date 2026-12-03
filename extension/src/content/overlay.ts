@@ -248,7 +248,7 @@ export class Overlay {
     } else if (g.mode === "offline") {
       body = `<div class="veil"><div class="card" role="alertdialog" aria-modal="true" aria-labelledby="t">
         <div class="orb off">${ICONS.power}</div>
-        <h1 id="t">Parental Control is not running</h1>
+        <h1 id="t">Guardian is not running</h1>
       </div></div>`;
     } else if (g.mode === "challenge") {
       body = `<div class="veil"><div class="card" role="alertdialog" aria-modal="true" aria-labelledby="t">

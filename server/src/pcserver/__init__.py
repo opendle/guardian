@@ -1,1 +1,1 @@
-"""Parental control server."""
+"""Guardian server (self-hosted parental control)."""

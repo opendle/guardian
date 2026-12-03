@@ -17,35 +17,46 @@ CHROME_UPDATE_PATH = "/updates/chrome/update.xml"
 
 # Served at /install.sh. curl sets no quarantine flag, so this works before notarization too.
 INSTALL_SH = """#!/bin/bash
-# Installs the Parental Control Mac app from __BASE__.
+# Installs the Guardian Mac app from __BASE__.
 set -euo pipefail
 BASE=__BASE_Q__
-APP="/Applications/Parental Control.app"
+APP="/Applications/Guardian.app"
+OLD="/Applications/Parental Control.app"
+EXE="Parental Control"
+LABEL=io.github.tubededentifrice.ParentalControl.agent
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
-echo "Downloading Parental Control…"
+echo "Downloading Guardian…"
 curl -fL --progress-bar "$BASE/updates/macos/latest.zip" -o "$TMP/app.zip"
 ditto -x -k "$TMP/app.zip" "$TMP"
-codesign --verify --deep --strict "$TMP/Parental Control.app"
+NEW=$(find "$TMP" -maxdepth 1 -name "*.app" | head -1)
+codesign --verify --deep --strict "$NEW"
 
 SUDO=""
-[ -w /Applications ] && { [ ! -e "$APP" ] || [ -w "$APP" ]; } || SUDO=sudo
-# Swap the bundle in one step: launchd may start the app at any time.
-$SUDO rm -rf "$APP.new" "$APP.old"
-$SUDO ditto "$TMP/Parental Control.app" "$APP.new"
-$SUDO xattr -dr com.apple.quarantine "$APP.new" 2>/dev/null || true
-[ ! -e "$APP" ] || $SUDO mv "$APP" "$APP.old"
-$SUDO mv "$APP.new" "$APP"
-$SUDO rm -rf "$APP.old"
+for p in /Applications "$APP" "$OLD"; do
+  [ ! -e "$p" ] || [ -w "$p" ] || SUDO=sudo
+done
+[ -z "$SUDO" ] || echo "Your password is necessary to write to /Applications."
 
-LABEL=io.github.tubededentifrice.ParentalControl.agent
-if launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
-  launchctl kickstart -k "gui/$(id -u)/$LABEL"
-else
-  open "$APP"
+# Stop the running app first: launchd restarts it from the new copy below.
+if pgrep -x "$EXE" >/dev/null; then
+  echo "Stopping the running app…"
+  pkill -TERM -x "$EXE" || true
+  for _ in $(seq 50); do pgrep -x "$EXE" >/dev/null || break; sleep 0.1; done
+  pkill -KILL -x "$EXE" 2>/dev/null || true
 fi
-echo "Installed."
+launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
+
+echo "Installing…"
+$SUDO rm -rf "$APP" "$OLD"
+$SUDO ditto "$NEW" "$APP"
+[ -z "$SUDO" ] || $SUDO chown -R "$(id -un)" "$APP"  # Sparkle updates run as this user
+xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
+
+echo "Starting Guardian…"
+open "$APP"
+echo "Done."
 """
 
 
@@ -69,8 +80,8 @@ def latest_zip(appcast: Path) -> str | None:
 
 
 PLACEHOLDER = """<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>Parental Control</title></head>
-<body style="font:16px system-ui;margin:3rem;color:#333">Parental Control server is running.</body></html>"""
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Guardian</title></head>
+<body style="font:16px system-ui;margin:3rem;color:#333">Guardian server is running.</body></html>"""
 
 
 def _safe(base: Path, rel: str) -> Path | None:
@@ -84,10 +95,10 @@ def _safe(base: Path, rel: str) -> Path | None:
 
 
 def latest_crx(updates_dir: Path) -> tuple[str, str] | None:
-    """(version, file name) of the newest `ParentalControl-<version>.crx` in `updates/chrome/`."""
+    """(version, file name) of the newest `Guardian-<version>.crx` in `updates/chrome/`."""
     best: tuple[tuple[int, ...], str, str] | None = None
-    for p in (updates_dir / "chrome").glob("ParentalControl-*.crx"):
-        version = p.stem.removeprefix("ParentalControl-")
+    for p in (updates_dir / "chrome").glob("*.crx"):
+        version = p.stem.removeprefix("Guardian-").removeprefix("ParentalControl-")
         parts = version.split(".")
         if not all(x.isdigit() for x in parts):
             continue

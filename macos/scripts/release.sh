@@ -45,7 +45,7 @@ elif IDENTITY=$(pick "Developer ID Application") && [ -n "$IDENTITY" ]; then
 elif [ "${ALLOW_DEV_SIGNING:-0}" = 1 ] && IDENTITY=$(pick "Apple Development") && [ -n "$IDENTITY" ]; then
   NOTARIZE=0
   echo "release: WARNING: no Developer ID Application certificate. Signing with Apple Development, no notarization." >&2
-  echo "release: on the kid Mac, remove the quarantine flag once: xattr -dr com.apple.quarantine '/Applications/Parental Control.app'" >&2
+  echo "release: on the kid Mac, remove the quarantine flag once: xattr -dr com.apple.quarantine '/Applications/Guardian.app'" >&2
 else
   fail "no \"Developer ID Application\" certificate in the Keychain.
   Create it at developer.apple.com > Certificates (Developer ID Application), install it, then run again.
@@ -53,7 +53,7 @@ else
 fi
 if [ "${SKIP_NOTARIZE:-0}" = 1 ]; then
   NOTARIZE=0
-  echo "release: WARNING: no notarization. On the kid Mac, remove the quarantine flag once: xattr -dr com.apple.quarantine '/Applications/Parental Control.app'" >&2
+  echo "release: WARNING: no notarization. On the kid Mac, remove the quarantine flag once: xattr -dr com.apple.quarantine '/Applications/Guardian.app'" >&2
 fi
 if [ $NOTARIZE = 1 ] && ! xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1; then
   fail "no notarytool profile \"$NOTARY_PROFILE\". Create it once:
@@ -81,8 +81,8 @@ if [ "${RESUME:-0}" = 1 ]; then
   [ -f "$PENDING" ] || fail "nothing to resume: $PENDING is missing."
   # shellcheck disable=SC1090
   . "$PENDING"
-  APP="$DERIVED/Build/Products/Release/Parental Control.app"
-  ZIP="$OUT/ParentalControl-$VERSION-$BUILD_NUMBER.zip"
+  APP="$DERIVED/Build/Products/Release/Guardian.app"
+  ZIP="$OUT/Guardian-$VERSION-$BUILD_NUMBER.zip"
   [ -d "$APP" ] && [ -f "$ZIP" ] || fail "kept build is missing. Run a full release."
   step "resume $VERSION ($BUILD_NUMBER), submission $SUBMISSION_ID"
 else
@@ -101,7 +101,7 @@ xcodebuild -project ParentalControl.xcodeproj -scheme ParentalControl -configura
   MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" SPARKLE_PUBLIC_ED_KEY="$PUBLIC_KEY" \
   CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$IDENTITY" OTHER_CODE_SIGN_FLAGS="--timestamp" \
   ENABLE_HARDENED_RUNTIME=YES -quiet build
-APP="$DERIVED/Build/Products/Release/Parental Control.app"
+APP="$DERIVED/Build/Products/Release/Guardian.app"
 [ -d "$APP" ] || fail "build output missing: $APP"
 
 # 5. Sign inside out (Sparkle helpers need our identity and the hardened runtime for notarization).
@@ -117,7 +117,7 @@ sign "$APP/Contents/Frameworks/PCKit.framework"
 sign --entitlements ParentalControl/ParentalControl.entitlements "$APP"
 codesign --verify --deep --strict "$APP"
 
-ZIP="$OUT/ParentalControl-$VERSION-$BUILD_NUMBER.zip"
+ZIP="$OUT/Guardian-$VERSION-$BUILD_NUMBER.zip"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
 
 # Signed .crx of the bundled extension (same version as in the app).
@@ -126,7 +126,7 @@ if [ -f "$EXT_DIR/manifest.json" ] && security find-generic-password -s parental
   step "pack extension"
   KEY_PEM=$(mktemp)
   (umask 077 && security find-generic-password -s parental-control.extension-key -w | xxd -r -p >"$KEY_PEM")
-  node "$ROOT/../extension/scripts/pack-crx.mjs" "$EXT_DIR" "$KEY_PEM" "$OUT/ParentalControl-$VERSION.$BUILD_NUMBER.crx" ||
+  node "$ROOT/../extension/scripts/pack-crx.mjs" "$EXT_DIR" "$KEY_PEM" "$OUT/Guardian-$VERSION.$BUILD_NUMBER.crx" ||
     { rm -f "$KEY_PEM"; fail "pack-crx failed."; }
   rm -f "$KEY_PEM"
 else
@@ -178,7 +178,7 @@ case $RELEASE_DEST in
   *:*) rsync -a "$STAGE/appcast.xml" "$ZIP" "$RELEASE_DEST/" ;;
   *) mkdir -p "$RELEASE_DEST" && cp "$STAGE/appcast.xml" "$ZIP" "$RELEASE_DEST/" ;;
 esac
-CRX="$OUT/ParentalControl-$VERSION.$BUILD_NUMBER.crx"
+CRX="$OUT/Guardian-$VERSION.$BUILD_NUMBER.crx"
 if [ -f "$CRX" ]; then
   case $RELEASE_DEST in */macos) EXTENSION_DEST=${EXTENSION_DEST:-${RELEASE_DEST%/macos}/chrome} ;; esac
   if [ -n "${EXTENSION_DEST:-}" ]; then

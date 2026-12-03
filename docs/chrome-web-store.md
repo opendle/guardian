@@ -5,7 +5,7 @@ The extension is on the Chrome Web Store as an **unlisted** item. Reason: Chrome
 ## One time (parent)
 
 1. Open https://chrome.google.com/webstore/devconsole with your own Google account (not the account of a kid). Pay the registration fee (5 USD, one time).
-2. Select **New item**. Upload `extension/out/parental-control-store-<version>.zip` (`make -C extension store STORE_VERSION=<version>`).
+2. Select **New item**. Upload `extension/out/guardian-store-<version>.zip` (`make -C extension store STORE_VERSION=<version>`).
 3. Fill the tabs with the values below. Then select **Submit for review**.
 4. Send the agent the item ID and the public key (Package tab > **View public key**). The agent sets them in `extension/public/manifest.json` (`key`), the Mac app and the server policy.
 
@@ -17,8 +17,8 @@ Upload a new zip with a higher version (`make -C extension store STORE_VERSION=<
 
 | Field | Value |
 |---|---|
-| Name | Parental Control |
-| Summary | Companion of the Parental Control Mac app for self-hosted family screen time rules. |
+| Name | Guardian |
+| Summary | Companion of the Guardian Mac app for self-hosted family screen time rules. |
 | Category | Productivity > Tools (or Family) |
 | Language | English |
 | Visibility | **Unlisted** |
@@ -29,11 +29,11 @@ Upload a new zip with a higher version (`make -C extension store STORE_VERSION=<
 
 Description:
 
-> Parental Control is a self-hosted parental control for Mac and Chrome. This extension works only with the Parental Control Mac app on the same computer. It reports the page on screen to the app, and shows the decision of the family rules: a block page with "Ask a parent", or a short reminder before the page opens. All data goes to the server of the family. Nothing goes to the developer or to third parties.
+> Guardian is a self-hosted parental control for Mac and Chrome. This extension works only with the Guardian Mac app on the same computer. It reports the page on screen to the app, and shows the decision of the family rules: a block page with "Ask a parent", or a short reminder before the page opens. All data goes to the server of the family. Nothing goes to the developer or to third parties.
 
 Single purpose:
 
-> Apply the family screen time rules of the Parental Control Mac app to web pages in Chrome.
+> Apply the family screen time rules of the Guardian Mac app to web pages in Chrome.
 
 Permission justifications:
 

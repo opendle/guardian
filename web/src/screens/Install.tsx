@@ -26,7 +26,7 @@ export function InstallPage() {
   return (
     <div className="install">
       <header className="install-head">
-        <Link to="/" aria-label="Parental Control">
+        <Link to="/" aria-label="Guardian">
           <img className="install-mark" src="/favicon.svg" alt="" />
         </Link>
         <h1>Install on a Mac</h1>

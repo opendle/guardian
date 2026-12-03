@@ -1,5 +1,7 @@
 #include "Base.xcconfig"
-PC_APP_NAME = Parental Control
+PC_APP_NAME = Guardian
+// Executable name: an ID. The LaunchAgent plist (BundleProgram) and launchd jobs on kid Macs point to it.
+PC_EXECUTABLE_NAME = Parental Control
 PC_APP_BUNDLE_ID = io.github.tubededentifrice.ParentalControl
 OTHER_CODE_SIGN_FLAGS = --timestamp
 #include? "Local.xcconfig"

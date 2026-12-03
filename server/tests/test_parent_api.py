@@ -435,12 +435,13 @@ def test_chrome_extension_force_install(client: TestClient, st: AppState) -> Non
     d = st.config.data_dir / "updates" / "chrome"
     d.mkdir(parents=True)
     for v in ("1.0.0.9", "1.0.0.58", "1.0.0.100", "bad"):
-        (d / f"ParentalControl-{v}.crx").write_bytes(b"Cr24")
+        (d / f"Guardian-{v}.crx").write_bytes(b"Cr24")
+    (d / "ParentalControl-1.0.0.99.crx").write_bytes(b"Cr24")  # name before the rename
     r = client.get("/updates/chrome/update.xml")
     url = st.config.public_url
     assert f"appid='{ext}'" in r.text
-    assert f"codebase='{url}/updates/chrome/ParentalControl-1.0.0.100.crx' version='1.0.0.100'" in r.text
-    r = client.get("/updates/chrome/ParentalControl-1.0.0.100.crx")
+    assert f"codebase='{url}/updates/chrome/Guardian-1.0.0.100.crx' version='1.0.0.100'" in r.text
+    r = client.get("/updates/chrome/Guardian-1.0.0.100.crx")
     assert r.headers["content-type"] == "application/x-chrome-extension"
     chrome = plistlib.loads(client.get("/api/chrome-policy.mobileconfig").content)["PayloadContent"][0]
     assert chrome["ExtensionInstallForcelist"] == [f"{ext};{url}/updates/chrome/update.xml"]

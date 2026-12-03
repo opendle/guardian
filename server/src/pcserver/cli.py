@@ -136,7 +136,7 @@ def cmd_vapid(cfg: Config, _args: argparse.Namespace) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     load_env_files()
-    p = argparse.ArgumentParser(prog="pc-admin", description="Parental Control admin")
+    p = argparse.ArgumentParser(prog="pc-admin", description="Guardian admin")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("invite", help="print a one-time link to register an adult (24 h)")
     s.add_argument("--name", required=True)

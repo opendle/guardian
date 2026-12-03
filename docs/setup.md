@@ -139,7 +139,7 @@ Kid Macs install the app from your server, and update from it. Do this on your M
 
 Without steps 2 and 3, you can release with `ALLOW_DEV_SIGNING=1` (Apple Development signature, no notarization). Then, on each kid Mac, after the first copy to Applications, run once:
 ```sh
-xattr -dr com.apple.quarantine "/Applications/Parental Control.app"
+xattr -dr com.apple.quarantine "/Applications/Guardian.app"
 ```
 
 ### Each release
@@ -169,12 +169,12 @@ Do these steps once per kid Mac. The kid account can be an admin account: the ap
 ### App
 
 1. On the kid Mac, open `https://pc.example.org/install` (or the sign-in page > **Install on a Mac**). No sign-in is necessary.
-2. Copy the command, paste it in Terminal and press Return. It downloads the latest release, puts **Parental Control** in Applications and opens it. It also works before Apple notarizes the release.
+2. Copy the command, paste it in Terminal and press Return. It downloads the latest release, puts **Guardian** in Applications and opens it. It also works before Apple notarizes the release.
 
-   Or select **Download**, unzip, and move **Parental Control** to Applications. A release that is not notarized then needs this command once: `xattr -dr com.apple.quarantine "/Applications/Parental Control.app"`.
-3. If macOS asks, approve **Parental Control** in System Settings > General > Login Items & Extensions. The app then starts by itself at each login and restarts if it stops.
+   Or select **Download**, unzip, and move **Guardian** to Applications. A release that is not notarized then needs this command once: `xattr -dr com.apple.quarantine "/Applications/Guardian.app"`.
+3. If macOS asks, approve **Guardian** in System Settings > General > Login Items & Extensions. The app then starts by itself at each login and restarts if it stops.
 4. In the **Pair This Mac** window, enter the server address (`https://pc.example.org`) and the pairing code. Select **Pair**.
-5. Optional: in the menu bar icon, select **Allow Window Titles…** and allow Parental Control in System Settings > Privacy & Security > Accessibility. The timeline then shows window titles of apps.
+5. Optional: in the menu bar icon, select **Allow Window Titles…** and allow Guardian in System Settings > Privacy & Security > Accessibility. The timeline then shows window titles of apps.
 
 ### Chrome profile and extension
 
@@ -182,7 +182,7 @@ The Chrome profile installs the extension in each Chrome profile. The kid cannot
 
 1. On the kid Mac, on the install page, select **Chrome profile**.
 2. Open the downloaded file.
-3. Open System Settings > General > Device Management. Open **Parental Control: Chrome**, then select **Install**.
+3. Open System Settings > General > Device Management. Open **Guardian: Chrome**, then select **Install**.
 4. Restart Chrome. After some seconds, the extension shows in `chrome://extensions` with "Installed by your administrator". The app setup window then shows **Done**.
 5. If the extension does not show, open `chrome://policy` and look at `ExtensionInstallForcelist`. Chrome refuses an extension from outside the Chrome Web Store on a Mac that is not enrolled in MDM ("[BLOCKED] … not detected as enterprise managed"). Then use the unlisted Chrome Web Store item ([listing guide](chrome-web-store.md)).
 
@@ -254,7 +254,7 @@ The timeline also shows "App was force-quit" when the app restarts after a kill 
 
 On the kid Mac:
 - If the extension is missing, a full-screen message covers Chrome, with one button to open the extension page.
-- If the app does not run, the extension blocks each web page with "Parental Control is not running".
+- If the app does not run, the extension blocks each web page with "Guardian is not running".
 - Without network, the app uses its last decisions. New subjects get a challenge.
 
 To stop the alert pushes, turn off Settings > Notifications > **Device alerts**.

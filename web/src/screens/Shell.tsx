@@ -21,7 +21,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <aside className="sidebar">
         <div className="brand">
           <img src="/favicon.svg" alt="" />
-          Parental Control
+          Guardian
         </div>
         <nav aria-label="Main">
           {NAV.map(({ to, label, icon: Icon, end }) => (

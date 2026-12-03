@@ -90,7 +90,7 @@ def create_app(
             st.push.shutdown()
 
     app = FastAPI(
-        title="Parental Control",
+        title="Guardian",
         version="1.0.0",
         lifespan=lifespan,
         openapi_url="/api/openapi.json",

@@ -13,7 +13,7 @@ Run on the parent Mac only. Never run the Release app on the developer Mac.
 2. Developer ID Application certificate: developer.apple.com > Certificates > Developer ID Application. Install it in the login Keychain.
 3. Notary profile: `xcrun notarytool store-credentials parental-control-notary --apple-id <id> --team-id <team>` (app-specific password).
 
-Without steps 2–3, release with `ALLOW_DEV_SIGNING=1` (Apple Development, no notarization). The first install on a kid Mac then needs `xattr -dr com.apple.quarantine "/Applications/Parental Control.app"`. Sparkle updates do not add quarantine.
+Without steps 2–3, release with `ALLOW_DEV_SIGNING=1` (Apple Development, no notarization). The first install on a kid Mac then needs `xattr -dr com.apple.quarantine "/Applications/Guardian.app"`. Sparkle updates do not add quarantine.
 
 Developer ID present but Apple has not accepted the first submission yet: release with `SKIP_NOTARIZE=1`. Same quarantine step on the first install. Keep the same Developer ID for the later notarized release: the Keychain item and Sparkle checks then stay valid, and kid Macs update to it with no action.
 
@@ -27,4 +27,4 @@ Developer ID present but Apple has not accepted the first submission yet: releas
 
 ## First install on a kid Mac
 
-On the kid Mac: `curl -fsSL <server>/install.sh | bash` (page `<server>/install`). Or copy `Parental Control.app` to `/Applications` and open it once. It registers the LaunchAgent (approve it in System Settings > General > Login Items if asked) and exits; launchd starts it. Pair, then follow the Chrome step for each Chrome profile.
+On the kid Mac: `curl -fsSL <server>/install.sh | bash` (page `<server>/install`). Or copy `Guardian.app` to `/Applications` and open it once. It registers the LaunchAgent (approve it in System Settings > General > Login Items if asked) and exits; launchd starts it. Pair, then follow the Chrome step for each Chrome profile.

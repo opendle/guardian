@@ -21,7 +21,7 @@ try {
   manifest.version = version;
   writeFileSync(join(tmp, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
   mkdirSync(join(root, "out"), { recursive: true });
-  const out = join(root, "out", `parental-control-store-${version}.zip`);
+  const out = join(root, "out", `guardian-store-${version}.zip`);
   rmSync(out, { force: true });
   execFileSync("zip", ["-X", "-q", "-r", out, "."], { cwd: tmp });
   console.log(out);

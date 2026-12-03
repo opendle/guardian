@@ -6,7 +6,7 @@ DERIVED     := $(BUILD)/DerivedData
 PACKAGES    := $(BUILD)/SourcePackages
 XCODEBUILD  := xcodebuild -project ParentalControl.xcodeproj -scheme ParentalControl -derivedDataPath $(DERIVED) \
                -clonedSourcePackagesDirPath $(PACKAGES) -destination 'platform=macOS'
-DEV_APP     := $(DERIVED)/Build/Products/Debug/Parental Control Dev.app
+DEV_APP     := $(DERIVED)/Build/Products/Debug/Guardian Dev.app
 SWIFT_DIRS  := PCKit PCKitTests ParentalControl
 
 .PHONY: setup gen dev run-dev build-dev snapshots test lint fmt build extension release sparkle-keys clean-dev-state clean

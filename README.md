@@ -1,4 +1,4 @@
-# Parental Control
+# Guardian
 
 Self-hosted parental control for kids on macOS with Chrome. Rules per group of apps and sites, time limits, and an AI decision for content such as YouTube videos. Parents use a web app (installable on the phone) with live activity, a timeline of on-screen time, and push notifications for access requests and tamper alerts.
 

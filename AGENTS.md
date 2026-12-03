@@ -1,4 +1,4 @@
-# Parental Control
+# Guardian
 
 Self-hosted parental control: server + parent PWA (Docker), macOS menu-bar agent, Chrome extension. Read first: [docs/spec.md](docs/spec.md) (requirements), [docs/architecture.md](docs/architecture.md) (decisions, rules engine).
 

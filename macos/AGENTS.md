@@ -23,7 +23,8 @@ Swift 6, SwiftUI, AppKit where needed, Network.framework (localhost WebSocket), 
 |---|---|---|
 | Configuration | Release | Debug |
 | Bundle ID | `io.github.tubededentifrice.ParentalControl` | `io.github.tubededentifrice.ParentalControl.dev` |
-| Name | Parental Control | Parental Control Dev |
+| Name | Guardian | Guardian Dev |
+| Executable (an ID: launchd job path, `pgrep -x`) | Parental Control | Parental Control Dev |
 | Localhost port | 47800 | 47801 |
 | Extension origin | `chrome-extension://bmelmhjknkcpdfhhpjhdmdpbjmjogcag` only | any `chrome-extension://` |
 | LaunchAgent | yes (`SMAppService`, KeepAlive) | never (code is compiled out) |

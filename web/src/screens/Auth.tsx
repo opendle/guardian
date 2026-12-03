@@ -32,7 +32,7 @@ export function SignIn() {
   return (
     <div className="auth">
       <img className="auth-mark" src="/favicon.svg" alt="" />
-      <h1>Parental Control</h1>
+      <h1>Guardian</h1>
       <button className="btn primary big" onClick={() => void a.go()} disabled={a.busy}>
         <KeyRound size={20} />
         Sign in with passkey

@@ -75,7 +75,7 @@ The Mac app owns the decision cache, server calls, offline queue and usage segme
 
 ## Failure rules
 
-- Mac app unreachable for 15 s (socket closed and reconnect fails): every http(s) tab shows a block overlay "Parental Control is not running" until the socket is back. No server call.
+- Mac app unreachable for 15 s (socket closed and reconnect fails): every http(s) tab shows a block overlay "Guardian is not running" until the socket is back. No server call.
 - Extension gone or disabled: the Mac app sees no `state`/`heartbeat` with `window_focused: true` while Chrome is frontmost for `extension_missing_seconds` → native overlay over Chrome, `extension_missing` event to the server. The overlay has one button that opens `chrome://extensions` and hides the overlay for 60 s.
 
 ## Changes

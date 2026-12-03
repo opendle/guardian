@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Parental Control",
+    "title": "Guardian",
     "description": "Parent API (`/api/*`, session cookie) and device API (`/api/device/v1/*`, bearer token).",
     "version": "1.0.0"
   },

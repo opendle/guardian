@@ -27,7 +27,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
         }
         let image = NSImage(
             systemSymbolName: symbol,
-            accessibilityDescription: AppEnvironment.current.isDev ? "Parental Control Dev" : "Parental Control")
+            accessibilityDescription: AppEnvironment.current.isDev ? "Guardian Dev" : "Guardian")
         image?.isTemplate = true
         item.button?.image = image
     }

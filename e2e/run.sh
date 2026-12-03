@@ -6,10 +6,10 @@ set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PORT=${E2E_PORT:-18790}
 NAME=pc-e2e-$PORT
-APP="$ROOT/macos/build/DerivedData/Build/Products/Debug/Parental Control Dev.app/Contents/MacOS/Parental Control Dev"
+APP="$ROOT/macos/build/DerivedData/Build/Products/Debug/Guardian Dev.app/Contents/MacOS/Parental Control Dev"
 
 if pgrep -x "Parental Control Dev" >/dev/null; then
-  echo "Parental Control Dev already runs. Stop it first." >&2
+  echo "Guardian Dev already runs. Stop it first." >&2
   exit 1
 fi
 if lsof -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then

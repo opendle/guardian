@@ -46,7 +46,7 @@ router = APIRouter(
     prefix="/api", tags=["auth"], responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse}}
 )
 
-RP_NAME = "Parental Control"
+RP_NAME = "Guardian"
 FLOW_SECONDS = 300
 
 

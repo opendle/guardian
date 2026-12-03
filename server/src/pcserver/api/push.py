@@ -135,10 +135,10 @@ def chrome_mobileconfig(public_url: str, force_install: bool = False) -> bytes:
         "PayloadVersion": 1,
         "PayloadIdentifier": "io.github.tubededentifrice.ParentalControl.profile",
         "PayloadUUID": str(uuid.uuid5(ns, "profile")).upper(),
-        "PayloadDisplayName": "Parental Control: Chrome",
-        "PayloadDescription": ("Installs the Parental Control extension. " if force_install else "")
+        "PayloadDisplayName": "Guardian: Chrome",
+        "PayloadDescription": ("Installs the Guardian extension. " if force_install else "")
         + "Turns off Incognito, Guest mode and new profiles in Google Chrome.",
-        "PayloadOrganization": "Parental Control",
+        "PayloadOrganization": "Guardian",
         "PayloadScope": "System",
         "PayloadRemovalDisallowed": False,
         "PayloadContent": [payload],
