@@ -79,6 +79,51 @@ def test_pair_rate_limit(client: TestClient) -> None:
     pair_limiter.hits.clear()
 
 
+def test_unlock_codes(parent: TestClient, clock: FrozenClock) -> None:
+    from pcserver.device.routes import unlock_limiter
+
+    unlock_limiter.hits.clear()
+    alice, bob = add_kid(parent), add_kid(parent, "Bob")
+    did, tok = pair_device(parent, alice["id"])
+    _bid, bob_tok = pair_device(parent, bob["id"], "Bob Mac")
+    assert parent.post(f"/api/kids/{alice['id']}/unlock-codes", json={"minutes": 1}).status_code == 400
+    r = parent.post(f"/api/kids/{alice['id']}/unlock-codes", json={"minutes": 30})
+    assert r.status_code == 201, r.text
+    code = r.json()["code"]
+    assert len(code) == 6 and code.isdigit() and r.json()["minutes"] == 30
+    assert r.json()["expires_at"] == fmt_ts(clock.now() + timedelta(minutes=10))
+    # Another kid's device cannot use it.
+    assert (
+        parent.post("/api/device/v1/unlock", json={"code": code}, headers=bearer(bob_tok)).status_code == 404
+    )
+    r = parent.post("/api/device/v1/unlock", json={"code": f"{code[:3]} {code[3:]}"}, headers=bearer(tok))
+    assert r.status_code == 200, r.text
+    until = clock.now() + timedelta(minutes=30)
+    assert r.json() == {"until": fmt_ts(until), "minutes": 30}
+    assert parent.get(f"/api/devices/{did}").json()["unlocked_until"] == fmt_ts(until)
+    # Lock early from the device menu.
+    clock.advance(minutes=5)
+    ev = {
+        "id": "6f0c1d1e-0000-4000-8000-000000000001",
+        "type": "relocked",
+        "at": fmt_ts(clock.now()),
+        "data": {},
+    }
+    r = parent.post("/api/device/v1/events", json={"events": [ev]}, headers=bearer(tok))
+    assert r.status_code == 200, r.text
+    assert parent.get(f"/api/devices/{did}").json()["unlocked_until"] is None
+    # Expired code.
+    code = parent.post(f"/api/kids/{alice['id']}/unlock-codes", json={"minutes": 15}).json()["code"]
+    clock.advance(minutes=11)
+    assert parent.post("/api/device/v1/unlock", json={"code": code}, headers=bearer(tok)).status_code == 404
+    # Rate limit per device: 5 failures in 10 min (one above).
+    for _ in range(4):
+        parent.post("/api/device/v1/unlock", json={"code": "000000"}, headers=bearer(tok))
+    r = parent.post("/api/device/v1/unlock", json={"code": "000000"}, headers=bearer(tok))
+    assert r.status_code == 429
+    unlock_limiter.hits.clear()
+
+
 def test_seed_groups(parent: TestClient) -> None:
     groups = {g["name"]: g for g in parent.get("/api/groups").json()}
     assert set(groups) >= {

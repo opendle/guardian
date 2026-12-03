@@ -46,6 +46,14 @@
                 ("paired", .paired, { $0.kidName = "Alice" }),
                 ("chrome", .chrome, { _ in }),
                 ("chrome-connected", .chrome, { $0.extensionConnected = true }),
+                ("unlock", .unlock, { $0.unlockCode = "482 913" }),
+                (
+                    "unlock-error", .unlock,
+                    {
+                        $0.unlockCode = "482 913"
+                        $0.error = "Wrong or expired code."
+                    }
+                ),
             ]
             for (name, step, configure) in setups {
                 let m = SetupModel()

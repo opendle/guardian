@@ -62,6 +62,11 @@ test("all screens", async ({ browser, request }) => {
   await shoot(browser, "kid-timeline", `/kids/${kid}?date=${yesterday}`)
   await shoot(browser, "kid-stats", `/kids/${kid}/stats`)
   await shoot(browser, "kid-devices", `/kids/${kid}/devices`)
+  await shoot(browser, "kid-unlock", `/kids/${kid}/devices`, true, async (page) => {
+    await page.getByRole("button", { name: "Unlock code" }).click()
+    await page.getByRole("button", { name: "30 min" }).click()
+    await page.getByTestId("unlock-code").waitFor()
+  })
   await shoot(browser, "kid-profile", `/kids/${kid}/profile`)
   await shoot(browser, "kid-explain", `/kids/${kid}?date=${yesterday}`, true, async (page) => {
     await page.getByRole("button", { name: "Events" }).click()

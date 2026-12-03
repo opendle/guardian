@@ -18,6 +18,10 @@ def new_pairing_code() -> str:
     return "".join(secrets.choice(PAIRING_ALPHABET) for _ in range(8))
 
 
+def new_unlock_code() -> str:
+    return f"{secrets.randbelow(10**6):06d}"
+
+
 def normalize_pairing_code(code: str) -> str:
     return "".join(c for c in code.upper() if c not in "- \t")
 

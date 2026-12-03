@@ -119,6 +119,13 @@ final class DeviceContractTests: XCTestCase {
         try assertRoundTrip(HeartbeatResponse.self, c["response"]?["body"])
     }
 
+    func testUnlock() throws {
+        let c = try contract("device/v1/unlock.json")
+        try assertRoundTrip(UnlockRequest.self, c["request"])
+        try assertRoundTrip(UnlockResponse.self, c["response"]?["body"])
+        XCTAssertEqual(try XCTUnwrap(c["response"]?["body"]).decode(UnlockResponse.self).minutes, 15)
+    }
+
     func testChallengeResponse() throws {
         let c = try contract("device/v1/challenge-response.json")
         try assertRoundTrip(ChallengeResponseRequest.self, c["request"])

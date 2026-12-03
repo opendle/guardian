@@ -128,8 +128,29 @@ class Device(Base):
     boot_time: Mapped[datetime | None] = Ts(True)
     last_seen_at: Mapped[datetime | None] = Ts(True)
     last_state: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    unlocked_until: Mapped[datetime | None] = Ts(True)
     created_at: Mapped[datetime] = Ts()
     kid: Mapped[Kid] = relationship(back_populates="devices")
+
+
+class UnlockCode(Base):
+    """One-time code that turns off protection on one device of the kid for `minutes`."""
+
+    __tablename__ = "unlock_code"
+    id: Mapped[str] = Id()
+    kid_id: Mapped[str] = mapped_column(ForeignKey("kid.id", ondelete="CASCADE"), index=True)
+    # Not unique: 6 digits repeat over time. Only one unused, unexpired code per hash at a time.
+    code_hash: Mapped[str] = mapped_column(String(64), index=True)
+    minutes: Mapped[int] = mapped_column(Integer)
+    created_by_adult_id: Mapped[str | None] = mapped_column(
+        ForeignKey("adult.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = Ts()
+    expires_at: Mapped[datetime] = Ts()
+    used_at: Mapped[datetime | None] = Ts(True)
+    used_device_id: Mapped[str | None] = mapped_column(
+        ForeignKey("device.id", ondelete="SET NULL"), nullable=True
+    )
 
 
 class DeviceEvent(Base):

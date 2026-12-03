@@ -23,6 +23,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
         case .unpaired: symbol = "shield.slash"
         case .ok: symbol = "checkmark.shield"
         case .warning: symbol = "exclamationmark.shield"
+        case .unlocked: symbol = "lock.open"
         }
         let image = NSImage(
             systemSymbolName: symbol,
@@ -38,6 +39,12 @@ final class MenuBar: NSObject, NSMenuDelegate {
         menu.addItem(header())
         menu.addItem(.separator())
         if app.isPaired {
+            if app.agent.isUnlocked {
+                add("Lock Now") { $0.agent.lockNow() }
+            } else {
+                add("Unlock This Mac…") { $0.showUnlock() }
+            }
+            menu.addItem(.separator())
             add("Chrome Extension…") { $0.showChromeSetup() }
             add("Show Extension Folder") { $0.revealExtensionFolder() }
             if !app.agent.monitor.accessibilityTrusted {
@@ -67,6 +74,9 @@ final class MenuBar: NSObject, NSMenuDelegate {
             color = .systemGreen
         case .warning(let text):
             title = "\(app.agent.pairing?.kidName ?? "") · \(text)"
+            color = .systemOrange
+        case .unlocked(let until):
+            title = "Unlocked until \(until.formatted(date: .omitted, time: .shortened))"
             color = .systemOrange
         }
         let i = NSMenuItem(title: title, action: nil, keyEquivalent: "")

@@ -196,6 +196,15 @@ Unpacked install (only without the profile, and only where developer mode is ava
 4. In Chrome, select **Load unpacked**. Press Command-Shift-G, paste the path, and select the folder.
 5. Repeat for each Chrome profile.
 
+## Unlock a kid Mac
+
+To use a kid Mac yourself without limits:
+
+1. In the web app, open the kid > Devices > **Unlock code**. Select how long (15 min to 2 h). The code is valid 10 minutes, one time.
+2. On the Mac, select the menu bar icon > **Unlock This Mac…**, enter the code, and select **Unlock**.
+
+While unlocked, the Mac shows no block and records no activity. The device shows "Unlocked until …" in the web app. To end it early, select the menu bar icon > **Lock Now**.
+
 ## 5. Backups
 
 The server data is in `deploy/data/`. Back up the database without a stop:

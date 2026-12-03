@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 from pcserver.clock import FrozenClock
 from pcserver.db import session_scope
-from pcserver.models import Device, Kid, Settings
+from pcserver.models import Device, Kid, Settings, UnlockCode
 from pcserver.security import sha256
 from pcserver.state import AppState
 
@@ -31,6 +31,7 @@ VOLATILE = {
     "server_time",
     "expires_at",
     "ends_at",
+    "until",
 }
 
 
@@ -62,7 +63,7 @@ def test_all_contract_files_are_covered() -> None:
         "pair.json", "pair-invalid.json", "config.json", "check-app.json", "check-web-youtube.json",
         "check-llm-timeout.json", "usage.json", "events.json", "heartbeat.json", "error-revoked.json",
         "challenge-response.json", "access-request.json", "access-request-get.json", "stream.json",
-        "check-app-browser.json", "usage-background.json", "check-app-process.json",
+        "check-app-browser.json", "usage-background.json", "check-app-process.json", "unlock.json",
     }  # fmt: skip
     assert {p.name for p in Path(CONTRACTS).glob("*.json")} == covered
 
@@ -117,6 +118,23 @@ def test_pair_code_single_use(client: TestClient, paired: dict[str, Any]) -> Non
     r = client.post(c["path"], json=c["request"])
     assert r.status_code == 404
     assert r.json()["error"]["code"] == "code_invalid"
+
+
+def test_unlock(client: TestClient, st: AppState, paired: dict[str, Any]) -> None:
+    with session_scope(st.sessions) as db:
+        db.add(
+            UnlockCode(
+                kid_id=paired["kid_id"],
+                code_hash=sha256("482913"),
+                minutes=15,
+                created_at=st.clock.now(),
+                expires_at=st.clock.now() + timedelta(minutes=10),
+            )
+        )
+    call(client, "unlock.json", paired["token"])
+    c = load("unlock.json")
+    r = client.post(c["path"], json=c["request"], headers=bearer(paired["token"]))
+    assert r.status_code == 404 and r.json()["error"]["code"] == "code_invalid"  # single use
 
 
 def test_config(client: TestClient, paired: dict[str, Any]) -> None:

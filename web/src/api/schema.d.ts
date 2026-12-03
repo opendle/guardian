@@ -38,6 +38,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  "/api/device/v1/unlock": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Unlock */
+    post: operations["unlock_api_device_v1_unlock_post"]
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   "/api/device/v1/config": {
     parameters: {
       query?: never
@@ -447,6 +464,26 @@ export interface paths {
     head?: never
     /** Update Kid */
     patch: operations["update_kid_api_kids__kid_id__patch"]
+    trace?: never
+  }
+  "/api/kids/{kid_id}/unlock-codes": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Create Unlock Code
+     * @description One-time code. Entered in the Mac app menu, it turns off protection on that Mac for `minutes`.
+     */
+    post: operations["create_unlock_code_api_kids__kid_id__unlock_codes_post"]
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
     trace?: never
   }
   "/api/devices": {
@@ -1317,6 +1354,11 @@ export interface components {
       pairing_expires_at: string | null
       /** Screen */
       screen: ("active" | "locked" | "asleep") | null
+      /**
+       * Unlocked Until
+       * @description A parent unlock code turned off protection until then
+       */
+      unlocked_until: string | null
       /** Open Alerts */
       open_alerts: components["schemas"]["AlertOut"][]
     }
@@ -2223,6 +2265,43 @@ export interface components {
        */
       example: string | null
     }
+    /** UnlockCodeIn */
+    UnlockCodeIn: {
+      /**
+       * Minutes
+       * @description How long the device stays unlocked
+       */
+      minutes: number
+    }
+    /** UnlockCodeOut */
+    UnlockCodeOut: {
+      /**
+       * Code
+       * @description 6 digits, shown once
+       */
+      code: string
+      /** Minutes */
+      minutes: number
+      /**
+       * Expires At
+       * @description The code is valid until then, one time
+       */
+      expires_at: string
+    }
+    /** UnlockIn */
+    UnlockIn: {
+      /** Code */
+      code: string
+      /** Sent At */
+      sent_at?: string | null
+    }
+    /** UnlockOut */
+    UnlockOut: {
+      /** Until */
+      until: string
+      /** Minutes */
+      minutes: number
+    }
     /** UsageIn */
     UsageIn: {
       /** Sent At */
@@ -2503,6 +2582,66 @@ export interface operations {
         }
         content: {
           "application/json": components["schemas"]["PairOut"]
+        }
+      }
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+    }
+  }
+  unlock_api_device_v1_unlock_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UnlockIn"]
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["UnlockOut"]
         }
       }
       /** @description Bad Request */
@@ -3702,6 +3841,59 @@ export interface operations {
         }
         content: {
           "application/json": components["schemas"]["KidOut"]
+        }
+      }
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+    }
+  }
+  create_unlock_code_api_kids__kid_id__unlock_codes_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        kid_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UnlockCodeIn"]
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["UnlockCodeOut"]
         }
       }
       /** @description Bad Request */

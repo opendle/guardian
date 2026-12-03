@@ -13,8 +13,8 @@ from ..auth.sessions import current_adult
 from ..clock import fmt_ts
 from ..errors import ApiError, ErrorResponse, not_found
 from ..hub import device_channel
-from ..models import Device, Kid
-from ..security import format_pairing_code, new_pairing_code, sha256
+from ..models import Adult, Device, Kid, UnlockCode
+from ..security import format_pairing_code, new_pairing_code, new_unlock_code, sha256
 from ..state import AppState, get_db, get_state
 from .common import DeviceOut, KidOut, device_out, get_kid, kid_device_ids, kid_out, publish_devices
 
@@ -25,6 +25,7 @@ router = APIRouter(
 )
 
 PAIRING_TTL = timedelta(minutes=15)
+UNLOCK_CODE_TTL = timedelta(minutes=10)
 
 
 class KidIn(BaseModel):
@@ -95,6 +96,50 @@ def delete_kid(kid_id: str, st: AppState = Depends(get_state), db: Session = Dep
     for did in ids:
         st.hub.publish(device_channel(did), "unpaired", {})
     return Response(status_code=204)
+
+
+# Unlock codes
+
+
+class UnlockCodeIn(BaseModel):
+    minutes: int = Field(ge=5, le=24 * 60, description="How long the device stays unlocked")
+
+
+class UnlockCodeOut(BaseModel):
+    code: str = Field(description="6 digits, shown once")
+    minutes: int
+    expires_at: str = Field(description="The code is valid until then, one time")
+
+
+@router.post("/kids/{kid_id}/unlock-codes", response_model=UnlockCodeOut, status_code=201, tags=["kids"])
+def create_unlock_code(
+    kid_id: str,
+    body: UnlockCodeIn,
+    st: AppState = Depends(get_state),
+    db: Session = Depends(get_db),
+    adult: Adult = Depends(current_adult),
+) -> UnlockCodeOut:
+    """One-time code. Entered in the Mac app menu, it turns off protection on that Mac for `minutes`."""
+    get_kid(db, kid_id)
+    now = st.clock.now()
+    active = select(UnlockCode.code_hash).where(UnlockCode.used_at.is_(None), UnlockCode.expires_at > now)
+    taken = set(db.scalars(active))
+    code = new_unlock_code()
+    while sha256(code) in taken:
+        code = new_unlock_code()
+    expires = now + UNLOCK_CODE_TTL
+    db.add(
+        UnlockCode(
+            kid_id=kid_id,
+            code_hash=sha256(code),
+            minutes=body.minutes,
+            created_by_adult_id=adult.id,
+            created_at=now,
+            expires_at=expires,
+        )
+    )
+    db.commit()
+    return UnlockCodeOut(code=code, minutes=body.minutes, expires_at=fmt_ts(expires))
 
 
 # Devices

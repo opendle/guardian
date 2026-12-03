@@ -399,6 +399,31 @@ public enum ExtensionStatus: String, Codable, Sendable {
     case ok, missing, unknown
 }
 
+public struct UnlockRequest: Codable, Sendable, Equatable {
+    public var code: String
+    public var sentAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case code
+        case sentAt = "sent_at"
+    }
+
+    public init(code: String, sentAt: Date) {
+        self.code = code
+        self.sentAt = sentAt
+    }
+}
+
+public struct UnlockResponse: Codable, Sendable, Equatable {
+    public var until: Date
+    public var minutes: Int
+
+    public init(until: Date, minutes: Int) {
+        self.until = until
+        self.minutes = minutes
+    }
+}
+
 public struct HeartbeatRequest: Codable, Sendable, Equatable {
     public struct ExtensionInfo: Codable, Sendable, Equatable {
         public var status: ExtensionStatus
@@ -464,7 +489,7 @@ public struct HeartbeatResponse: Codable, Sendable, Equatable {
 
 public struct DeviceEvent: Codable, Sendable, Equatable {
     public enum Kind: String, Codable, Sendable {
-        case started, stopping, sleep, wake, unpair
+        case started, stopping, sleep, wake, unpair, relocked
         case extensionMissing = "extension_missing"
         case extensionOK = "extension_ok"
     }

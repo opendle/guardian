@@ -115,6 +115,10 @@ public struct APIClient: DeviceAPI {
         try await call("POST", "/events", body: req, timeout: timeout)
     }
 
+    public func unlock(_ req: UnlockRequest) async throws -> UnlockResponse {
+        try await call("POST", "/unlock", body: req)
+    }
+
     public func heartbeat(_ req: HeartbeatRequest) async throws -> HeartbeatResponse {
         try await call("POST", "/heartbeat", body: req)
     }

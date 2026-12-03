@@ -162,6 +162,19 @@ Request: `{id, check_id?, subject, message?}` (`message` max 300 chars) → `201
 
 `grant.scope`: `{kind: "subject"|"app"|"domain"|"youtube_channel"|"group", value, label}`.
 
+## Unlock
+
+A parent makes a one-time unlock code for a kid in the web app (`POST /api/kids/{kid_id}/unlock-codes {minutes}`): 6 digits, valid 10 min, one use, any device of that kid. On the Mac, the menu item "Unlock This Mac…" sends it.
+
+`POST /unlock` Request: `{code, sent_at}` (digits; spaces are ignored) → 200 `{until, minutes}`. Errors: `404 code_invalid` (unknown, used, expired, or for another kid), `429 rate_limited` (5 failures per device per 10 min). The server records a device event `unlocked {until, minutes, unlock_code_id}` and shows the device as unlocked until `until`.
+
+While unlocked, the client:
+- shows no overlay and asks the server nothing: it answers each extension `check` with `allow` (source `unlock`) and does not check apps;
+- sends no segments (a parent uses the Mac) and no `subject_key` in heartbeats;
+- sends no `extension_missing`.
+
+The unlock ends at `started_at + minutes` on the client monotonic clock (a clock change does not extend it; a start in the future after a restart ends it). "Lock Now" in the menu ends it early and sends the event `relocked {}`. At the end, the client sends `recheck {all: true}` to the extension and checks the front app again.
+
 ## Stream
 
 `GET /stream` (SSE, `Accept: text/event-stream`). Server events (`event:` name, `data:` JSON):
@@ -215,6 +228,7 @@ Response 200: `{server_time, config_version}`. Updates `device.last_seen_at`; no
 | `extension_missing` | `{since}` | Chrome frontmost and no extension instance reported a focused window for `extension_missing_seconds` |
 | `extension_ok` | `{version}` | first good extension state after `extension_missing` |
 | `unpair` | `{}` | user unpaired from the menu (needs no parent approval; the parent is notified) |
+| `relocked` | `{}` | "Lock Now" ended an unlock early (see [Unlock](#unlock)) |
 
 `clean_exit`: the client writes a "running" marker at launch and removes it after sending `stopping`. Marker present at launch → `clean_exit: false`. Same `boot_time` as the previous run + `clean_exit: false` = app killed; different `boot_time` = Mac crashed or lost power. The server shows both, notifies `killed` for both.
 
@@ -227,3 +241,4 @@ Sparkle feed: `{server_url}/updates/macos/appcast.xml`. No auth.
 - 2026-12-03: v1 first version.
 - 2026-12-03: app subject `is_browser`; segment `background`; final `open: false` segment version wins (may shrink); stable access request `id` on retries; late `sleep` closes `silent` (mac must act; server done).
 - 2026-12-03: app subject `process` and `process_name` (terminal commands), subject key `app:<bundle_id>/<process>`; config `processes` (server and mac must act).
+- 2026-12-03: `POST /unlock`, event `relocked` (server and mac done).

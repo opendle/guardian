@@ -1,11 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Check, Copy, KeyRound, Laptop, Pencil, Plus, Trash2 } from "lucide-react"
+import { Check, Copy, KeyRound, Laptop, LockOpen, Pencil, Plus, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 import { useLocation } from "react-router"
 import { api, data } from "../api/client"
 import { keys, useDevices } from "../api/queries"
 import type { Device, Pairing } from "../api/types"
-import { ago, clock, timer } from "../lib/format"
+import { ago, clock, minutesLabel, timer } from "../lib/format"
 import { useNow } from "../lib/live"
 import { Empty } from "../ui/controls"
 import { ALERT_TEXT } from "../ui/Entry"
@@ -18,7 +18,9 @@ export function KidDevices({ kidId }: { kidId: string }) {
   const [adding, setAdding] = useState(false)
   const [pairing, setPairing] = useState<Pairing | null>(null)
   const [editing, setEditing] = useState<Device | null>(null)
+  const [unlocking, setUnlocking] = useState(false)
   const hash = useLocation().hash.slice(1)
+  const paired = devices.data?.some((d) => d.paired_at && d.status !== "revoked" && d.status !== "unpaired")
 
   return (
     <>
@@ -43,7 +45,18 @@ export function KidDevices({ kidId }: { kidId: string }) {
         <button className="btn primary" onClick={() => setAdding(true)}>
           <Plus size={18} /> Add device
         </button>
+        {paired && (
+          <button className="btn" onClick={() => setUnlocking(true)}>
+            <LockOpen size={18} /> Unlock code
+          </button>
+        )}
       </div>
+      <UnlockSheet
+        key={String(unlocking)}
+        kidId={kidId}
+        open={unlocking}
+        onClose={() => setUnlocking(false)}
+      />
       <AddDevice
         kidId={kidId}
         open={adding}
@@ -149,6 +162,56 @@ function DeviceCard({
         </dl>
       )}
     </article>
+  )
+}
+
+const UNLOCK_MINUTES = [15, 30, 60, 120]
+
+/** One-time code: entered in the Mac app menu, it turns off protection on that Mac. */
+function UnlockSheet({ kidId, open, onClose }: { kidId: string; open: boolean; onClose: () => void }) {
+  const now = useNow()
+  const toast = useToast()
+  const [busy, setBusy] = useState<number | null>(null)
+  const [out, setOut] = useState<{ code: string; minutes: number; expires_at: string } | null>(null)
+  const create = async (minutes: number) => {
+    setBusy(minutes)
+    try {
+      setOut(
+        await data(
+          api.POST("/api/kids/{kid_id}/unlock-codes", {
+            params: { path: { kid_id: kidId } },
+            body: { minutes },
+          }),
+        ),
+      )
+    } catch (err) {
+      toast({ text: (err as Error).message, tone: "error" })
+    } finally {
+      setBusy(null)
+    }
+  }
+  const left = out ? (new Date(out.expires_at).getTime() - now) / 1000 : 0
+  return (
+    <Sheet open={open} onClose={onClose} title="Unlock code">
+      {out ? (
+        <div className="pairing">
+          <div className={`pair-code${left <= 0 ? " expired" : ""}`} data-testid="unlock-code">
+            <span className="pc-label">Unlocks for {minutesLabel(out.minutes)}</span>
+            <span className="pc-value">{out.code.replace(/^(\d{3})(\d{3})$/, "$1 $2")}</span>
+            <span className="pc-exp num">{left > 0 ? timer(left) : "Expired"}</span>
+          </div>
+          <p className="muted">On the Mac: menu bar icon &gt; Unlock This Mac.</p>
+        </div>
+      ) : (
+        <div className="unlock-durations" role="group" aria-label="Unlock for">
+          {UNLOCK_MINUTES.map((m) => (
+            <button key={m} className="btn big" disabled={busy !== null} onClick={() => void create(m)}>
+              {minutesLabel(m)}
+            </button>
+          ))}
+        </div>
+      )}
+    </Sheet>
   )
 }
 

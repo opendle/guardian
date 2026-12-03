@@ -1,5 +1,5 @@
 import type { Device } from "../api/types"
-import { since } from "../lib/format"
+import { clock, since } from "../lib/format"
 
 export type Tone = "ok" | "warn" | "bad" | "idle"
 
@@ -30,6 +30,8 @@ export function deviceState(d: Device): { tone: Tone; label: string } {
   const tone = STATUS_TONE[d.status]
   if (d.status === "online" && d.extension.status === "missing")
     return { tone: "bad", label: "Extension missing" }
+  if (d.status === "online" && d.unlocked_until && new Date(d.unlocked_until).getTime() > Date.now())
+    return { tone: "warn", label: `Unlocked until ${clock(d.unlocked_until)}` }
   if (d.status === "online" && d.screen === "locked") return { tone: "idle", label: "Locked" }
   const label = STATUS_LABEL[d.status]
   if (d.status_since && (d.status === "asleep" || d.status === "off" || d.status === "silent"))

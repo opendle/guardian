@@ -1102,7 +1102,16 @@ a.esheet-url:hover {
 }
 
 .devices-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
   margin-top: 20px;
+}
+
+.unlock-durations {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
 }
 
 .pairing {

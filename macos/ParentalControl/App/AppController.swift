@@ -8,6 +8,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         case unpaired
         case ok
         case warning(String)
+        case unlocked(Date)
     }
 
     let env = AppEnvironment.current
@@ -155,6 +156,9 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     var health: Health {
         guard let agent, agent.pairing != nil else { return .unpaired }
+        if agent.isUnlocked, let u = agent.unlock {
+            return .unlocked(Date() + u.until.timeIntervalSince(MonotonicClock.shared.now()))
+        }
         if agent.extensionStatus == .missing { return .warning("Chrome extension off") }
         if !agent.streamConnected { return .warning("Offline") }
         return .ok
@@ -175,6 +179,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         m.onOpenExtensions = { [weak self] in self?.agent.openChromeExtensions(snooze: false) }
         m.onShowFolder = { [weak self] in self?.revealExtensionFolder() }
         m.onDone = { [weak self] in self?.setup.close() }
+        m.onUnlock = { [weak self] code in self?.unlock(code: code) }
     }
 
     func showPairing() {
@@ -182,6 +187,34 @@ final class AppController: NSObject, NSApplicationDelegate {
         setup.model.code = ""
         setup.model.error = nil
         setup.show(.pair)
+    }
+
+    func showUnlock() {
+        setup.model.busy = false
+        setup.model.unlockCode = ""
+        setup.model.error = nil
+        setup.show(.unlock)
+    }
+
+    private func unlock(code: String) {
+        Task {
+            do {
+                try await agent.unlock(code: code)
+                setup.model.busy = false
+                setup.close()
+            } catch {
+                setup.model.busy = false
+                setup.model.error = Self.unlockError(error)
+            }
+        }
+    }
+
+    private static func unlockError(_ error: Error) -> String {
+        if case APIError.http(let status, _, _, _) = error {
+            if status == 404 { return "Wrong or expired code." }
+            if status == 429 { return "Too many tries. Wait a few minutes." }
+        }
+        return "Cannot reach the server."
     }
 
     func showChromeSetup() {

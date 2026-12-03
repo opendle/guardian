@@ -98,6 +98,77 @@
         }
       }
     },
+    "/api/device/v1/unlock": {
+      "post": {
+        "tags": [
+          "device"
+        ],
+        "summary": "Unlock",
+        "operationId": "unlock_api_device_v1_unlock_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnlockIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnlockOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/device/v1/config": {
       "get": {
         "tags": [
@@ -1464,6 +1535,79 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/kids/{kid_id}/unlock-codes": {
+      "post": {
+        "tags": [
+          "kids"
+        ],
+        "summary": "Create Unlock Code",
+        "description": "One-time code. Entered in the Mac app menu, it turns off protection on that Mac for `minutes`.",
+        "operationId": "create_unlock_code_api_kids__kid_id__unlock_codes_post",
+        "parameters": [
+          {
+            "name": "kid_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Kid Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnlockCodeIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnlockCodeOut"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -5008,6 +5152,18 @@
             ],
             "title": "Screen"
           },
+          "unlocked_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unlocked Until",
+            "description": "A parent unlock code turned off protection until then"
+          },
           "open_alerts": {
             "items": {
               "$ref": "#/components/schemas/AlertOut"
@@ -5032,6 +5188,7 @@
           "last_seen_at",
           "pairing_expires_at",
           "screen",
+          "unlocked_until",
           "open_alerts"
         ],
         "title": "DeviceOut"
@@ -7690,6 +7847,90 @@
           "example"
         ],
         "title": "UnknownItem"
+      },
+      "UnlockCodeIn": {
+        "properties": {
+          "minutes": {
+            "type": "integer",
+            "maximum": 1440.0,
+            "minimum": 5.0,
+            "title": "Minutes",
+            "description": "How long the device stays unlocked"
+          }
+        },
+        "type": "object",
+        "required": [
+          "minutes"
+        ],
+        "title": "UnlockCodeIn"
+      },
+      "UnlockCodeOut": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "description": "6 digits, shown once"
+          },
+          "minutes": {
+            "type": "integer",
+            "title": "Minutes"
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At",
+            "description": "The code is valid until then, one time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "minutes",
+          "expires_at"
+        ],
+        "title": "UnlockCodeOut"
+      },
+      "UnlockIn": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 20,
+            "title": "Code"
+          },
+          "sent_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "UnlockIn"
+      },
+      "UnlockOut": {
+        "properties": {
+          "until": {
+            "type": "string",
+            "title": "Until"
+          },
+          "minutes": {
+            "type": "integer",
+            "title": "Minutes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "until",
+          "minutes"
+        ],
+        "title": "UnlockOut"
       },
       "UsageIn": {
         "properties": {

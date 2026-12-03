@@ -65,6 +65,11 @@ final class Agent {
     private var recheckSentFor: [String: Date] = [:]
     let extensionToken: String
 
+    // Parent unlock code: no enforcement and no usage while active.
+    private(set) var unlock: UnlockState?
+    private let unlockStore: JSONFileStore<UnlockState>
+    var isUnlocked: Bool { unlock?.isActive(now: MonotonicClock.shared.now()) ?? false }
+
     var onUnpaired: (() -> Void)?
     var onStateChange: (() -> Void)?
     private var stopHint = StopReasonHint()
@@ -77,6 +82,8 @@ final class Agent {
         decisions = DecisionService(store: JSONFileStore(url: env.file("decisions.json")))
         configStore = JSONFileStore(url: env.file("config.json"))
         outboxStore = JSONFileStore(url: env.file("outbox.json"))
+        unlockStore = JSONFileStore(url: env.file("unlock.json"))
+        unlock = unlockStore.load()
         var o = outboxStore.load() ?? Outbox()
         o.closeOrphanSegments()
         o.prune(now: Date())
@@ -217,6 +224,8 @@ final class Agent {
         requests = [:]
         target = nil
         shown = nil
+        unlock = nil
+        unlockStore.delete()
         startedSent = false
         overlay.hide()
         tickTimer?.invalidate()
@@ -294,12 +303,44 @@ final class Agent {
         hub.broadcast(.recheck(subjectKeys: all ? nil : keys, all: all))
     }
 
+    // MARK: Unlock
+
+    /// Sends a parent unlock code. Throws `APIError` (404 `code_invalid`, 429) or a transport error.
+    func unlock(code: String) async throws {
+        guard let api else { throw APIError.transport("not paired") }
+        let r = try await api.unlock(UnlockRequest(code: code, sentAt: Date()))
+        setUnlock(UnlockState(startedAt: MonotonicClock.shared.now(), minutes: r.minutes))
+        Log.info("unlocked for \(r.minutes) min")
+    }
+
+    func lockNow() {
+        guard unlock != nil else { return }
+        enqueue(DeviceEvent(type: .relocked, at: Date(), sessionID: lifecycle.sessionID))
+        kickUpload()
+        setUnlock(nil)
+        Log.info("locked again by the user")
+    }
+
+    private func setUnlock(_ u: UnlockState?) {
+        unlock = u
+        if let u { unlockStore.save(u) } else { unlockStore.delete() }
+        // The extension asks again: allow while unlocked, the real decisions after.
+        hub.broadcast(.recheck(subjectKeys: nil, all: true))
+        tick()
+        onStateChange?()
+    }
+
     // MARK: Tick
 
     func tick() {
         guard pairing != nil else { return }
         let now = Date()
         lifecycleTick(now)
+        if unlock != nil, !isUnlocked {
+            Log.info("unlock ended")
+            setUnlock(nil)
+            return
+        }
         screen = monitor.screen
         let front = screen == .active ? monitor.frontmost : nil
         let bid = front?.bundleIdentifier ?? ""
@@ -328,6 +369,26 @@ final class Agent {
             idleSeconds: timing.idleSeconds)
         idle = r.idle
         onScreenKey = r.subject?.key
+
+        if isUnlocked {
+            // A parent uses the Mac: no overlays, no checks, no usage.
+            onScreenKey = nil
+            setTarget(nil)
+            if extensionOverlayWanted {
+                extensionOverlayWanted = false
+                refreshOverlay()
+            }
+            for s in segments.update(subject: nil, now: now, endAt: r.endAt, mediaPlaying: false) {
+                enqueue(s)
+                kickUpload()
+            }
+            for seg in background.update(subjects: [], now: now, flushInterval: timing.segmentFlushSeconds) {
+                enqueue(seg)
+            }
+            if now >= nextHeartbeatAt { heartbeat() }
+            if !outbox.isEmptyQueue, now >= nextUploadAt { upload() }
+            return
+        }
 
         // App enforcement follows the frontmost app, idle or not.
         if let front, !exempt, !chromeFront, let s = candidate {
@@ -826,6 +887,7 @@ extension Agent: ExtensionHubDelegate {
 
     func hubCheck(_ subject: Subject, onPending: @escaping @MainActor () -> Void) async -> Decision? {
         guard pairing != nil else { return nil }
+        if isUnlocked { return Decision(subjectKey: subject.key, value: .allow, source: "unlock") }
         return await decisions.decide(subject, onPending: onPending)
     }
 

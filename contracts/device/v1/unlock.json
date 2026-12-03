@@ -1,0 +1,6 @@
+{
+  "method": "POST",
+  "path": "/api/device/v1/unlock",
+  "request": {"code": "482913", "sent_at": "2026-12-03T18:04:05.123Z"},
+  "response": {"status": 200, "body": {"until": "2026-12-03T18:19:05.123Z", "minutes": 15}}
+}

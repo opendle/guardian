@@ -104,6 +104,8 @@ def apply_event(db: Session, device: Device, ev: DeviceEvent) -> list[Alert]:
         for kind in ("quit", "silent", "extension_missing"):
             close_alert(db, device, kind, ev.at)
         out.append(event_alert(db, device, "unpaired", ev.at, {}))
+    elif ev.type == "relocked" and device.unlocked_until is not None and device.unlocked_until > ev.at:
+        device.unlocked_until = ev.at
     return out
 
 

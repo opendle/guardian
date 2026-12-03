@@ -20,9 +20,11 @@ Conventions: primary keys are UUID strings unless noted. Times are UTC (`*_at`).
 
 **kid**: `id`, `name`, `birthdate` (date), `instructions` (text, to the LLM), `color` (UI accent), `created_at`. Age is computed from `birthdate`; the birthdate never goes to the LLM.
 
-**device**: `id`, `kid_id`, `name`, `platform` (`macos`), `token_hash?` (unique), `pairing_code_hash?`, `pairing_expires_at?`, `paired_at?`, `revoked_at?`, `client_version?`, `os_version?`, `hardware_model?`, `extension_version?`, `session_id?` (current app session), `boot_time?`, `last_seen_at?`, `last_state` (JSON, last heartbeat state), `created_at`. A new pairing code replaces the old one; pairing sets `token_hash` and clears the code.
+**device**: `id`, `kid_id`, `name`, `platform` (`macos`), `token_hash?` (unique), `pairing_code_hash?`, `pairing_expires_at?`, `paired_at?`, `revoked_at?`, `client_version?`, `os_version?`, `hardware_model?`, `extension_version?`, `session_id?` (current app session), `boot_time?`, `last_seen_at?`, `last_state` (JSON, last heartbeat state), `unlocked_until?` (parent unlock code), `created_at`. A new pairing code replaces the old one; pairing sets `token_hash` and clears the code.
 
-**device_event**: `id` (client UUID, PK), `device_id`, `session_id`, `type` (`started|stopping|sleep|wake|extension_missing|extension_ok|unpair`), `at`, `received_at`, `data` (JSON).
+**unlock_code**: `id`, `kid_id`, `code_hash` (6 digits, not unique over time), `minutes`, `created_by_adult_id?`, `created_at`, `expires_at` (10 min), `used_at?`, `used_device_id?`. Deleted after the retention period.
+
+**device_event**: `id` (client UUID, PK, or server UUID for `unlocked`), `device_id`, `session_id`, `type` (`started|stopping|sleep|wake|extension_missing|extension_ok|unpair|relocked|unlocked`), `at`, `received_at`, `data` (JSON).
 
 **alert**: `id`, `device_id`, `kind` (`quit|silent|killed|extension_missing|unpaired`), `opened_at`, `closed_at?`, `notified_at?`, `data` (JSON). At most one open alert per (device, kind).
 

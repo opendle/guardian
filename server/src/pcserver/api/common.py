@@ -202,6 +202,7 @@ class DeviceOut(BaseModel):
     last_seen_at: str | None
     pairing_expires_at: str | None
     screen: Literal["active", "locked", "asleep"] | None
+    unlocked_until: str | None = Field(description="A parent unlock code turned off protection until then")
     open_alerts: list[AlertOut]
 
 
@@ -242,6 +243,7 @@ def device_out(st: AppState, db: Session, d: Device) -> DeviceOut:
         if d.token_hash is None and d.pairing_expires_at and d.pairing_expires_at > now
         else None,
         screen=screen if screen in ("active", "locked", "asleep") else None,
+        unlocked_until=ts(d.unlocked_until) if d.unlocked_until and d.unlocked_until > now else None,
         open_alerts=[alert_out(a) for a in alerts],
     )
 

@@ -23,6 +23,7 @@ from .models import (
     Invite,
     LlmAnswer,
     Segment,
+    UnlockCode,
 )
 from .push.notify import send
 from .state import AppState
@@ -67,6 +68,7 @@ def retention(st: AppState) -> None:
         db.execute(delete(LlmAnswer).where(LlmAnswer.expires_at < now))
         db.execute(delete(Invite).where(Invite.expires_at < now, Invite.used_at.is_(None)))
         db.execute(delete(AuthSession).where(AuthSession.expires_at < now))
+        db.execute(delete(UnlockCode).where(UnlockCode.expires_at < old))
         for d in db.scalars(select(Device).where(Device.pairing_expires_at < now)):
             d.pairing_code_hash = None
             d.pairing_expires_at = None

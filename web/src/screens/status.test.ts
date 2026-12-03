@@ -26,4 +26,11 @@ describe("device state", () => {
     expect(deviceState(d).label).toBe("Asleep since yesterday 20:00")
     expect(protection([d]).label).toBe("Asleep")
   })
+  it("shows an unlocked device until the unlock ends", () => {
+    expect(deviceState(dev({ unlocked_until: "2026-12-03T12:30:00Z" }))).toEqual({
+      tone: "warn",
+      label: "Unlocked until 12:30",
+    })
+    expect(deviceState(dev({ unlocked_until: "2026-12-03T11:30:00Z" })).label).toBe("Online")
+  })
 })

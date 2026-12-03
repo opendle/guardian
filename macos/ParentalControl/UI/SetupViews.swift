@@ -4,7 +4,7 @@ import SwiftUI
 
 @MainActor
 final class SetupModel: ObservableObject {
-    enum Step { case pair, paired, chrome }
+    enum Step { case pair, paired, chrome, unlock }
 
     @Published var step: Step = .pair
     @Published var server = ""
@@ -13,11 +13,22 @@ final class SetupModel: ObservableObject {
     @Published var busy = false
     @Published var kidName = ""
     @Published var extensionConnected = false
+    @Published var unlockCode = ""
 
     var onPair: ((URL, String) -> Void)?
     var onOpenExtensions: (() -> Void)?
     var onShowFolder: (() -> Void)?
     var onDone: (() -> Void)?
+    var onUnlock: ((String) -> Void)?
+
+    var canUnlock: Bool { !busy && String.normalizedUnlockCode(unlockCode).count == 6 }
+
+    func unlock() {
+        guard canUnlock else { return }
+        error = nil
+        busy = true
+        onUnlock?(String.normalizedUnlockCode(unlockCode))
+    }
 
     var canPair: Bool {
         !busy && normalizedServerURL(server) != nil && String.normalizedPairingCode(code).count == 8
@@ -40,6 +51,7 @@ struct SetupRoot: View {
             case .pair: PairView(model: model)
             case .paired: PairedView(model: model)
             case .chrome: ChromeView(model: model)
+            case .unlock: UnlockView(model: model)
             }
         }
         .frame(width: 420)
@@ -102,6 +114,41 @@ private struct PairView: View {
         }
         .padding(36)
         .onAppear { focus = model.server.isEmpty ? .server : .code }
+    }
+}
+
+private struct UnlockView: View {
+    @ObservedObject var model: SetupModel
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(spacing: 26) {
+            Hero(symbol: "lock.open.fill", tint: .orange, title: "Unlock This Mac")
+            VStack(spacing: 10) {
+                InputField(placeholder: "Unlock code", text: $model.unlockCode, monospaced: true)
+                    .focused($focused)
+                    .onChange(of: model.unlockCode) { _, v in
+                        let f = String.displayUnlockCode(v)
+                        if f != v { model.unlockCode = f }
+                    }
+                    .onSubmit { model.unlock() }
+                if let error = model.error {
+                    Text(error)
+                        .font(.rounded(13, .medium))
+                        .foregroundStyle(.red)
+                        .multilineTextAlignment(.center)
+                        .transition(.opacity)
+                }
+            }
+            Button(action: model.unlock) {
+                if model.busy { ProgressView().controlSize(.small) } else { Text("Unlock") }
+            }
+            .buttonStyle(PillButtonStyle(kind: .primary, minWidth: 160))
+            .keyboardShortcut(.defaultAction)
+            .disabled(!model.canUnlock)
+        }
+        .padding(36)
+        .onAppear { focused = true }
     }
 }
 

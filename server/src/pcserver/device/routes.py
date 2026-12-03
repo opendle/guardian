@@ -12,7 +12,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -20,7 +20,18 @@ from ..clock import fmt_ts, parse_ts
 from ..db import insert_ignore, session_scope
 from ..errors import ApiError, ErrorResponse, bad_request, not_found
 from ..hub import HubEvent, device_channel
-from ..models import AccessRequest, ChallengeResponse, Check, Device, DeviceEvent, Grant, Kid, Segment
+from ..models import (
+    AccessRequest,
+    ChallengeResponse,
+    Check,
+    Device,
+    DeviceEvent,
+    Grant,
+    Kid,
+    Segment,
+    UnlockCode,
+    new_id,
+)
 from ..push.notify import access_request_payload, challenge_payload, send
 from ..rules.check import run_check
 from ..rules.service import get_settings, watched_processes
@@ -136,6 +147,7 @@ class _RateLimiter:
 
 
 pair_limiter = _RateLimiter(10, 600)
+unlock_limiter = _RateLimiter(5, 600)
 
 
 @router.post(
@@ -176,6 +188,79 @@ def pair(
         kid=KidRef(id=kid.id, name=kid.name),
         server_time=fmt_ts(now),
     )
+
+
+# Unlock
+
+
+class UnlockIn(In):
+    code: str = Field(max_length=20)
+    sent_at: str | None = None
+
+
+class UnlockOut(BaseModel):
+    until: str
+    minutes: int
+
+
+@router.post(
+    "/unlock",
+    response_model=UnlockOut,
+    responses={404: {"model": ErrorResponse}, 429: {"model": ErrorResponse}},
+)
+def unlock(
+    body: UnlockIn,
+    st: AppState = Depends(get_state),
+    device: Device = Depends(current_device),
+    db: Session = Depends(get_db),
+) -> UnlockOut:
+    wait = unlock_limiter.blocked(device.id)
+    if wait:
+        raise ApiError(429, "rate_limited", "Too many attempts.", {"Retry-After": str(int(wait) + 1)})
+    now = st.clock.now()
+    code = "".join(c for c in body.code if c.isdigit())
+    u = (
+        db.scalar(
+            select(UnlockCode).where(
+                UnlockCode.kid_id == device.kid_id,
+                UnlockCode.code_hash == sha256(code),
+                UnlockCode.used_at.is_(None),
+                UnlockCode.expires_at > now,
+            )
+        )
+        if len(code) == 6
+        else None
+    )
+    # Single use, also when two devices send the same code at the same time.
+    used = (
+        db.execute(
+            update(UnlockCode)
+            .where(UnlockCode.id == u.id, UnlockCode.used_at.is_(None))
+            .values(used_at=now, used_device_id=device.id)
+        ).rowcount  # type: ignore[attr-defined]
+        if u is not None
+        else 0
+    )
+    if not used or u is None:
+        unlock_limiter.hit(device.id)
+        db.rollback()
+        raise ApiError(404, "code_invalid", "This code is not valid or has expired.")
+    until = now + timedelta(minutes=u.minutes)
+    device.unlocked_until = until
+    db.add(
+        DeviceEvent(
+            id=new_id(),
+            device_id=device.id,
+            session_id=device.session_id or "",
+            type="unlocked",
+            at=now,
+            received_at=now,
+            data={"until": fmt_ts(until), "minutes": u.minutes, "unlock_code_id": u.id},
+        )
+    )
+    db.commit()
+    st.hub.publish("parents", "device", {"device_id": device.id, "kid_id": device.kid_id})
+    return UnlockOut(until=fmt_ts(until), minutes=u.minutes)
 
 
 # Config
