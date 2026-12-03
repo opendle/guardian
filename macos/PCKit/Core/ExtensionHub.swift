@@ -63,7 +63,10 @@ public final class ExtensionHub {
             open.insert(id)
         case .closed(let id):
             open.remove(id)
-            if instances.removeValue(forKey: id) != nil { delegate?.hubStateChanged() }
+            if let i = instances.removeValue(forKey: id) {
+                Log.info("extension \(i.instanceID) disconnected")
+                delegate?.hubStateChanged()
+            }
         case .message(let id, let data):
             receive(data, from: id)
         }
@@ -131,6 +134,7 @@ public final class ExtensionHub {
             return
         }
         let now = clock()
+        Log.info("extension \(instanceID) connected, version \(version), Chrome \(chrome ?? "?")")
         instances[id] = Instance(
             connection: id, instanceID: instanceID, version: version, chromeVersion: chrome, lastSeen: now,
             focusChangedAt: now)

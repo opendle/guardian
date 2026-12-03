@@ -356,6 +356,7 @@ final class Agent {
         target = t
         shown = nil
         checking = nil
+        Log.info("frontmost: \(t?.key ?? "none")")
         refreshOverlay()
         if t != nil { evaluateTarget() }
     }
@@ -379,6 +380,7 @@ final class Agent {
             guard target?.key == t.key else { return }
             checking = nil
             shown = d
+            Log.info("decision \(t.key): \(d.value.rawValue) (\(d.source))")
             if d.value == .allow { requests[t.key] = nil }
             refreshOverlay()
         }

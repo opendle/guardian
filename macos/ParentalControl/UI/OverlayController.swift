@@ -1,4 +1,5 @@
 import AppKit
+import PCKit
 import SwiftUI
 
 /// Borderless panel that takes keyboard focus without activating the app, so the covered app
@@ -33,6 +34,7 @@ final class OverlayController {
     var isVisible: Bool { model.content != nil }
 
     func show(_ content: OverlayContent, on screen: NSScreen?) {
+        if model.content == nil { Log.info("overlay: show") }
         let screen = screen ?? NSScreen.main ?? NSScreen.screens.first
         if case .block(let t, _, _) = content, case .block(let old, _, _)? = model.content, old.key != t.key {
             model.message = ""
@@ -50,6 +52,7 @@ final class OverlayController {
 
     func hide() {
         guard isVisible else { return }
+        Log.info("overlay: hide")
         model.content = nil
         let closing = panels
         panels = []
@@ -67,8 +70,8 @@ final class OverlayController {
             let p = OverlayPanel(
                 contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
                 defer: false)
+            p.isFloatingPanel = true  // Sets the level to .floating: set the level after it.
             p.level = Self.level
-            p.isFloatingPanel = true
             p.hidesOnDeactivate = false
             p.isOpaque = false
             p.backgroundColor = .clear

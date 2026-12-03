@@ -4,8 +4,22 @@ import os
 public enum Log {
     static let logger = Logger(subsystem: "io.github.tubededentifrice.ParentalControl", category: "app")
 
-    public static func info(_ message: String) { logger.info("\(message, privacy: .public)") }
-    public static func error(_ message: String) { logger.error("\(message, privacy: .public)") }
+    public static func info(_ message: String) {
+        logger.info("\(message, privacy: .public)")
+        echo(message)
+    }
+
+    public static func error(_ message: String) {
+        logger.error("\(message, privacy: .public)")
+        echo("error: " + message)
+    }
+
+    /// Debug builds also write to stderr (visible with `make dev`).
+    private static func echo(_ message: String) {
+        #if DEBUG
+            FileHandle.standardError.write(Data("[pc] \(message)\n".utf8))
+        #endif
+    }
 }
 
 /// Retry delays: `steps` then the last value.

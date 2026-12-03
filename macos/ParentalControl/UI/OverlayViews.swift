@@ -48,9 +48,12 @@ final class OverlayModel: ObservableObject {
 struct OverlayRoot: View {
     @ObservedObject var model: OverlayModel
     let showsCard: Bool
+    /// Offscreen rendering cannot capture the behind-window blur: draw sample content instead.
+    var snapshot = false
 
     var body: some View {
         ZStack {
+            if snapshot { SampleContent() }
             backdrop
             if showsCard, let content = model.content {
                 foreground(content)
@@ -65,7 +68,11 @@ struct OverlayRoot: View {
     @ViewBuilder private var backdrop: some View {
         if model.content?.isBackdropOpaque == true {
             ZStack {
-                VisualEffect(material: .fullScreenUI)
+                if snapshot {
+                    Rectangle().fill(.black.opacity(0.35))
+                } else {
+                    VisualEffect(material: .fullScreenUI)
+                }
                 LinearGradient(
                     colors: [Color(red: 0.07, green: 0.08, blue: 0.16).opacity(0.55), Color.black.opacity(0.65)],
                     startPoint: .top, endPoint: .bottom)
@@ -113,6 +120,24 @@ struct OverlayRoot: View {
                     .keyboardShortcut(.defaultAction)
                     .padding(.top, 6)
             }
+        }
+    }
+}
+
+/// Stand-in for the covered app in snapshots.
+private struct SampleContent: View {
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [Color(red: 0.55, green: 0.62, blue: 0.75), Color(red: 0.82, green: 0.74, blue: 0.66)],
+                startPoint: .topLeading, endPoint: .bottomTrailing)
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(0..<9) { i in
+                    RoundedRectangle(cornerRadius: 6).fill(.white.opacity(0.5))
+                        .frame(width: CGFloat(300 + (i * 97) % 500), height: 14)
+                }
+            }
+            .blur(radius: 18)
         }
     }
 }

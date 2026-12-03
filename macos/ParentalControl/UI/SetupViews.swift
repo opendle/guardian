@@ -113,7 +113,8 @@ private struct InputField: View {
     var body: some View {
         TextField(placeholder, text: $text)
             .textFieldStyle(.plain)
-            .font(monospaced ? .system(size: 17, weight: .medium, design: .monospaced) : .rounded(15))
+            .font(monospaced ? .rounded(17, .semibold) : .rounded(15))
+            .tracking(monospaced && !text.isEmpty ? 2 : 0)
             .multilineTextAlignment(.center)
             .autocorrectionDisabled()
             .padding(.vertical, 12)
@@ -149,7 +150,7 @@ private struct ChromeView: View {
                 Divider().padding(.leading, 52)
                 StepRow(number: 2, text: "Turn on Developer mode") { EmptyView() }
                 Divider().padding(.leading, 52)
-                StepRow(number: 3, text: "Load unpacked, select this folder") {
+                StepRow(number: 3, text: "Load unpacked") {
                     Button("Show Folder") { model.onShowFolder?() }
                 }
             }

@@ -29,6 +29,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var showNotification: Notification.Name { .init(env.bundleID + ".show") }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        #if DEBUG
+            Snapshots.runIfRequested()
+        #endif
         let others = NSRunningApplication.runningApplications(withBundleIdentifier: env.bundleID)
             .filter { $0 != .current }
         if !others.isEmpty {
@@ -60,11 +63,25 @@ final class AppController: NSObject, NSApplicationDelegate {
         if let p = PairingStore.load() {
             agent.start(with: p)
             updater.start(serverURL: p.serverURL)
-            if !UserDefaults.standard.bool(forKey: "extension_seen") { showChromeSetup() }
         } else {
+            #if DEBUG
+                if autoPair() { return }
+            #endif
             showPairing()
         }
     }
+
+    #if DEBUG
+        /// Dev only: `PC_PAIR_SERVER` + `PC_PAIR_CODE` pair at launch without a window.
+        private func autoPair() -> Bool {
+            let e = ProcessInfo.processInfo.environment
+            guard let server = e["PC_PAIR_SERVER"].flatMap(normalizedServerURL), let code = e["PC_PAIR_CODE"] else {
+                return false
+            }
+            pair(url: server, code: String.normalizedPairingCode(code))
+            return true
+        }
+    #endif
 
     /// Another copy (or launchd) runs the app: show it and exit without lifecycle events.
     private func handOff() {
@@ -118,7 +135,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         menuBar?.refresh()
         let connected = !agent.hub.instances.isEmpty
         setup.model.extensionConnected = connected
-        if connected { UserDefaults.standard.set(true, forKey: "extension_seen") }
     }
 
     // MARK: Setup window
@@ -167,15 +183,18 @@ final class AppController: NSObject, NSApplicationDelegate {
                 PairingStore.lastServerURL = url.absoluteString
                 agent.start(with: p)
                 updater.start(serverURL: url)
+                Log.info("paired with \(r.kid.name) as \(r.deviceName)")
                 setup.model.kidName = r.kid.name
                 setup.model.step = .paired
                 stateChanged()
-            } catch APIError.http(_, let code, _, _) where code == "code_invalid" {
-                setup.model.error = "This code is not valid or has expired."
-            } catch APIError.http(429, _, _, _) {
-                setup.model.error = "Too many attempts. Try again later."
             } catch {
-                setup.model.error = "Could not reach the server."
+                Log.info("pairing failed: \(error)")
+                switch error {
+                case APIError.http(_, "code_invalid", _, _):
+                    setup.model.error = "This code is not valid or has expired."
+                case APIError.http(429, _, _, _): setup.model.error = "Too many attempts. Try again later."
+                default: setup.model.error = "Could not reach the server."
+                }
             }
         }
     }

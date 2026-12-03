@@ -9,7 +9,7 @@ XCODEBUILD  := xcodebuild -project ParentalControl.xcodeproj -scheme ParentalCon
 DEV_APP     := $(DERIVED)/Build/Products/Debug/Parental Control Dev.app
 SWIFT_DIRS  := PCKit PCKitTests ParentalControl
 
-.PHONY: setup gen dev run-dev build-dev test lint fmt build extension release sparkle-keys clean-dev-state clean
+.PHONY: setup gen dev run-dev build-dev snapshots test lint fmt build extension release sparkle-keys clean-dev-state clean
 
 setup:
 	@command -v xcodegen >/dev/null || { echo "xcodegen missing: brew install xcodegen"; exit 1; }
@@ -18,8 +18,11 @@ setup:
 gen:
 	xcodegen generate --quiet
 
-ParentalControl.xcodeproj: project.yml
-	xcodegen generate --quiet
+# Regenerate on every build: cheap, and picks up added or removed files.
+ParentalControl.xcodeproj: FORCE
+	@xcodegen generate --quiet --use-cache
+
+FORCE:
 
 build-dev: ParentalControl.xcodeproj
 	$(XCODEBUILD) -configuration Debug -quiet build
@@ -27,6 +30,12 @@ build-dev: ParentalControl.xcodeproj
 # Foreground run of the dev build. Ctrl-C sends `stopping` (signal). Never registers the LaunchAgent.
 dev run-dev: build-dev
 	"$(DEV_APP)/Contents/MacOS/Parental Control Dev"
+
+# Renders kid-facing and setup screens offscreen (the behind-window blur is replaced by sample content).
+snapshots: build-dev
+	rm -rf $(BUILD)/snapshots
+	PC_SNAPSHOT_DIR="$(CURDIR)/$(BUILD)/snapshots" "$(DEV_APP)/Contents/MacOS/Parental Control Dev"
+	@echo "snapshots: $(BUILD)/snapshots"
 
 test: ParentalControl.xcodeproj
 	$(XCODEBUILD) -configuration Debug -quiet test

@@ -4,7 +4,7 @@ Owner: mac agent. Menu-bar agent app. Contracts: [device protocol](../docs/devic
 
 ## Stack
 
-Swift 6, SwiftUI, AppKit where needed, Network.framework (localhost WebSocket), Sparkle 2 (Swift Package). Project as text: `project.yml` (XcodeGen, `brew install xcodegen`). The generated `.xcodeproj` and `build/` are gitignored. The Makefile regenerates the project when `project.yml` changes; run `make gen` after you add or remove files.
+Swift 6, SwiftUI, AppKit where needed, Network.framework (localhost WebSocket), Sparkle 2 (Swift Package). Project as text: `project.yml` (XcodeGen, `brew install xcodegen`). The generated `.xcodeproj` and `build/` are gitignored. The Makefile regenerates the project before each build and test (cached, fast).
 
 ## Layout
 
@@ -32,9 +32,9 @@ Swift 6, SwiftUI, AppKit where needed, Network.framework (localhost WebSocket), 
 
 Dev builds check and record all apps (against the paired dev server) but show overlays only for the enforced IDs. "Open Extensions" opens Chrome for Testing only, never the developer's Chrome.
 
-State (per bundle ID): `~/Library/Application Support/<bundle_id>/` (`config.json`, `decisions.json`, `outbox.json`, `running.json`, `last-run.json`, `ChromeExtension/`), defaults domain `<bundle_id>`, Keychain generic password service `<bundle_id>` account `device_token`.
+State (per bundle ID): `~/Library/Application Support/<bundle_id>/` (`config.json`, `decisions.json`, `outbox.json`, `running.json`, `last-run.json`, `ChromeExtension/`), defaults domain `<bundle_id>`. Device token: Release in the Keychain (generic password, service `<bundle_id>`, account `device_token`); Debug in `device-token` (0600) in Application Support, because ad-hoc signatures change on each build and the Keychain would ask for access every time.
 
-Signing: Debug signs ad hoc by default. Ad-hoc signatures change on each build, so the Keychain may ask again for the token. For stable access, copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig` (gitignored) and set an Apple Development identity.
+Signing: Debug signs ad hoc. Optional overrides: copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig` (gitignored).
 
 ## Commands (keep `Makefile` in sync)
 
@@ -42,7 +42,8 @@ Signing: Debug signs ad hoc by default. Ad-hoc signatures change on each build, 
 |---|---|
 | `make setup` | check xcodegen, `make gen` |
 | `make gen` | `xcodegen generate` |
-| `make dev` (= `run-dev`) | build Debug and run it in the foreground (no LaunchAgent). Ctrl-C sends `stopping`. Skill `macos-dev-run`. |
+| `make dev` (= `run-dev`) | build Debug and run it in the foreground (no LaunchAgent). Logs go to stderr. Ctrl-C sends `stopping`. Skill `macos-dev-run`. |
+| `make snapshots` | render every overlay and setup screen to PNG in `build/snapshots/` (no window on screen) |
 | `make test` | `xcodebuild test` (unit + contract + localhost WebSocket tests, about 5 s) |
 | `make lint` / `make fmt` | `swift format` with `.swift-format` |
 | `make build` | build the extension (`make -C ../extension build`, failure tolerated), embed `../extension/dist`, build Release. Never run the Release app on the developer Mac. |
@@ -57,4 +58,5 @@ Signing: Debug signs ad hoc by default. Ad-hoc signatures change on each build, 
 - Sparkle EdDSA private key: login Keychain only (`make sparkle-keys`). `release.sh` reads the public key with `generate_keys -p` and sets `SUPublicEDKey`.
 - Releases need a Developer ID Application certificate and a `notarytool` profile (see skill `macos-release`). Without them, `ALLOW_DEV_SIGNING=1` makes an unnotarized release.
 - Overlays are `NSPanel`s with `.nonactivatingPanel` above the menu bar: they take keyboard focus but the covered app stays frontmost, so tracking keeps working. Do not activate the app for overlays.
-- Kid-facing text: short, calm, English, no helper text.
+- Kid-facing text: short, calm, English, no helper text. Check UI changes with `make snapshots`.
+- Debug-only env: `PC_PAIR_SERVER` + `PC_PAIR_CODE` pair at launch; `PC_SNAPSHOT_DIR` renders snapshots and exits; `PC_DEV_ENFORCE` sets enforced bundle IDs.
