@@ -36,7 +36,10 @@ export function RulesPage() {
             {groups.isPending ? (
               <div className="skeleton" style={{ height: 400 }} />
             ) : (
-              <div className="list">
+              <div
+                className="list split"
+                style={{ "--rows": Math.ceil((groups.data?.length ?? 0) / 2) } as React.CSSProperties}
+              >
                 {groups.data?.map((g) => (
                   <GroupRow key={g.id} g={g} kids={kids.data ?? []} />
                 ))}
@@ -201,7 +204,9 @@ function Preview({ kids, groups }: { kids: Kid[]; groups: Group[] }) {
   const kid = kidId ?? kids[0]?.id
   const [kind, setKind] = useState<"web" | "app">("web")
   const [text, setText] = useState("")
-  const apps = groups.flatMap((g) => g.matchers.filter((m) => m.kind === "app" && !m.value.endsWith("*")))
+  const apps = groups.flatMap((g) =>
+    g.matchers.filter((m) => (m.kind === "app" && !m.value.endsWith("*")) || m.kind === "process"),
+  )
   const run = useMutation({
     mutationFn: async () => {
       const subject = parseTarget(

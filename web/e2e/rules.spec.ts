@@ -60,3 +60,17 @@ test("sort an unknown site into a group", async ({ page }) => {
   await expect(page.locator(".toast", { hasText: "lichess.org added to Education" })).toBeVisible()
   await expect(row).toBeHidden()
 })
+
+test("add a terminal command to a group and preview it", async ({ page }) => {
+  await page.goto("/rules")
+  await page.getByRole("button", { name: "App", exact: true }).click()
+  await page.getByRole("combobox", { name: "App" }).fill("Claude Code")
+  await page.getByRole("button", { name: "Check" }).click()
+  await expect(page.locator(".why")).toContainText("AI chat")
+
+  await page.getByRole("link", { name: /^Dev tools/ }).click()
+  await page.getByRole("textbox", { name: "App or site" }).fill("aider")
+  await expect(page.locator('select[aria-label="Kind"] option:checked')).toHaveText("Terminal command")
+  await page.getByRole("button", { name: "Add" }).click()
+  await expect(page.locator(".matcher-list")).toContainText("aider")
+})

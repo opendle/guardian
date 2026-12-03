@@ -83,12 +83,12 @@
 
 @media (min-width: 760px) {
   .live-grid {
-    grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
     gap: 20px;
   }
 
   .live-grid.n1 {
-    grid-template-columns: minmax(0, 720px);
+    grid-template-columns: minmax(0, 880px);
   }
 }
 
@@ -1110,7 +1110,8 @@ a.esheet-url:hover {
 
 @media (min-width: 1100px) {
   .rules-layout {
-    grid-template-columns: minmax(0, 1fr) 380px;
+    grid-template-columns: minmax(0, 1fr) clamp(400px, 30vw, 540px);
+    gap: 40px;
     align-items: start;
   }
 
@@ -1371,8 +1372,32 @@ a.esheet-url:hover {
 
 @media (min-width: 1100px) {
   .group-layout {
-    grid-template-columns: minmax(0, 1fr) 340px;
+    grid-template-columns: minmax(0, 1fr) clamp(340px, 28vw, 480px);
+    gap: 40px;
     align-items: start;
+  }
+}
+
+/* Long lists in two columns (top to bottom) when the column is wide. */
+.rules-main {
+  container-type: inline-size;
+}
+
+@container (min-width: 860px) {
+  .list.split {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(var(--rows), auto);
+    grid-template-columns: 1fr 1fr;
+  }
+
+  /* Hairlines as shadows: the list clips the ones on its outer edges. */
+  .list.split > * + *,
+  .list.split > * {
+    border-top: 0;
+    box-shadow:
+      0 -1px 0 var(--line),
+      -1px 0 0 var(--line);
   }
 }
 
@@ -1634,4 +1659,33 @@ a.esheet-url:hover {
 .auth-mark {
   outline: 1px solid var(--line-strong);
   outline-offset: -1px;
+}
+
+/* ---------- Wide screens ---------- */
+
+.tl-layout {
+  display: grid;
+  gap: 20px;
+}
+
+.tl-layout > * {
+  min-width: 0;
+}
+
+.tl-side .breakdowns {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 1280px) {
+  .tl-layout {
+    grid-template-columns: minmax(0, 1fr) clamp(320px, 26vw, 440px);
+    gap: 24px;
+    align-items: start;
+  }
+}
+
+@media (min-width: 1600px) {
+  .breakdowns {
+    grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  }
 }

@@ -1171,6 +1171,11 @@ export interface components {
        * @enum {string}
        */
       offline_default_action: "allow" | "block" | "challenge"
+      /**
+       * Processes
+       * @description Terminal commands to look for (`process` matchers)
+       */
+      processes: components["schemas"]["WatchedProcess"][]
     }
     /** CurrentActivity */
     CurrentActivity: {
@@ -1629,7 +1634,7 @@ export interface components {
        * Kind
        * @enum {string}
        */
-      kind: "app" | "domain" | "url_prefix" | "url_pattern" | "youtube_channel" | "browser"
+      kind: "app" | "domain" | "url_prefix" | "url_pattern" | "youtube_channel" | "browser" | "process"
       /** Value */
       value: string
       /** Label */
@@ -1641,7 +1646,7 @@ export interface components {
        * Kind
        * @enum {string}
        */
-      kind: "app" | "domain" | "url_prefix" | "url_pattern" | "youtube_channel" | "browser"
+      kind: "app" | "domain" | "url_prefix" | "url_pattern" | "youtube_channel" | "browser" | "process"
       /** Value */
       value: string
       /** Label */
@@ -1657,7 +1662,7 @@ export interface components {
        * Kind
        * @enum {string}
        */
-      kind: "app" | "domain" | "youtube_channel"
+      kind: "app" | "domain" | "youtube_channel" | "process"
       /** Value */
       value: string
       /** Label */
@@ -2073,6 +2078,10 @@ export interface components {
       window_title?: string | null
       /** Is Browser */
       is_browser?: boolean | null
+      /** Process */
+      process?: string | null
+      /** Process Name */
+      process_name?: string | null
       /** Url */
       url?: string | null
       /** Title */
@@ -2099,6 +2108,13 @@ export interface components {
       bundle_id?: string | null
       /** App Name */
       app_name?: string | null
+      /**
+       * Process
+       * @description Terminal command that runs in the app
+       */
+      process?: string | null
+      /** Process Name */
+      process_name?: string | null
       /** Url */
       url?: string | null
       /** Host */
@@ -2230,6 +2246,13 @@ export interface components {
       credential: {
         [key: string]: unknown
       }
+    }
+    /** WatchedProcess */
+    WatchedProcess: {
+      /** Name */
+      name: string
+      /** Label */
+      label: string
     }
     /** YouTubeInfo */
     YouTubeInfo: {

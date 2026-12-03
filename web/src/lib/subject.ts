@@ -4,16 +4,16 @@ export function isYouTubeVideo(s: Subject): boolean {
   return !!s.youtube && (s.youtube.page === "watch" || s.youtube.page === "shorts" || !!s.youtube.video_id)
 }
 
-/** Main line: video title, page title, or app name. */
+/** Main line: video title, page title, terminal command, or app name. */
 export function subjectTitle(s: Subject): string {
-  if (s.kind === "app") return s.app_name || s.label
+  if (s.kind === "app") return s.process_name || s.app_name || s.label
   const t = (s.title ?? "").replace(/ - YouTube$/, "").trim()
   return t || s.host?.replace(/^www\./, "") || s.label
 }
 
-/** Second line: YouTube channel or host for pages; nothing for apps. */
+/** Second line: YouTube channel or host for pages; the terminal app for a terminal command. */
 export function subjectWhere(s: Subject): string | null {
-  if (s.kind === "app") return null
+  if (s.kind === "app") return s.process ? (s.app_name ?? s.bundle_id ?? null) : null
   if (s.youtube?.channel_name) return s.youtube.channel_name
   const host = s.host?.replace(/^www\./, "") ?? null
   return host && host !== subjectTitle(s) ? host : null
@@ -35,11 +35,15 @@ export function monogram(name: string): string {
   return (ch ?? "?").toUpperCase()
 }
 
-/** Typed target in the decision preview: a URL/domain, or a bundle ID. */
+/** Typed target in the decision preview: a URL/domain, a bundle ID, or a terminal command ("claude"). */
 export function parseTarget(raw: string, kind: "app" | "web"): SubjectIn | null {
   const v = raw.trim()
   if (!v) return null
-  if (kind === "app") return { kind: "app", bundle_id: v, app_name: v }
+  if (kind === "app") {
+    if (/^[\w-]+$/.test(v))
+      return { kind: "app", bundle_id: "com.apple.Terminal", app_name: "Terminal", process: v.toLowerCase() }
+    return { kind: "app", bundle_id: v, app_name: v }
+  }
   let url = v
   if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) url = "https://" + url
   try {
@@ -58,6 +62,7 @@ export function guessMatcherKind(v: string): MatcherKind {
   const s = v.trim()
   if (/^https?:\/\//i.test(s)) return s.includes("*") ? "url_pattern" : "url_prefix"
   if (/^UC[\w-]{22}$/.test(s)) return "youtube_channel"
+  if (/^[a-z][\w-]*$/i.test(s)) return "process"
   if (/^(com|org|io|net|app|dev|us|de|fr|uk|co)\.[\w-]+\.[\w.*-]+$/i.test(s) && !s.includes("/")) {
     // Reverse-DNS with an uppercase letter or 3+ parts and a known prefix: a bundle ID.
     if (/[A-Z]/.test(s) || s.split(".").length >= 3) return "app"
@@ -71,5 +76,6 @@ export const MATCHER_KINDS: { kind: MatcherKind; label: string }[] = [
   { kind: "youtube_channel", label: "YouTube channel" },
   { kind: "url_prefix", label: "Page prefix" },
   { kind: "url_pattern", label: "URL pattern" },
+  { kind: "process", label: "Terminal command" },
   { kind: "browser", label: "Any browser" },
 ]

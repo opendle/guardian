@@ -116,8 +116,7 @@ img {
 
 .main {
   padding: calc(var(--safe-t) + 20px) var(--gutter) calc(var(--nav-h) + var(--safe-b) + 32px);
-  max-width: 1180px;
-  margin: 0 auto;
+  min-width: 0;
 }
 
 .page-head {
@@ -250,9 +249,11 @@ img {
     border-top: 1px solid var(--line);
   }
 
+  /* Fluid: screens use the width with columns; text blocks keep their own max width. */
   .main {
-    padding: 36px 40px 64px;
+    padding: 36px clamp(32px, 3vw, 64px) 64px;
     width: 100%;
+    max-width: 2400px;
   }
 
   .page-head {

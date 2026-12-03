@@ -1,7 +1,8 @@
 import { Eraser } from "lucide-react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import type { Action, ScheduleIn } from "../api/types"
 import { getZone } from "../lib/format"
+import { useWide } from "../lib/useWide"
 import {
   entriesFromGrid,
   gridFromEntries,
@@ -14,18 +15,6 @@ import {
 import { ActionIcon, ACTION_LABEL, ACTIONS } from "./actions"
 
 type Brush = Action | "clear"
-
-function useWide(px: number) {
-  const q = `(min-width: ${px}px)`
-  const [wide, setWide] = useState(() => matchMedia(q).matches)
-  useEffect(() => {
-    const m = matchMedia(q)
-    const on = () => setWide(m.matches)
-    m.addEventListener("change", on)
-    return () => m.removeEventListener("change", on)
-  }, [q])
-  return wide
-}
 
 /** Day index (Mon = 0) and slot of "now" in the display zone. */
 function nowSlot(): { day: number; slot: number } {

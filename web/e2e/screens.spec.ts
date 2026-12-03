@@ -1,4 +1,4 @@
-// Screenshots of every screen (phone 390×844 and desktop 1440×900, light and dark) to out/screenshots/.
+// Screenshots of every screen (phone 390×844, desktop 1440×900, wide 1920×1080, light and dark) to out/screenshots/.
 // Run: make -C web screenshots
 import { expect, test, type Browser, type Page } from "@playwright/test"
 import { mkdirSync } from "node:fs"
@@ -10,6 +10,7 @@ mkdirSync(OUT, { recursive: true })
 const SIZES = [
   { name: "phone", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
   { name: "desktop", viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false },
+  { name: "wide", viewport: { width: 1920, height: 1080 }, isMobile: false, hasTouch: false },
 ] as const
 
 async function shoot(
@@ -44,7 +45,7 @@ async function shoot(
 }
 
 test("all screens", async ({ browser, request }) => {
-  test.setTimeout(180_000)
+  test.setTimeout(300_000)
   const kids = await (await request.get("/api/kids")).json()
   const groups = await (await request.get("/api/groups")).json()
   const pending = await (await request.get("/api/requests?status=pending")).json()

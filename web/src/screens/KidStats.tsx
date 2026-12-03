@@ -147,7 +147,7 @@ function DayBars({ days, today, avg }: { days: Stats["by_day"]; today: string; a
   )
 }
 
-function Breakdowns({ s }: { s: Stats }) {
+export function Breakdowns({ s }: { s: Stats }) {
   return (
     <div className="breakdowns">
       {s.by_group.length > 0 && (

@@ -7,12 +7,14 @@ import { keys, useGroups } from "../api/queries"
 import type { ActivityEntry, MatcherIn, Subject, TimelineEntry, Trace } from "../api/types"
 import { addDays, clock, dayLabel, dur, localDate, midnightUtc } from "../lib/format"
 import { subjectTitle } from "../lib/subject"
+import { useWide } from "../lib/useWide"
 import { Segmented } from "../ui/controls"
 import { Entry, entryKey } from "../ui/Entry"
 import { Explain } from "../ui/Explain"
 import { GroupPicker } from "../ui/GroupPicker"
 import { Sheet } from "../ui/Sheet"
 import { SubjectIcon } from "../ui/SubjectIcon"
+import { Breakdowns } from "./KidStats"
 
 type Filter = "all" | "screen" | "events"
 
@@ -23,6 +25,7 @@ export function KidTimeline({ kidId }: { kidId: string }) {
   const setDate = (d: string) => setParams(d === today ? {} : { date: d }, { replace: true })
   const [filter, setFilter] = useState<Filter>("all")
   const [open, setOpen] = useState<TimelineEntry | null>(null)
+  const wide = useWide(1280)
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
@@ -67,21 +70,42 @@ export function KidTimeline({ kidId }: { kidId: string }) {
           ]}
         />
       </div>
-      {tl.isPending ? (
-        <div className="skeleton" style={{ height: 400 }} />
-      ) : shown.length === 0 ? (
-        <div className="empty">
-          <strong>Nothing this day</strong>
-        </div>
-      ) : (
-        <div className="list timeline">
-          {shown.map((e) => (
-            <Entry key={entryKey(e)} e={e} onOpen={setOpen} />
-          ))}
-        </div>
-      )}
+      <div className="tl-layout">
+        {tl.isPending ? (
+          <div className="skeleton" style={{ height: 400 }} />
+        ) : shown.length === 0 ? (
+          <div className="empty">
+            <strong>Nothing this day</strong>
+          </div>
+        ) : (
+          <div className="list timeline">
+            {shown.map((e) => (
+              <Entry key={entryKey(e)} e={e} onOpen={setOpen} />
+            ))}
+          </div>
+        )}
+        {wide && total > 0 && <DaySummary kidId={kidId} date={date} live={date === today} />}
+      </div>
       <EntrySheet entry={open} onClose={() => setOpen(null)} />
     </>
+  )
+}
+
+/** Wide screens: the day by group, app and site next to the timeline. */
+function DaySummary({ kidId, date, live }: { kidId: string; date: string; live: boolean }) {
+  const from = midnightUtc(date).toISOString()
+  const to = midnightUtc(addDays(date, 1)).toISOString()
+  const q = useQuery({
+    queryKey: keys.stats(kidId, from, to),
+    queryFn: () =>
+      data(api.GET("/api/kids/{kid_id}/stats", { params: { path: { kid_id: kidId }, query: { date } } })),
+    refetchInterval: live ? 60_000 : false,
+  })
+  if (!q.data) return <aside className="tl-side" />
+  return (
+    <aside className="tl-side" aria-label="Day summary">
+      <Breakdowns s={q.data} />
+    </aside>
   )
 }
 
@@ -183,8 +207,14 @@ function Ribbon({
 }
 
 function matcherChoices(s: Subject): MatcherIn[] {
-  if (s.kind === "app")
-    return s.bundle_id ? [{ kind: "app", value: s.bundle_id, label: s.app_name ?? s.label }] : []
+  if (s.kind === "app") {
+    const app: MatcherIn[] = s.bundle_id
+      ? [{ kind: "app", value: s.bundle_id, label: s.app_name ?? s.label }]
+      : []
+    return s.process
+      ? [{ kind: "process", value: s.process, label: s.process_name ?? s.process }, ...app]
+      : app
+  }
   const out: MatcherIn[] = []
   if (s.youtube?.channel_id)
     out.push({
@@ -225,7 +255,9 @@ export function EntrySheet({ entry, onClose }: { entry: TimelineEntry | null; on
                   <ExternalLink size={14} />
                 </a>
               ) : (
-                <p className="esheet-url">{subject.bundle_id}</p>
+                <p className="esheet-url">
+                  {subject.process ? `${subject.process} · ${subject.bundle_id}` : subject.bundle_id}
+                </p>
               )}
               {entry.type === "activity" && (
                 <p className="muted num">

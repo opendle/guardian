@@ -9,6 +9,7 @@ import {
   CirclePlay,
   Asterisk,
   Compass,
+  SquareTerminal,
   X,
   Check,
 } from "lucide-react"
@@ -33,6 +34,7 @@ const KIND_ICON: Record<MatcherKind, typeof Globe> = {
   url_pattern: Asterisk,
   youtube_channel: CirclePlay,
   browser: Compass,
+  process: SquareTerminal,
 }
 
 /** Display name: the label, or the last part of a bundle ID ("com.roblox.RobloxPlayer" → "RobloxPlayer"). */
@@ -434,7 +436,7 @@ function Matchers({ g }: { g: Group }) {
           className="input"
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          placeholder={valueless ? "" : "tiktok.com"}
+          placeholder={valueless ? "" : kind === "process" ? "claude" : "tiktok.com"}
           aria-label="App or site"
           disabled={valueless}
           autoCapitalize="off"

@@ -22,6 +22,19 @@ describe("subject display", () => {
     expect(subjectWhere(page)).toBe("khanacademy.org")
     expect(subjectWhere({ key: "app:a", kind: "app", label: "Pages", app_name: "Pages" })).toBeNull()
   })
+  it("shows a terminal command and its terminal", () => {
+    const cli: Subject = {
+      key: "app:com.googlecode.iterm2/claude",
+      kind: "app",
+      label: "Claude Code in iTerm2",
+      bundle_id: "com.googlecode.iterm2",
+      app_name: "iTerm2",
+      process: "claude",
+      process_name: "Claude Code",
+    }
+    expect(subjectTitle(cli)).toBe("Claude Code")
+    expect(subjectWhere(cli)).toBe("iTerm2")
+  })
   it("makes monograms", () => {
     expect(monogram("www.roblox.com")).toBe("R")
     expect(monogram("  éclair")).toBe("É")
@@ -36,6 +49,7 @@ describe("preview target", () => {
     )
     expect(parseTarget("nodot", "web")).toBeNull()
     expect(parseTarget("com.mojang.minecraftlauncher", "app")).toMatchObject({ kind: "app" })
+    expect(parseTarget("Claude", "app")).toMatchObject({ bundle_id: "com.apple.Terminal", process: "claude" })
   })
   it("guesses matcher kinds", () => {
     expect(guessMatcherKind("youtube.com")).toBe("domain")
@@ -45,5 +59,6 @@ describe("preview target", () => {
     expect(guessMatcherKind("https://x.com/a")).toBe("url_prefix")
     expect(guessMatcherKind("https://x.com/*/a")).toBe("url_pattern")
     expect(guessMatcherKind("UCY1kMZp36IQSyNx_9h4mpCg")).toBe("youtube_channel")
+    expect(guessMatcherKind("claude")).toBe("process")
   })
 })

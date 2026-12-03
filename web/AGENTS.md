@@ -25,17 +25,17 @@ React 19, React Router, TanStack Query, `openapi-fetch`, Vite, TypeScript (stric
 
 ## Commands (keep `Makefile` in sync)
 
-| Target             | Does                                                                                           |
-| ------------------ | ---------------------------------------------------------------------------------------------- |
-| `make setup`       | `pnpm install`, Playwright Chromium                                                            |
-| `make dev`         | Vite on :5173, proxy `/api`, `/updates`, `/healthz` → `PC_API` (default :8787)                 |
-| `make test`        | Vitest                                                                                         |
-| `make e2e`         | build, then Playwright against a real server on :8799 (no other server needed)                 |
-| `make screenshots` | build, then every screen (phone 390×844, desktop 1440×900, light + dark) to `out/screenshots/` |
-| `make lint`        | `tsc` (app + service worker), ESLint, Prettier check                                           |
-| `make build`       | `web/dist`                                                                                     |
-| `make api-types`   | regenerate `src/api/schema.d.ts`                                                               |
-| `make icons`       | render `public/` icons                                                                         |
+| Target             | Does                                                                                                           |
+| ------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `make setup`       | `pnpm install`, Playwright Chromium                                                                            |
+| `make dev`         | Vite on :5173, proxy `/api`, `/updates`, `/healthz` → `PC_API` (default :8787)                                 |
+| `make test`        | Vitest                                                                                                         |
+| `make e2e`         | build, then Playwright against a real server on :8799 (no other server needed)                                 |
+| `make screenshots` | build, then every screen (phone 390×844, desktop 1440×900, wide 1920×1080, light + dark) to `out/screenshots/` |
+| `make lint`        | `tsc` (app + service worker), ESLint, Prettier check                                                           |
+| `make build`       | `web/dist`                                                                                                     |
+| `make api-types`   | regenerate `src/api/schema.d.ts`                                                                               |
+| `make icons`       | render `public/` icons                                                                                         |
 
 Second dev stack next to another agent: run the server on another port, then `PC_API=http://127.0.0.1:<port> PORT=<vite port> pnpm exec vite`, with the server `PUBLIC_URL=http://localhost:<vite port>` (passkey origin).
 
@@ -47,3 +47,4 @@ Follow root AGENTS.md > UI/UX rules. Skill `web-ui-review` after UI changes.
 - Action words: Allow, Challenge, AI decides, Block (past: Allowed, Challenged, Blocked).
 - Times show in the server settings time zone (`setZone`), not the browser zone.
 - Phone: bottom tab bar, sheets from the bottom. Desktop (≥ 900 px): sidebar with kids.
+- Fluid width, no max-width column. Wide screens get columns: Rules groups in two columns (container query on `.rules-main`), a day summary next to the timeline (≥ 1280 px), stats cards in a row (≥ 1600 px).
