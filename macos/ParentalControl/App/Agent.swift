@@ -55,8 +55,7 @@ final class Agent {
     }
 
     // Extension health.
-    private var chromeFrontSince: Date?
-    private var extensionMissingSince: Date?
+    private var extensionHealth = ExtensionHealth()
     private var extensionSnoozedUntil = Date.distantPast
     private var recheckSentFor: [String: Date] = [:]
     let extensionToken: String
@@ -149,7 +148,8 @@ final class Agent {
 
     /// Sends `stopping` with a short timeout and keeps it queued if that fails.
     func stop(reason: StopReason) async {
-        let reason = stopReasonOverride ?? reason
+        // The quit Apple event knows logout vs shutdown; a power-off notice only says the session ends.
+        let reason = reason == .logout || reason == .shutdown ? reason : stopReasonOverride ?? reason
         if let c = segments.close(at: Date()) { outbox.add(c) }
         overlay.hide()
         guard pairing != nil, let api else {
@@ -545,7 +545,7 @@ final class Agent {
     private var extensionOverlayWanted = false
 
     var extensionStatus: ExtensionStatus {
-        if extensionMissingSince != nil { return .missing }
+        if extensionHealth.isMissing { return .missing }
         return hub.instances.isEmpty ? .unknown : .ok
     }
 
@@ -553,35 +553,30 @@ final class Agent {
         let watched =
             chromeFront && env.mayEnforce(chrome?.bundleIdentifier ?? "")
             && !monitor.windowFrames(pid: chrome?.processIdentifier ?? 0).isEmpty
-        if watched {
-            if chromeFrontSince == nil { chromeFrontSince = now }
-        } else {
-            chromeFrontSince = nil
+        let change = extensionHealth.update(
+            chromeWatched: watched, lastFocusedReport: hub.lastFocusedReportAt, now: now,
+            threshold: timing.extensionMissingSeconds)
+        switch change {
+        case .missing(let since):
+            Log.info("extension missing since \(ProtocolDate.string(since))")
+            enqueue(
+                DeviceEvent(
+                    type: .extensionMissing, at: now, sessionID: lifecycle.sessionID,
+                    data: ["since": .string(ProtocolDate.string(since))]))
+        case .ok:
+            Log.info("extension back")
+            enqueue(
+                DeviceEvent(
+                    type: .extensionOK, at: now, sessionID: lifecycle.sessionID,
+                    data: ["version": .string(hub.newestVersion ?? "")]))
+        case nil:
+            break
         }
-        let lastGood = hub.lastFocusedReportAt
-        if let since = extensionMissingSince {
-            if let lastGood, lastGood > since {
-                extensionMissingSince = nil
-                enqueue(
-                    DeviceEvent(
-                        type: .extensionOK, at: now, sessionID: lifecycle.sessionID,
-                        data: ["version": .string(hub.newestVersion ?? "")]))
-                kickUpload()
-                onStateChange?()
-            }
-        } else if let front = chromeFrontSince {
-            let start = max(front, lastGood ?? .distantPast)
-            if now.timeIntervalSince(start) >= timing.extensionMissingSeconds {
-                extensionMissingSince = now
-                enqueue(
-                    DeviceEvent(
-                        type: .extensionMissing, at: now, sessionID: lifecycle.sessionID,
-                        data: ["since": .string(ProtocolDate.string(start))]))
-                kickUpload()
-                onStateChange?()
-            }
+        if change != nil {
+            kickUpload()
+            onStateChange?()
         }
-        let wanted = watched && extensionMissingSince != nil && now >= extensionSnoozedUntil
+        let wanted = watched && extensionHealth.isMissing && now >= extensionSnoozedUntil
         if wanted != extensionOverlayWanted {
             extensionOverlayWanted = wanted
             refreshOverlay()

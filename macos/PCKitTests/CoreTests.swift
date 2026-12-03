@@ -324,3 +324,35 @@ final class InstallerTests: XCTestCase {
         XCTAssertNil(inst.installedVersion)
     }
 }
+
+final class ExtensionHealthTests: XCTestCase {
+    func testMissingAfterThresholdThenOK() {
+        var h = ExtensionHealth()
+        XCTAssertNil(h.update(chromeWatched: true, lastFocusedReport: nil, now: t0, threshold: 20))
+        XCTAssertNil(h.update(chromeWatched: true, lastFocusedReport: nil, now: t0 + 19, threshold: 20))
+        XCTAssertEqual(
+            h.update(chromeWatched: true, lastFocusedReport: nil, now: t0 + 20, threshold: 20), .missing(since: t0))
+        XCTAssertTrue(h.isMissing)
+        XCTAssertNil(h.update(chromeWatched: false, lastFocusedReport: nil, now: t0 + 30, threshold: 20))
+        XCTAssertTrue(h.isMissing, "stays missing while Chrome is in the background")
+        XCTAssertEqual(h.update(chromeWatched: false, lastFocusedReport: t0 + 31, now: t0 + 31, threshold: 20), .ok)
+        XCTAssertFalse(h.isMissing)
+    }
+
+    func testRecentReportKeepsOK() {
+        var h = ExtensionHealth()
+        _ = h.update(chromeWatched: true, lastFocusedReport: nil, now: t0, threshold: 20)
+        XCTAssertNil(h.update(chromeWatched: true, lastFocusedReport: t0 + 15, now: t0 + 30, threshold: 20))
+        XCTAssertEqual(
+            h.update(chromeWatched: true, lastFocusedReport: t0 + 15, now: t0 + 35, threshold: 20),
+            .missing(since: t0 + 15))
+    }
+
+    func testChromeInBackgroundResetsTimer() {
+        var h = ExtensionHealth()
+        _ = h.update(chromeWatched: true, lastFocusedReport: nil, now: t0, threshold: 20)
+        _ = h.update(chromeWatched: false, lastFocusedReport: nil, now: t0 + 10, threshold: 20)
+        XCTAssertNil(h.update(chromeWatched: true, lastFocusedReport: nil, now: t0 + 25, threshold: 20))
+        XCTAssertNotNil(h.update(chromeWatched: true, lastFocusedReport: nil, now: t0 + 45, threshold: 20))
+    }
+}
