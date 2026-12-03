@@ -40,6 +40,26 @@ All data is in `deploy/data/` (the container volume `/data`): the database, the 
 
 The container listens on port 8787 on all interfaces. If the proxy runs on the same host, you can change the port line in `deploy/docker-compose.yml` to `"127.0.0.1:8787:8787"`.
 
+### Published image
+
+Each push to `main` that changes `server/`, `web/` or `deploy/` publishes the image to GitHub (workflow `.github/workflows/image.yml`, `linux/amd64` and `linux/arm64`):
+
+| Tag | Content |
+|---|---|
+| `ghcr.io/tubededentifrice/parental-control:latest` | The last build of `main`. |
+| `ghcr.io/tubededentifrice/parental-control:sha-<commit>` | One build. Use it to go back to a version. |
+
+To use it in place of a local build:
+```sh
+docker run -d --name parental-control --restart unless-stopped -p 8787:8787 \
+  --env-file deploy/.env -v "$PWD/deploy/data:/data" \
+  ghcr.io/tubededentifrice/parental-control:latest
+```
+
+To upgrade: `docker pull ghcr.io/tubededentifrice/parental-control:latest`, then remove the container and run the same command again. On Unraid: Docker > **Check for Updates**, then **apply update**. The data stays in `/data`. The server updates the database at start.
+
+If the package is private, run `docker login ghcr.io` first.
+
 ### Reverse proxy
 
 The proxy must:

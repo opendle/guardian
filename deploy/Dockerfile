@@ -23,11 +23,11 @@ ENV UV_COMPILE_BYTECODE=1 \
     PORT=8787
 WORKDIR /app
 COPY server/pyproject.toml server/uv.lock ./
-RUN uv sync --frozen --no-dev --no-install-project
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-install-project
 COPY server/alembic.ini ./
 COPY server/migrations ./migrations
 COPY server/src ./src
-RUN uv sync --frozen --no-dev
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev
 COPY --from=web /src/web/dist /app/web
 VOLUME /data
 EXPOSE 8787
