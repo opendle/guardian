@@ -1,0 +1,208 @@
+"""Device lifecycle → alerts (architecture > Device lifecycle and alerts) and device status."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..clock import fmt_ts, parse_ts
+from ..models import Alert, Device, DeviceEvent, Kid
+from ..push.notify import alert_payload, send
+from ..rules.service import get_settings
+
+if TYPE_CHECKING:
+    from ..state import AppState
+
+LIFECYCLE = ("started", "stopping", "sleep", "wake")
+
+
+def open_alert(db: Session, device: Device, kind: str) -> Alert | None:
+    return db.scalar(
+        select(Alert).where(Alert.device_id == device.id, Alert.kind == kind, Alert.closed_at.is_(None))
+    )
+
+
+def raise_alert(
+    db: Session, device: Device, kind: str, at: datetime, data: dict[str, Any] | None = None
+) -> Alert | None:
+    """Open an alert unless one is open. Returns the new alert."""
+    if open_alert(db, device, kind) is not None:
+        return None
+    a = Alert(device_id=device.id, kind=kind, opened_at=at, data=data or {})
+    db.add(a)
+    db.flush()
+    return a
+
+
+def event_alert(db: Session, device: Device, kind: str, at: datetime, data: dict[str, Any]) -> Alert:
+    a = Alert(device_id=device.id, kind=kind, opened_at=at, closed_at=at, data=data)
+    db.add(a)
+    db.flush()
+    return a
+
+
+def close_alert(db: Session, device: Device, kind: str, at: datetime) -> Alert | None:
+    a = open_alert(db, device, kind)
+    if a is not None:
+        a.closed_at = max(at, a.opened_at)
+    return a
+
+
+def apply_event(db: Session, device: Device, ev: DeviceEvent) -> list[Alert]:
+    """Update device and alerts for one new event. Returns alerts to notify (if still open later)."""
+    data = ev.data or {}
+    out: list[Alert] = []
+    if ev.type == "started":
+        prev_boot = device.boot_time
+        device.session_id = ev.session_id or device.session_id
+        if isinstance(data.get("client_version"), str):
+            device.client_version = data["client_version"]
+        if isinstance(data.get("os_version"), str):
+            device.os_version = data["os_version"]
+        boot = _ts(data.get("boot_time"))
+        if boot is not None:
+            device.boot_time = boot
+        close_alert(db, device, "quit", ev.at)
+        prev = data.get("previous_run") or {}
+        if prev.get("clean_exit") is False:
+            same_boot = (
+                boot is not None and prev_boot is not None and abs((boot - prev_boot).total_seconds()) < 5
+            )
+            out.append(
+                event_alert(
+                    db,
+                    device,
+                    "killed",
+                    ev.at,
+                    {"same_boot": same_boot, "last_alive_at": prev.get("last_alive_at")},
+                )
+            )
+    elif ev.type == "stopping":
+        if data.get("reason") in ("quit", "signal"):
+            a = raise_alert(db, device, "quit", ev.at, {"reason": data.get("reason")})
+            if a:
+                out.append(a)
+    elif ev.type == "extension_missing":
+        a = raise_alert(db, device, "extension_missing", ev.at, {"since": data.get("since")})
+        if a:
+            out.append(a)
+    elif ev.type == "extension_ok":
+        close_alert(db, device, "extension_missing", ev.at)
+        if isinstance(data.get("version"), str):
+            device.extension_version = data["version"]
+    elif ev.type == "unpair":
+        device.token_hash = None
+        for kind in ("quit", "silent", "extension_missing"):
+            close_alert(db, device, kind, ev.at)
+        out.append(event_alert(db, device, "unpaired", ev.at, {}))
+    return out
+
+
+def notify_alerts(st: AppState, db: Session, alerts: list[Alert]) -> None:
+    settings = get_settings(db)
+    now = st.clock.now()
+    for a in alerts:
+        device = db.get(Device, a.device_id)
+        if device is None:
+            continue
+        kid = db.get(Kid, device.kid_id)
+        if kid is None:
+            continue
+        still = a.closed_at is None or a.kind in ("killed", "unpaired")
+        if not still:
+            continue
+        st.hub.publish(
+            "parents",
+            "alert",
+            {
+                "id": a.id,
+                "kid_id": kid.id,
+                "device_id": device.id,
+                "device_name": device.name,
+                "kind": a.kind,
+                "opened_at": fmt_ts(a.opened_at),
+                "closed_at": fmt_ts(a.closed_at) if a.closed_at else None,
+            },
+        )
+        if settings.notify_device_alerts and a.notified_at is None:
+            a.notified_at = now
+            send(st, alert_payload(a, device, kid))
+
+
+def last_lifecycle(db: Session, device_id: str) -> DeviceEvent | None:
+    return db.scalar(
+        select(DeviceEvent)
+        .where(DeviceEvent.device_id == device_id, DeviceEvent.type.in_(LIFECYCLE))
+        .order_by(DeviceEvent.at.desc())
+        .limit(1)
+    )
+
+
+def device_status(db: Session, d: Device, now: datetime, silent_after_minutes: int) -> str:
+    """pairing | online | asleep | off | stopped | silent | unpaired | revoked"""
+    if d.revoked_at is not None:
+        return "revoked"
+    if d.token_hash is None:
+        return "pairing" if d.paired_at is None else "unpaired"
+    if open_alert(db, d, "quit") is not None:
+        return "stopped"
+    ev = last_lifecycle(db, d.id)
+    seen = d.last_seen_at
+    if (
+        ev is not None
+        and ev.type in ("stopping", "sleep")
+        and (seen is None or ev.at >= seen - timedelta(seconds=2))
+    ):
+        return "asleep" if ev.type == "sleep" else "off"
+    if seen is not None and now - seen <= timedelta(minutes=silent_after_minutes):
+        return "online"
+    return "silent" if d.paired_at else "pairing"
+
+
+def check_silent(st: AppState, db: Session) -> None:
+    """Open `silent` alerts for paired devices without heartbeat (maintenance loop)."""
+    settings = get_settings(db)
+    now = st.clock.now()
+    limit = now - timedelta(minutes=settings.silent_after_minutes)
+    devices = db.scalars(
+        select(Device).where(
+            Device.token_hash.is_not(None),
+            Device.revoked_at.is_(None),
+            Device.last_seen_at.is_not(None),
+            Device.last_seen_at < limit,
+        )
+    ).all()
+    new: list[Alert] = []
+    for d in devices:
+        ev = last_lifecycle(db, d.id)
+        if (
+            ev is not None
+            and ev.type in ("stopping", "sleep")
+            and d.last_seen_at
+            and ev.at >= d.last_seen_at - timedelta(seconds=2)
+        ):
+            continue
+        a = raise_alert(
+            db,
+            d,
+            "silent",
+            d.last_seen_at or now,
+            {"last_seen_at": fmt_ts(d.last_seen_at) if d.last_seen_at else None},
+        )
+        if a:
+            new.append(a)
+    if new:
+        db.flush()
+        notify_alerts(st, db, new)
+
+
+def _ts(v: Any) -> datetime | None:
+    if not isinstance(v, str):
+        return None
+    try:
+        return parse_ts(v)
+    except ValueError:
+        return None

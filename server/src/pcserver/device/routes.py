@@ -1,0 +1,653 @@
+"""Device protocol v1 (docs/device-protocol.md)."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from collections import defaultdict, deque
+from collections.abc import AsyncIterator
+from datetime import datetime, timedelta
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+
+from ..clock import fmt_ts, parse_ts
+from ..db import session_scope
+from ..errors import ApiError, ErrorResponse, bad_request, not_found
+from ..hub import HubEvent, device_channel
+from ..models import AccessRequest, ChallengeResponse, Check, Device, DeviceEvent, Grant, Kid, Segment
+from ..push.notify import access_request_payload, challenge_payload, send
+from ..rules.check import run_check
+from ..rules.service import get_settings
+from ..security import new_token, normalize_pairing_code, sha256
+from ..state import AppState, get_db, get_state
+from ..subjects import SubjectIn, to_info, upsert_subject
+from .alerts import apply_event, close_alert, notify_alerts
+
+router = APIRouter(
+    prefix="/api/device/v1",
+    tags=["device"],
+    responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse}},
+)
+
+REQUEST_TTL = timedelta(minutes=60)
+CHALLENGE_DEBOUNCE = timedelta(minutes=10)
+
+
+class In(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+
+# Auth
+
+
+def _lookup_device(db: Session, request: Request) -> Device:
+    auth = request.headers.get("authorization", "")
+    if not auth.lower().startswith("bearer "):
+        raise ApiError(401, "device_unknown", "Missing device token.")
+    d = db.scalar(select(Device).where(Device.token_hash == sha256(auth[7:].strip())))
+    if d is None:
+        raise ApiError(401, "device_unknown", "Unknown device.")
+    if d.revoked_at is not None:
+        raise ApiError(401, "device_revoked", "This device was removed.")
+    return d
+
+
+def current_device(request: Request, db: Session = Depends(get_db)) -> Device:
+    """Device bound to the request session `db` (sync routes)."""
+    return _lookup_device(db, request)
+
+
+def detached_device(request: Request) -> Device:
+    """Device loaded in a short session (async and streaming routes: no session held)."""
+    st: AppState = request.app.state.pc
+    with session_scope(st.sessions) as db:
+        return _lookup_device(db, request)
+
+
+def skew(st: AppState, sent_at: str | None) -> timedelta:
+    """Offset to add to client times when the client clock is off by more than 5 s."""
+    if not sent_at:
+        return timedelta(0)
+    try:
+        off = st.clock.now() - parse_ts(sent_at)
+    except ValueError:
+        return timedelta(0)
+    return off if abs(off) > timedelta(seconds=5) else timedelta(0)
+
+
+def client_ts(value: str, off: timedelta) -> datetime:
+    try:
+        return parse_ts(value) + off
+    except ValueError as e:
+        raise bad_request(f"invalid time {value!r}") from e
+
+
+def subject_info(s: SubjectIn) -> Any:
+    try:
+        return to_info(s)
+    except ValueError as e:
+        raise bad_request(str(e)) from e
+
+
+# Pairing
+
+
+class PairIn(In):
+    code: str = Field(max_length=40)
+    platform: str = Field(default="macos", max_length=20)
+    os_version: str | None = Field(default=None, max_length=40)
+    client_version: str | None = Field(default=None, max_length=40)
+    hardware_model: str | None = Field(default=None, max_length=60)
+
+
+class KidRef(BaseModel):
+    id: str
+    name: str
+
+
+class PairOut(BaseModel):
+    device_id: str
+    device_token: str
+    device_name: str
+    kid: KidRef
+    server_time: str
+
+
+class _RateLimiter:
+    def __init__(self, limit: int, window: float) -> None:
+        self.limit, self.window = limit, window
+        self.hits: dict[str, deque[float]] = defaultdict(deque)
+
+    def blocked(self, key: str) -> float:
+        q = self.hits[key]
+        now = time.monotonic()
+        while q and q[0] < now - self.window:
+            q.popleft()
+        return (q[0] + self.window - now) if len(q) >= self.limit else 0.0
+
+    def hit(self, key: str) -> None:
+        self.hits[key].append(time.monotonic())
+
+
+pair_limiter = _RateLimiter(10, 600)
+
+
+@router.post(
+    "/pair", response_model=PairOut, responses={404: {"model": ErrorResponse}, 429: {"model": ErrorResponse}}
+)
+def pair(
+    body: PairIn, request: Request, st: AppState = Depends(get_state), db: Session = Depends(get_db)
+) -> PairOut:
+    ip = request.client.host if request.client else "?"
+    wait = pair_limiter.blocked(ip)
+    if wait:
+        raise ApiError(429, "rate_limited", "Too many attempts.", {"Retry-After": str(int(wait) + 1)})
+    now = st.clock.now()
+    code = normalize_pairing_code(body.code)
+    d = db.scalar(select(Device).where(Device.pairing_code_hash == sha256(code))) if len(code) == 8 else None
+    if d is None or d.pairing_expires_at is None or d.pairing_expires_at < now:
+        pair_limiter.hit(ip)
+        raise ApiError(404, "code_invalid", "This code is not valid or has expired.")
+    token = new_token("dt_")
+    d.token_hash = sha256(token)
+    d.pairing_code_hash = None
+    d.pairing_expires_at = None
+    d.paired_at = now
+    d.revoked_at = None
+    d.platform = body.platform
+    d.os_version = body.os_version
+    d.client_version = body.client_version
+    d.hardware_model = body.hardware_model
+    d.last_seen_at = now
+    kid = db.get(Kid, d.kid_id)
+    assert kid is not None
+    db.commit()
+    st.hub.publish("parents", "device", {"device_id": d.id, "kid_id": kid.id, "status": "paired"})
+    return PairOut(
+        device_id=d.id,
+        device_token=token,
+        device_name=d.name,
+        kid=KidRef(id=kid.id, name=kid.name),
+        server_time=fmt_ts(now),
+    )
+
+
+# Config
+
+
+class DeviceRef(BaseModel):
+    id: str
+    name: str
+
+
+class Timing(BaseModel):
+    heartbeat_seconds: int = 60
+    segment_flush_seconds: int = 15
+    idle_seconds: int = 120
+    extension_missing_seconds: int = 20
+    check_timeout_seconds: int = 12
+    pending_ui_delay_ms: int = 400
+    max_ttl_seconds: int = 900
+    stale_cache_max_seconds: int = 86400
+
+
+class ConfigOut(BaseModel):
+    config_version: int
+    device: DeviceRef
+    kid: KidRef
+    timing: Timing
+    offline_default_action: Literal["allow", "block", "challenge"]
+
+
+@router.get("/config", response_model=ConfigOut)
+def config(device: Device = Depends(current_device), db: Session = Depends(get_db)) -> ConfigOut:
+    s = get_settings(db)
+    kid = db.get(Kid, device.kid_id)
+    assert kid is not None
+    offline = (
+        s.offline_default_action
+        if s.offline_default_action in ("allow", "block", "challenge")
+        else "challenge"
+    )
+    return ConfigOut(
+        config_version=s.config_version,
+        device=DeviceRef(id=device.id, name=device.name),
+        kid=KidRef(id=kid.id, name=kid.name),
+        timing=Timing(idle_seconds=s.idle_seconds, extension_missing_seconds=s.extension_missing_seconds),
+        offline_default_action=offline,  # type: ignore[arg-type]
+    )
+
+
+# Check
+
+
+class CheckIn(In):
+    subject: SubjectIn
+    sent_at: str | None = None
+
+
+class CheckOut(BaseModel):
+    check_id: str | None
+    subject_key: str
+    decision: Literal["allow", "block", "challenge"]
+    source: Literal["rule", "llm", "default", "grant"]
+    reason: str | None
+    ttl_seconds: int
+    llm_pending: bool
+
+
+@router.post("/check", response_model=CheckOut)
+async def check(body: CheckIn, request: Request, device: Device = Depends(detached_device)) -> CheckOut:
+    st: AppState = request.app.state.pc
+    info = subject_info(body.subject)
+    r = await run_check(st, device.kid_id, device.id, info)
+    return CheckOut(
+        check_id=r.check_id,
+        subject_key=r.subject_key,
+        decision=r.decision,  # type: ignore[arg-type]
+        source=r.source,  # type: ignore[arg-type]
+        reason=r.reason,
+        ttl_seconds=r.ttl_seconds,
+        llm_pending=r.llm_pending,
+    )
+
+
+# Usage
+
+
+class SegmentIn(In):
+    id: str = Field(min_length=1, max_length=36)
+    subject: SubjectIn
+    started_at: str
+    ended_at: str
+    open: bool = False
+
+
+class UsageIn(In):
+    sent_at: str | None = None
+    segments: list[SegmentIn] = Field(max_length=1000)
+
+
+class Accepted(BaseModel):
+    accepted: int
+
+
+@router.post("/usage", response_model=Accepted)
+def usage(
+    body: UsageIn,
+    st: AppState = Depends(get_state),
+    device: Device = Depends(current_device),
+    db: Session = Depends(get_db),
+) -> Accepted:
+    now = st.clock.now()
+    off = skew(st, body.sent_at)
+    n = 0
+    for seg in body.segments:
+        info = subject_info(seg.subject)
+        a, b = client_ts(seg.started_at, off), client_ts(seg.ended_at, off)
+        b = min(b, now + timedelta(seconds=5))
+        if b < a:
+            continue
+        srow = upsert_subject(db, info, b)
+        row = db.get(Segment, seg.id)
+        if row is None:
+            db.add(
+                Segment(
+                    id=seg.id,
+                    device_id=device.id,
+                    kid_id=device.kid_id,
+                    subject_id=srow.id,
+                    started_at=a,
+                    ended_at=b,
+                    open=seg.open,
+                    updated_at=now,
+                )
+            )
+        elif row.device_id == device.id:
+            row.ended_at = max(row.ended_at, b)
+            row.started_at = min(row.started_at, a)
+            row.open = row.open and seg.open
+            row.updated_at = now
+        else:
+            continue
+        n += 1
+    db.commit()
+    if n:
+        st.hub.publish("parents", "activity", {"kid_id": device.kid_id, "device_id": device.id})
+    return Accepted(accepted=n)
+
+
+# Challenge responses
+
+
+class ChallengeIn(In):
+    id: str = Field(min_length=1, max_length=36)
+    check_id: str | None = None
+    subject: SubjectIn
+    choice: Literal["continue", "go_back"]
+    at: str
+    sent_at: str | None = None
+
+
+@router.post("/challenge-responses", status_code=204, response_class=Response)
+def challenge_response(
+    body: ChallengeIn,
+    st: AppState = Depends(get_state),
+    device: Device = Depends(current_device),
+    db: Session = Depends(get_db),
+) -> Response:
+    if db.get(ChallengeResponse, body.id) is not None:
+        return Response(status_code=204)
+    now = st.clock.now()
+    at = client_ts(body.at, skew(st, body.sent_at))
+    srow = upsert_subject(db, subject_info(body.subject), now)
+    recent = db.scalar(
+        select(ChallengeResponse.id).where(
+            ChallengeResponse.kid_id == device.kid_id,
+            ChallengeResponse.subject_id == srow.id,
+            ChallengeResponse.choice == "continue",
+            ChallengeResponse.at > at - CHALLENGE_DEBOUNCE,
+        )
+    )
+    cr = ChallengeResponse(
+        id=body.id,
+        check_id=body.check_id,
+        device_id=device.id,
+        kid_id=device.kid_id,
+        subject_id=srow.id,
+        choice=body.choice,
+        at=at,
+    )
+    db.add(cr)
+    db.commit()
+    st.hub.publish(
+        "parents",
+        "challenge",
+        {
+            "id": cr.id,
+            "kid_id": device.kid_id,
+            "subject_key": srow.key,
+            "choice": body.choice,
+            "at": fmt_ts(at),
+        },
+    )
+    if body.choice == "continue" and recent is None and get_settings(db).notify_challenge_continue:
+        reason = None
+        if body.check_id:
+            c = db.get(Check, body.check_id)
+            reason = c.reason if c else None
+        kid = db.get(Kid, device.kid_id)
+        assert kid is not None
+        send(st, challenge_payload(kid, srow, reason))
+    return Response(status_code=204)
+
+
+# Access requests
+
+
+class AccessRequestIn(In):
+    id: str = Field(min_length=1, max_length=36)
+    check_id: str | None = None
+    subject: SubjectIn
+    message: str | None = Field(default=None, max_length=300)
+
+
+class AccessRequestCreated(BaseModel):
+    request_id: str
+    status: Literal["pending", "approved", "denied", "expired"]
+    expires_at: str
+
+
+class GrantScope(BaseModel):
+    kind: Literal["subject", "app", "domain", "youtube_channel", "group"]
+    value: str
+    label: str
+
+
+class GrantOut(BaseModel):
+    ends_at: str
+    scope: GrantScope
+
+
+class AccessRequestOut(BaseModel):
+    request_id: str
+    status: Literal["pending", "approved", "denied", "expired"]
+    grant: GrantOut | None = None
+
+
+def grant_out(g: Grant | None) -> GrantOut | None:
+    if g is None:
+        return None
+    return GrantOut(
+        ends_at=fmt_ts(g.ends_at),
+        scope=GrantScope(kind=g.scope_kind, value=g.scope_value, label=g.label),  # type: ignore[arg-type]
+    )
+
+
+def request_out(db: Session, r: AccessRequest) -> AccessRequestOut:
+    g = db.get(Grant, r.grant_id) if r.grant_id else None
+    return AccessRequestOut(request_id=r.id, status=r.status, grant=grant_out(g))  # type: ignore[arg-type]
+
+
+def expire_if_due(r: AccessRequest, now: datetime) -> bool:
+    if r.status == "pending" and r.expires_at <= now:
+        r.status = "expired"
+        r.resolved_at = r.expires_at
+        return True
+    return False
+
+
+@router.post("/access-requests", status_code=201, response_model=AccessRequestCreated)
+def create_access_request(
+    body: AccessRequestIn,
+    st: AppState = Depends(get_state),
+    device: Device = Depends(current_device),
+    db: Session = Depends(get_db),
+) -> AccessRequestCreated:
+    now = st.clock.now()
+    r = db.get(AccessRequest, body.id)
+    if r is None:
+        srow = upsert_subject(db, subject_info(body.subject), now)
+        r = AccessRequest(
+            id=body.id,
+            kid_id=device.kid_id,
+            device_id=device.id,
+            subject_id=srow.id,
+            check_id=body.check_id,
+            message=(body.message or "").strip() or None,
+            status="pending",
+            created_at=now,
+            expires_at=now + REQUEST_TTL,
+        )
+        db.add(r)
+        db.commit()
+        db.refresh(r)
+        kid = db.get(Kid, device.kid_id)
+        assert kid is not None
+        st.hub.publish("parents", "request", {"request_id": r.id, "kid_id": kid.id, "status": "pending"})
+        send(st, access_request_payload(r, kid))
+    elif r.device_id != device.id:
+        raise not_found()
+    else:
+        if expire_if_due(r, now):
+            db.commit()
+    return AccessRequestCreated(request_id=r.id, status=r.status, expires_at=fmt_ts(r.expires_at))  # type: ignore[arg-type]
+
+
+@router.get(
+    "/access-requests/{request_id}",
+    response_model=AccessRequestOut,
+    responses={404: {"model": ErrorResponse}},
+)
+def get_access_request(
+    request_id: str,
+    st: AppState = Depends(get_state),
+    device: Device = Depends(current_device),
+    db: Session = Depends(get_db),
+) -> AccessRequestOut:
+    r = db.get(AccessRequest, request_id)
+    if r is None or r.kid_id != device.kid_id:
+        raise not_found("Unknown request.")
+    if expire_if_due(r, st.clock.now()):
+        db.commit()
+    return request_out(db, r)
+
+
+# Heartbeat
+
+
+class ExtensionState(In):
+    status: Literal["ok", "missing", "unknown"] = "unknown"
+    version: str | None = None
+    instances: int | None = None
+
+
+class HeartbeatState(In):
+    screen: Literal["active", "locked", "asleep"] | None = None
+    idle: bool | None = None
+    subject_key: str | None = None
+    extension: ExtensionState | None = None
+    queue_length: int | None = None
+
+
+class HeartbeatIn(In):
+    sent_at: str | None = None
+    session_id: str | None = None
+    state: HeartbeatState = Field(default_factory=HeartbeatState)
+
+
+class HeartbeatOut(BaseModel):
+    server_time: str
+    config_version: int
+
+
+@router.post("/heartbeat", response_model=HeartbeatOut)
+def heartbeat(
+    body: HeartbeatIn,
+    st: AppState = Depends(get_state),
+    device: Device = Depends(current_device),
+    db: Session = Depends(get_db),
+) -> HeartbeatOut:
+    now = st.clock.now()
+    was_silent = close_alert(db, device, "silent", now) is not None
+    device.last_seen_at = now
+    device.last_state = body.state.model_dump(exclude_none=True)
+    if body.session_id:
+        device.session_id = body.session_id
+    if body.state.extension and body.state.extension.version:
+        device.extension_version = body.state.extension.version
+    s = get_settings(db)
+    db.commit()
+    if was_silent:
+        st.hub.publish(
+            "parents", "device", {"device_id": device.id, "kid_id": device.kid_id, "status": "online"}
+        )
+    return HeartbeatOut(server_time=fmt_ts(now), config_version=s.config_version)
+
+
+# Events
+
+
+class EventIn(In):
+    id: str = Field(min_length=1, max_length=36)
+    type: str = Field(max_length=30)
+    at: str
+    session_id: str | None = None
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
+class EventsIn(In):
+    sent_at: str | None = None
+    events: list[EventIn] = Field(max_length=1000)
+
+
+@router.post("/events", response_model=Accepted)
+def events(
+    body: EventsIn,
+    st: AppState = Depends(get_state),
+    device: Device = Depends(current_device),
+    db: Session = Depends(get_db),
+) -> Accepted:
+    now = st.clock.now()
+    off = skew(st, body.sent_at)
+    new: list[DeviceEvent] = []
+    n = 0
+    for e in body.events:
+        n += 1
+        if db.get(DeviceEvent, e.id) is not None:
+            continue
+        ev = DeviceEvent(
+            id=e.id,
+            device_id=device.id,
+            session_id=e.session_id or "",
+            type=e.type,
+            at=client_ts(e.at, off),
+            received_at=now,
+            data=e.data,
+        )
+        db.add(ev)
+        new.append(ev)
+    db.flush()
+    alerts = []
+    for ev in sorted(new, key=lambda x: x.at):
+        alerts.extend(apply_event(db, device, ev))
+    db.flush()
+    notify_alerts(st, db, alerts)
+    db.commit()
+    if new:
+        st.hub.publish("parents", "device", {"device_id": device.id, "kid_id": device.kid_id})
+    return Accepted(accepted=n)
+
+
+# Stream
+
+
+@router.get(
+    "/stream",
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "content": {"text/event-stream": {}},
+            "description": "SSE: hello, invalidate_cache, config_changed, request_resolved, unpaired",
+        }
+    },
+)
+async def stream(request: Request, device: Device = Depends(detached_device)) -> StreamingResponse:
+    st: AppState = request.app.state.pc
+    device_id = device.id
+
+    def version() -> int:
+        with session_scope(st.sessions) as db:
+            return get_settings(db).config_version
+
+    cv = await run_in_threadpool(version)
+    ch = device_channel(device_id)
+    q = st.hub.subscribe(ch)
+
+    async def gen() -> AsyncIterator[str]:
+        try:
+            yield "retry: 1000\n\n"
+            yield HubEvent("hello", {"config_version": cv, "server_time": fmt_ts(st.clock.now())}).sse()
+            while True:
+                try:
+                    ev = await asyncio.wait_for(q.get(), st.sse_ping_seconds)
+                except TimeoutError:
+                    yield ": ping\n\n"
+                    continue
+                yield ev.sse()
+                if ev.event == "unpaired":
+                    return
+        finally:
+            st.hub.unsubscribe(ch, q)
+
+    return StreamingResponse(
+        gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

@@ -1,28 +1,44 @@
-# server tasks. Owner: server agent. Replace the placeholder recipes with real ones.
-# Keep these target names: the root Makefile calls them.
+# server tasks. Owner: server agent. The root Makefile calls: setup dev test lint fmt build.
 
-.PHONY: setup dev test test-llm lint fmt build openapi
+.PHONY: setup dev test test-llm lint fmt build openapi demo invite
+
+export DATA_DIR ?= $(CURDIR)/.data
+export PC_DEV ?= 1
 
 setup:
-	@echo "server: setup not implemented yet"
+	uv sync
 
+# Migrations + seed run at app start. Reads ../.env (LLM_*). PUBLIC_URL = Vite origin.
 dev:
-	@echo "server: dev not implemented yet"
+	PUBLIC_URL=$${PUBLIC_URL:-http://localhost:5173} uv run uvicorn pcserver.main:factory --factory --reload \
+		--reload-dir src --host 127.0.0.1 --port 8787 --proxy-headers --forwarded-allow-ips '*'
 
 test:
-	@echo "server: test not implemented yet"
+	uv run pytest
+
+# Live LLM tests: real calls with the key in ../.env.
+test-llm:
+	uv run pytest -m live -s
 
 lint:
-	@echo "server: lint not implemented yet"
+	uv run ruff check
+	uv run ruff format --check
+	uv run pyright
 
 fmt:
-	@echo "server: fmt not implemented yet"
+	uv run ruff format
+	uv run ruff check --fix
 
 build:
-	@echo "server: build not implemented yet"
+	uv sync --frozen
+	uv run python -c "import pcserver.app"
 
 openapi:
-	@echo "server: openapi not implemented yet"
+	PC_NO_DOTENV=1 uv run python -m pcserver.export_openapi openapi.json
 
-test-llm:
-	@echo "server: test-llm not implemented yet"
+# Dev data: demo kids and a week of activity in .data (delete .data to start over).
+demo:
+	uv run pc-admin demo-seed
+
+invite:
+	PUBLIC_URL=$${PUBLIC_URL:-http://localhost:5173} uv run pc-admin invite --name "$${NAME:-Parent}"

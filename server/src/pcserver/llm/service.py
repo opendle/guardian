@@ -1,0 +1,181 @@
+"""LLM step: cache, shared in-flight calls, wait budget, late answers."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, Protocol
+
+from sqlalchemy import select
+from starlette.concurrency import run_in_threadpool
+
+from ..db import session_scope
+from ..models import Device, Kid, LlmAnswer
+from ..rules import timeutil
+from ..rules.service import get_settings, tz_of
+from ..security import sha256
+from ..subjects import SubjectInfo
+from .client import LlmDecision
+from .context import age_on, build_payload
+from .prompt import PROMPT_VERSION
+
+if TYPE_CHECKING:
+    from ..state import AppState
+
+log = logging.getLogger(__name__)
+
+
+class DecisionClient(Protocol):
+    model: str
+
+    async def decide(self, payload: dict[str, Any]) -> LlmDecision: ...
+
+
+@dataclass
+class LlmResult:
+    decision: str
+    kid_reason: str
+    parent_note: str
+    expires_at: datetime
+    cache_hit: bool
+    model: str
+    latency_ms: int
+
+
+class LlmUnavailable(Exception):
+    pass
+
+
+Key = tuple[str, str, str]
+
+
+class LlmService:
+    def __init__(self, client: DecisionClient | None, max_concurrency: int = 4) -> None:
+        self.client = client
+        self.inflight: dict[Key, asyncio.Task[LlmResult]] = {}
+        self.pending: set[Key] = set()
+        self._sem: asyncio.Semaphore | None = None
+        self._max = max_concurrency
+
+    @property
+    def configured(self) -> bool:
+        return self.client is not None
+
+    def _instructions_hash(self, kid: Kid, global_instructions: str, today: Any) -> str:
+        model = self.client.model if self.client else ""
+        parts = [
+            PROMPT_VERSION,
+            model,
+            str(age_on(kid.birthdate, today)),
+            kid.instructions or "",
+            global_instructions,
+        ]
+        return sha256("\x1f".join(parts))
+
+    async def decide(
+        self, st: AppState, kid_id: str, subject: SubjectInfo, groups: list[str]
+    ) -> LlmResult | None:
+        """Cached or fresh answer; None when the LLM did not answer within the wait budget or failed."""
+        if self.client is None:
+            raise LlmUnavailable
+
+        def prepare() -> tuple[LlmResult | None, Key, dict[str, Any], datetime, float]:
+            now = st.clock.now()
+            with session_scope(st.sessions) as db:
+                kid = db.get(Kid, kid_id)
+                if kid is None:
+                    raise LlmUnavailable
+                settings = get_settings(db)
+                tz = tz_of(db)
+                ih = self._instructions_hash(kid, settings.global_instructions, now.astimezone(tz).date())
+                key: Key = (kid_id, subject.key, ih)
+                row = db.scalar(
+                    select(LlmAnswer).where(
+                        LlmAnswer.kid_id == kid_id,
+                        LlmAnswer.subject_key == subject.key,
+                        LlmAnswer.instructions_hash == ih,
+                    )
+                )
+                if row is not None and row.expires_at > now:
+                    hit = LlmResult(
+                        row.decision,
+                        row.kid_reason,
+                        row.parent_note,
+                        row.expires_at,
+                        True,
+                        row.model,
+                        row.latency_ms,
+                    )
+                    return hit, key, {}, row.expires_at, 0
+                payload = build_payload(db, kid, subject, groups, settings.global_instructions, now, tz)
+                return (
+                    None,
+                    key,
+                    payload,
+                    timeutil.next_local_midnight(now, tz),
+                    float(settings.llm_wait_seconds),
+                )
+
+        hit, key, payload, expires, wait = await run_in_threadpool(prepare)
+        if hit is not None:
+            return hit
+        task = self.inflight.get(key)
+        if task is None:
+            task = st.spawn(self._run(st, key, payload, expires))
+            self.inflight[key] = task
+        try:
+            return await asyncio.wait_for(asyncio.shield(task), wait)
+        except TimeoutError:
+            self.pending.add(key)
+            return None
+        except Exception as e:
+            log.warning("LLM call failed: %s", type(e).__name__)
+            return None
+
+    async def _run(self, st: AppState, key: Key, payload: dict[str, Any], expires: datetime) -> LlmResult:
+        assert self.client is not None
+        if self._sem is None:
+            self._sem = asyncio.Semaphore(self._max)
+        try:
+            async with self._sem:
+                d = await self.client.decide(payload)
+
+            def store() -> list[str]:
+                with session_scope(st.sessions) as db:
+                    kid_id, subject_key, ih = key
+                    row = db.scalar(
+                        select(LlmAnswer).where(
+                            LlmAnswer.kid_id == kid_id,
+                            LlmAnswer.subject_key == subject_key,
+                            LlmAnswer.instructions_hash == ih,
+                        )
+                    )
+                    if row is None:
+                        row = LlmAnswer(kid_id=kid_id, subject_key=subject_key, instructions_hash=ih)
+                        db.add(row)
+                    row.decision = d.decision
+                    row.kid_reason = d.kid_reason
+                    row.parent_note = d.parent_note
+                    row.model = d.model
+                    row.latency_ms = d.latency_ms
+                    row.created_at = st.clock.now()
+                    row.expires_at = expires
+                    return list(
+                        db.scalars(
+                            select(Device.id).where(Device.kid_id == kid_id, Device.revoked_at.is_(None))
+                        )
+                    )
+
+            device_ids = await run_in_threadpool(store)
+            if key in self.pending:
+                self.pending.discard(key)
+                for did in device_ids:
+                    st.hub.publish(f"device:{did}", "invalidate_cache", {"keys": [key[1]]})
+            return LlmResult(d.decision, d.kid_reason, d.parent_note, expires, False, d.model, d.latency_ms)
+        except Exception:
+            self.pending.discard(key)
+            raise
+        finally:
+            self.inflight.pop(key, None)

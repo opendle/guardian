@@ -1,0 +1,90 @@
+"""Periodic maintenance: silent devices, request expiry, retention."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import timedelta
+
+from sqlalchemy import delete, select
+from starlette.concurrency import run_in_threadpool
+
+from .db import session_scope
+from .device.alerts import check_silent
+from .hub import device_channel
+from .models import (
+    AccessRequest,
+    Alert,
+    AuthSession,
+    ChallengeResponse,
+    Check,
+    Device,
+    DeviceEvent,
+    Invite,
+    LlmAnswer,
+    Segment,
+)
+from .state import AppState
+
+log = logging.getLogger(__name__)
+
+RETENTION = timedelta(days=400)
+
+
+def expire_requests(st: AppState) -> int:
+    now = st.clock.now()
+    with session_scope(st.sessions) as db:
+        rows = db.scalars(
+            select(AccessRequest).where(AccessRequest.status == "pending", AccessRequest.expires_at <= now)
+        ).all()
+        out = []
+        for r in rows:
+            r.status = "expired"
+            r.resolved_at = r.expires_at
+            out.append((r.id, r.kid_id))
+        db.flush()
+        for rid, kid_id in out:
+            for did in db.scalars(
+                select(Device.id).where(Device.kid_id == kid_id, Device.token_hash.is_not(None))
+            ):
+                st.hub.publish(
+                    device_channel(did), "request_resolved", {"request_id": rid, "status": "expired"}
+                )
+            st.hub.publish("parents", "request", {"request_id": rid, "kid_id": kid_id, "status": "expired"})
+        return len(out)
+
+
+def retention(st: AppState) -> None:
+    now = st.clock.now()
+    old = now - RETENTION
+    with session_scope(st.sessions) as db:
+        db.execute(delete(Segment).where(Segment.ended_at < old))
+        db.execute(delete(Check).where(Check.created_at < old))
+        db.execute(delete(DeviceEvent).where(DeviceEvent.at < old))
+        db.execute(delete(ChallengeResponse).where(ChallengeResponse.at < old))
+        db.execute(delete(Alert).where(Alert.opened_at < old, Alert.closed_at.is_not(None)))
+        db.execute(delete(LlmAnswer).where(LlmAnswer.expires_at < now))
+        db.execute(delete(Invite).where(Invite.expires_at < now, Invite.used_at.is_(None)))
+        db.execute(delete(AuthSession).where(AuthSession.expires_at < now))
+        for d in db.scalars(select(Device).where(Device.pairing_expires_at < now)):
+            d.pairing_code_hash = None
+            d.pairing_expires_at = None
+
+
+def tick(st: AppState) -> None:
+    with session_scope(st.sessions) as db:
+        check_silent(st, db)
+    expire_requests(st)
+
+
+async def maintenance_loop(st: AppState, every: float = 30.0) -> None:
+    n = 0
+    while True:
+        try:
+            await run_in_threadpool(tick, st)
+            if n % 2880 == 0:  # about daily
+                await run_in_threadpool(retention, st)
+        except Exception:
+            log.exception("maintenance failed")
+        n += 1
+        await asyncio.sleep(every)

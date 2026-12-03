@@ -1,0 +1,101 @@
+"""Push payloads for parents. Format: `PushPayload` (also in openapi.json components)."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Literal
+
+from pydantic import BaseModel
+
+from ..models import AccessRequest, Alert, Device, Kid, Subject
+from ..subjects import info_from_row
+
+if TYPE_CHECKING:
+    from ..state import AppState
+
+
+class PushAction(BaseModel):
+    action: str
+    title: str
+
+
+class PushPayload(BaseModel):
+    """Web Push message data. The service worker shows `title`/`body`; a tap opens `url`.
+
+    `actions` (not on iOS): `approve:<minutes>` → POST /api/requests/{request_id}/approve {minutes};
+    `deny` → POST /api/requests/{request_id}/deny.
+    """
+
+    type: Literal["access_request", "challenge_continue", "device_alert", "test"]
+    title: str
+    body: str
+    url: str
+    tag: str
+    kid_id: str | None = None
+    request_id: str | None = None
+    device_id: str | None = None
+    actions: list[PushAction] = []
+
+
+def subject_label(s: Subject) -> str:
+    info = info_from_row(s)
+    if info.kind == "app":
+        return info.display_name
+    title = (info.title or "").removesuffix(" - YouTube").strip()
+    ch = info.meta.get("channel_name")
+    if title and ch:
+        return f"{title} ({ch})"
+    return title or info.host or info.url or "Web page"
+
+
+def access_request_payload(r: AccessRequest, kid: Kid) -> PushPayload:
+    label = subject_label(r.subject)
+    return PushPayload(
+        type="access_request",
+        title=f"{kid.name} asks for {label}"[:120],
+        body=r.message or "Tap to answer.",
+        url=f"/requests/{r.id}",
+        tag=f"request-{r.id}",
+        kid_id=kid.id,
+        request_id=r.id,
+        actions=[
+            PushAction(action="approve:30", title="Allow 30 min"),
+            PushAction(action="deny", title="Deny"),
+        ],
+    )
+
+
+def challenge_payload(kid: Kid, subject: Subject, reason: str | None) -> PushPayload:
+    label = subject_label(subject)
+    return PushPayload(
+        type="challenge_continue",
+        title=f"{kid.name} continued to {label}"[:120],
+        body=reason or "Continued after a challenge.",
+        url=f"/kids/{kid.id}",
+        tag=f"challenge-{kid.id}-{subject.id}",
+        kid_id=kid.id,
+    )
+
+
+ALERT_TEXT = {
+    "quit": "The app was quit. Protection is off.",
+    "silent": "No contact. Protection may be off.",
+    "killed": "The app was stopped without a clean exit.",
+    "extension_missing": "The Chrome extension is missing or off.",
+    "unpaired": "The device was unpaired.",
+}
+
+
+def alert_payload(alert: Alert, device: Device, kid: Kid) -> PushPayload:
+    return PushPayload(
+        type="device_alert",
+        title=f"{kid.name}: {device.name}",
+        body=ALERT_TEXT.get(alert.kind, alert.kind),
+        url=f"/devices/{device.id}",
+        tag=f"alert-{device.id}-{alert.kind}",
+        kid_id=kid.id,
+        device_id=device.id,
+    )
+
+
+def send(st: AppState, payload: PushPayload) -> None:
+    st.push.notify(payload.model_dump(exclude_none=True))
