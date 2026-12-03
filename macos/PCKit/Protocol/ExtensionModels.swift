@@ -5,10 +5,14 @@ import Foundation
 
 public enum ExtensionProtocol {
     public static let version = 1
+    /// Unpacked install (ID from the manifest `key`).
     public static let extensionID = "bmelmhjknkcpdfhhpjhdmdpbjmjogcag"
+    /// Chrome Web Store item, installed by the Chrome profile policy.
+    public static let storeExtensionID = "pdpmlknfdjomcnfcjofgmcblfipjiado"
     public static let origin = "chrome-extension://\(extensionID)"
+    public static let origins = [storeExtensionID, extensionID].map { "chrome-extension://\($0)" }
     public static let closeBadToken: UInt16 = 4401
-    /// A policy-installed extension (.crx) has no `config.json`, so it has no token. It sends "".
+    /// The store extension (installed by policy) has no `config.json`, so it has no token. It sends "".
     /// Prod builds accept only the fixed extension origin, so the origin check stays.
     public static let policyToken = ""
 }

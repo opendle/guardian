@@ -39,7 +39,7 @@ const conn = new Connection(
         const c = (await res.json()) as AppConfig;
         return typeof c.port === "number" && typeof c.token === "string" ? c : null;
       }
-      // Policy install (.crx): the Mac app cannot write config.json. Use the prod port, no token.
+      // Store install (forced by policy): the Mac app cannot write config.json. Use the prod port, no token.
       return (await isPolicyInstall()) ? POLICY_CONFIG : null;
     },
     hello: (id, token) => ({

@@ -26,7 +26,7 @@ Swift 6, SwiftUI, AppKit where needed, Network.framework (localhost WebSocket), 
 | Name | Guardian | Guardian Dev |
 | Executable (an ID: launchd job path, `pgrep -x`) | Parental Control | Parental Control Dev |
 | Localhost port | 47800 | 47801 |
-| Extension origin | `chrome-extension://bmelmhjknkcpdfhhpjhdmdpbjmjogcag` only | any `chrome-extension://` |
+| Extension origin | Web Store `pdpmlknfdjomcnfcjofgmcblfipjiado` and unpacked `bmelmhjknkcpdfhhpjhdmdpbjmjogcag` only | any `chrome-extension://` |
 | LaunchAgent | yes (`SMAppService`, KeepAlive) | never (code is compiled out) |
 | Sparkle | yes, when `SUPublicEDKey` is set | never |
 | Enforcement | all subjects | only `PC_DEV_ENFORCE` bundle IDs (default `com.apple.TextEdit`; env or build setting) and Chrome for Testing (and its web apps) |

@@ -155,7 +155,7 @@ xattr -dr com.apple.quarantine "/Applications/Guardian.app"
    curl -s https://pc.example.org/updates/macos/appcast.xml
    ```
 
-The appcast and the zip go to `deploy/data/updates/macos/` on the server. The server publishes them at `https://pc.example.org/updates/macos/`. The appcast keeps the last 5 versions. Kid Macs check every hour and install a new version at once. The release also publishes the Chrome extension as a signed `.crx` to `deploy/data/updates/chrome/` (it needs the extension key in the Keychain, service `parental-control.extension-key`). Chrome updates the extension from there.
+The appcast and the zip go to `deploy/data/updates/macos/` on the server. The server publishes them at `https://pc.example.org/updates/macos/`. The appcast keeps the last 5 versions. Kid Macs check every hour and install a new version at once. The release also submits the Chrome extension to the Chrome Web Store ([setup](chrome-web-store.md)). Chrome updates it after the store review.
 
 ## 4. Set up a kid Mac
 
@@ -184,9 +184,7 @@ The Chrome profile installs the extension in each Chrome profile. The kid cannot
 2. Open the downloaded file.
 3. Open System Settings > General > Device Management. Open **Guardian: Chrome**, then select **Install**.
 4. Restart Chrome. After some seconds, the extension shows in `chrome://extensions` with "Installed by your administrator". The app setup window then shows **Done**.
-5. If the extension does not show, open `chrome://policy` and look at `ExtensionInstallForcelist`. Chrome refuses an extension from outside the Chrome Web Store on a Mac that is not enrolled in MDM ("[BLOCKED] … not detected as enterprise managed"). Then use the unlisted Chrome Web Store item ([listing guide](chrome-web-store.md)).
-
-If you installed the profile before the server had a `.crx` (`updates/chrome/` is empty before the first Mac release with the extension key), install the profile again.
+5. If the extension does not show, open `chrome://policy` and look at `ExtensionInstallForcelist`. The extension comes from the Chrome Web Store: it installs only after Google approved the item ([listing guide](chrome-web-store.md)).
 
 Unpacked install (only without the profile, and only where developer mode is available):
 

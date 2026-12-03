@@ -50,7 +50,7 @@ final class ExtensionServerTests: XCTestCase {
         let hub = ExtensionHub(token: "secret", appVersion: "1.0.0", bundledExtensionVersion: "1.0.2")
         hub.delegate = delegate
         self.hub = hub
-        server = ExtensionServer(policy: .exact(ExtensionProtocol.origin), firstMessageTimeout: 0.5) { e in
+        server = ExtensionServer(policy: .oneOf(ExtensionProtocol.origins), firstMessageTimeout: 0.5) { e in
             hub.handle(e)
         }
         hub.send = { [server] d, id in server?.send(d, to: id) }
@@ -191,6 +191,13 @@ final class ExtensionServerTests: XCTestCase {
         } catch {
             XCTAssertEqual(t.closeCode.rawValue, 4401)
         }
+    }
+
+    func testStoreExtensionOriginAccepted() async throws {
+        let t = socket(origin: "chrome-extension://\(ExtensionProtocol.storeExtensionID)")
+        try await hello(t, token: ExtensionProtocol.policyToken)
+        let ack = try await receive(t)
+        XCTAssertEqual(ack["type"], "hello_ack")
     }
 
     func testWrongOriginRejected() async throws {

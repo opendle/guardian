@@ -244,6 +244,7 @@ final class ExtensionContractTests: XCTestCase {
     func testExtensionIDMatchesDoc() throws {
         let doc = try String(contentsOf: repoRoot.appendingPathComponent("docs/extension-protocol.md"), encoding: .utf8)
         XCTAssertTrue(doc.contains("EXTENSION_ID = \(ExtensionProtocol.extensionID)"))
+        XCTAssertTrue(doc.contains("STORE_EXTENSION_ID = \(ExtensionProtocol.storeExtensionID)"))
     }
 
     func testExtensionIDMatchesManifestKey() throws {

@@ -49,7 +49,7 @@ struct AppEnvironment {
     }
     var channel: String { isDev ? "dev" : "prod" }
     var userAgent: String { APIClient.userAgent(clientVersion: appVersion) }
-    var originPolicy: ExtensionServer.OriginPolicy { isDev ? .anyExtension : .exact(ExtensionProtocol.origin) }
+    var originPolicy: ExtensionServer.OriginPolicy { isDev ? .anyExtension : .oneOf(ExtensionProtocol.origins) }
 
     func file(_ name: String) -> URL { supportDir.appendingPathComponent(name) }
 

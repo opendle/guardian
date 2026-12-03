@@ -13,6 +13,8 @@ public final class ExtensionServer: @unchecked Sendable {
     public enum OriginPolicy: Sendable {
         /// Only `chrome-extension://<id>`.
         case exact(String)
+        /// Only these `chrome-extension://<id>` origins.
+        case oneOf([String])
         /// Any `chrome-extension://` origin (dev builds).
         case anyExtension
 
@@ -20,6 +22,7 @@ public final class ExtensionServer: @unchecked Sendable {
             guard let origin else { return false }
             switch self {
             case .exact(let o): return origin == o
+            case .oneOf(let list): return list.contains(origin)
             case .anyExtension: return origin.hasPrefix("chrome-extension://")
             }
         }
