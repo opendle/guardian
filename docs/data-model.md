@@ -24,7 +24,7 @@ Conventions: primary keys are UUID strings unless noted. Times are UTC (`*_at`).
 
 **device_event**: `id` (client UUID, PK), `device_id`, `session_id`, `type` (`started|stopping|sleep|wake|extension_missing|extension_ok|unpair`), `at`, `received_at`, `data` (JSON).
 
-**alert**: `id`, `device_id`, `kind` (`quit|silent|killed|extension_missing`), `opened_at`, `closed_at?`, `notified_at?`, `data` (JSON). At most one open alert per (device, kind).
+**alert**: `id`, `device_id`, `kind` (`quit|silent|killed|extension_missing|unpaired`), `opened_at`, `closed_at?`, `notified_at?`, `data` (JSON). At most one open alert per (device, kind).
 
 ## Rules
 

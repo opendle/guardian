@@ -41,14 +41,14 @@ Product requirements: [spec.md](spec.md). Contracts: [device-protocol.md](device
 - Routes:
   - `/api/device/v1/*`: device protocol (bearer device token).
   - `/api/*`: parent API (session cookie). OpenAPI at `/api/openapi.json`. Snapshot committed at `server/openapi.json` (`make -C server openapi`). `web/` generates its types from that file.
-  - `/api/live`: parent SSE stream for the real-time page (events `snapshot`, `activity`, `alert`, `request`).
+  - `/api/live`: parent SSE stream for the real-time page (events `snapshot`, `activity`, `decision`, `alert`, `request`; payloads in `server/openapi.json` components).
   - `/updates/*`: static files from `$DATA_DIR/updates/` (Sparkle appcast and zips). No auth.
   - `/healthz`: liveness.
   - Everything else: `web/dist` (`WEB_DIST`), SPA fallback to `index.html`.
-- `$DATA_DIR` (`/data` in Docker, `server/.data/` in dev): `app.db`, `secret_key`, `vapid_private.pem`, `vapid_public.txt` (all auto-generated on first start), `updates/macos/`.
+- `$DATA_DIR` (`/data` in Docker, `server/.data/` in dev): `app.db`, `vapid_private.pem`, `vapid_public.txt` (auto-generated on first start), `updates/macos/`.
 - Config (env): `PUBLIC_URL`, `DATA_DIR`, `PORT`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `TZ`, `LOG_LEVEL`. In dev the server also reads the repo-root `.env`.
 - Auth: passkeys only (py_webauthn). RP ID = host of `PUBLIC_URL`; origin = `PUBLIC_URL`. Session cookie `pc_session` (HttpOnly, SameSite=Lax, Secure when `PUBLIC_URL` is https), 90 days, sliding. In dev `PUBLIC_URL=http://localhost:5173` (WebAuthn accepts http on localhost; Vite proxies `/api` so the origin matches).
-- Web Push: VAPID keys in `$DATA_DIR`, `sub` = `PUBLIC_URL`. Delete subscriptions on 404/410. Notification payload: `{type, title, body, url}`; tap opens `url` in the PWA. iOS has no action buttons: approve/deny happens on the opened page.
+- Web Push: VAPID keys in `$DATA_DIR`, `sub` = `PUBLIC_URL`. Delete subscriptions on 404/410. Notification payload: `PushPayload` in `server/openapi.json` (`{type, title, body, url, tag, kid_id?, request_id?, device_id?, actions?}`); tap opens `url` in the PWA. Actions `approve:<minutes>` and `deny` call the request endpoints. iOS has no action buttons: approve/deny happens on the opened page.
 - Behind the reverse proxy: trust `X-Forwarded-For/Proto`. SSE responses send `Cache-Control: no-cache` and `X-Accel-Buffering: no`; the proxy must not buffer them.
 - `GET /api/chrome-policy.mobileconfig` (parent auth): a configuration profile for `com.google.Chrome` that the parent installs by hand on the kid Mac (System Settings > Device Management). Policies (all honored without MDM):
   - `IncognitoModeAvailability = 1` (disabled)
@@ -93,12 +93,19 @@ Every check is logged with the matched groups and rules (decision log), so the p
 
 ### Seed data (first start)
 
-| Group | Matchers | Policy (all kids) |
-|---|---|---|
-| System | `com.apple.finder`, `com.apple.systempreferences`, `com.apple.Preview`, `com.apple.ActivityMonitor` | all day `allow` |
-| Other browsers | `com.apple.Safari`, `org.mozilla.firefox`, `company.thebrowser.Browser`, `com.microsoft.edgemac`, `com.brave.Browser`, `com.operasoftware.Opera`, `com.vivaldi.Vivaldi`, `com.kagi.kagimacOS`, `org.torproject.torbrowser`, `org.chromium.Chromium`, `com.google.Chrome.beta`, `com.google.Chrome.dev`, `com.google.Chrome.canary` | all day `block` |
-| YouTube | domain `youtube.com`, domain `youtu.be` | all day `llm` |
-| AI chat | `com.openai.chat`, `com.anthropic.claudefordesktop`, domain `chatgpt.com`, domain `claude.ai`, domain `gemini.google.com` | none |
+Groups with matchers for common macOS bundle IDs and domains (full list: `server/src/pcserver/seed.py`). Each has one policy for all kids. Only the first two policies are on; the parent turns on the others.
+
+| Group | Matchers (examples) | Policy | On |
+|---|---|---|---|
+| System | Finder, System Settings, Preview, Activity Monitor | all day `allow` | yes |
+| Other browsers | Safari, Firefox, Arc, Edge, Brave, Opera, Vivaldi, Chrome beta/dev/canary … | all day `block` | yes |
+| YouTube | `youtube.com`, `youtu.be` | all day `llm` | no |
+| AI chat | ChatGPT, Claude apps; `chatgpt.com`, `claude.ai`, `gemini.google.com` … | day: challenge 45 min, block 90 min | no |
+| Games | Minecraft, Roblox, Steam; `roblox.com`, `poki.com` … | 21:00–07:00 `block`; day: challenge 60, block 120 | no |
+| Social networks | Discord, WhatsApp; `tiktok.com`, `instagram.com` … | all day `challenge` | no |
+| Video streaming | Apple TV; `netflix.com`, `twitch.tv` … | day: challenge 60, block 120 | no |
+| Education | Pages, Numbers, Keynote; `khanacademy.org`, `wikipedia.org` … | all day `allow` | no |
+| Dev tools | VS Code, Xcode, Terminal; `github.com` … | all day `allow` | no |
 
 Only Chrome is watched at page level, so other browsers are blocked by default.
 
@@ -146,6 +153,8 @@ Add one line per architecture decision change: `YYYY-MM-DD: decision (why)`.
 - 2026-12-03: XcodeGen for the Mac project: text `project.yml`, generated `.xcodeproj` not committed; xcodebuild handles Sparkle embedding, signing and entitlements better than a SwiftPM bundle script.
 - 2026-12-03: Makefiles (GNU make is preinstalled; `just` is not). Root Makefile only delegates to component Makefiles, so component agents never edit the same file.
 - 2026-12-03: Server → device channel is SSE (one-way is enough, works through proxies, simple in URLSession). Mac app ⇄ extension channel is a WebSocket (it keeps the MV3 service worker alive).
+- 2026-12-03: Seed more groups (games, social, streaming, education, dev tools) with policies off, except System and Other browsers (the parent opts in; nothing surprising on day one).
+- 2026-12-03: Device status for the parent UI: `pairing|online|asleep|off|stopped|silent|unpaired|revoked` + extension `ok|missing|unknown`. The `unpair` event clears the token and opens an `unpaired` event alert.
 - 2026-12-03: Extension token and port come from `config.json`, written by the Mac app into the installed extension folder. No first-contact handshake.
 
 ## Open issues
