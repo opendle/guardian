@@ -51,7 +51,7 @@ A command-line tool (for example `claude`) runs inside a terminal app, so the fr
 
 - Terminal apps: Terminal, iTerm2, Ghostty, Warp, WezTerm, kitty, Alacritty, Hyper, Tabby, Rio (client list). Other apps get no `process`.
 - Watched names: config `processes`. The client looks only for these names.
-- Search: the processes of the current user that descend from the terminal app process (iTerm2: also from its `iTermServer` processes). Stopped (`Ctrl-Z`) and zombie processes do not count.
+- Search: the processes that descend from the terminal app process (iTerm2: also from its `iTermServer` processes). Stopped (`Ctrl-Z`) and zombie processes do not count.
 - A process has name N when one of these basenames equals N: its executable path, its `argv[0]`, or, for a script interpreter (`node`, `bun`, `deno`, `python*`, `ruby`, `perl`), its script `argv[1]` without `.js`, `.mjs`, `.cjs`, `.ts`, `.py`.
 - Several watched commands run (for example in different tabs): the client reports the one whose terminal device (tty) had the most recent input.
 - No watched command runs: the plain app subject.
