@@ -4,8 +4,8 @@ import { planClick } from "./lib/pushAction"
 
 declare const self: ServiceWorkerGlobalScope
 
-const SHELL = "pc-shell-v1"
-const ASSETS = "pc-assets-v1"
+const SHELL = "pc-shell-v2"
+const ASSETS = "pc-assets-v2"
 const PRECACHE = ["/", "/manifest.webmanifest", "/icon-192.png", "/apple-touch-icon.png"]
 
 self.addEventListener("install", (e) => {
@@ -37,7 +37,11 @@ self.addEventListener("fetch", (e) => {
     e.respondWith(
       fetch(req)
         .then((res) => {
-          if (res.ok) void caches.open(SHELL).then((c) => c.put("/", res.clone()))
+          // Clone now: the page reads the body once the response is returned.
+          if (res.ok) {
+            const copy = res.clone()
+            void caches.open(SHELL).then((c) => c.put("/", copy))
+          }
           return res
         })
         .catch(async () => (await caches.match("/")) ?? Response.error()),
@@ -50,7 +54,10 @@ self.addEventListener("fetch", (e) => {
         (hit) =>
           hit ??
           fetch(req).then((res) => {
-            if (res.ok) void caches.open(ASSETS).then((c) => c.put(req, res.clone()))
+            if (res.ok) {
+              const copy = res.clone()
+              void caches.open(ASSETS).then((c) => c.put(req, copy))
+            }
             return res
           }),
       ),
