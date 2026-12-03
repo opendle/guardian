@@ -1,5 +1,6 @@
 // blocked.html: block page with "Ask a parent", and the challenge for pages without content scripts.
 import { decodeJson } from "../shared/b64";
+import { displayHost, displayTitle } from "../shared/display";
 import { requestKey, type AccessRequestResult, type BlockPayload, type ToBackground } from "../shared/messages";
 import type { RequestStatus } from "../shared/protocol";
 import { ICONS, themeCss } from "../ui/theme";
@@ -115,14 +116,6 @@ function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
-function hostOf(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "") || url;
-  } catch {
-    return url;
-  }
-}
-
 async function goBack(): Promise<void> {
   // Without "replaced", the blocked page is still the previous history entry.
   const steps = payload?.replaced === false ? 2 : 1;
@@ -182,8 +175,8 @@ function render(): void {
   const main = document.getElementById("app");
   if (!main) return;
   const challenge = payload?.mode === "challenge";
-  const title = payload?.subject.title?.trim();
-  const host = payload ? hostOf(payload.url) : "";
+  const title = payload ? displayTitle(payload.subject) : "";
+  const host = payload ? displayHost(payload.url) : "";
   document.title = host || "Blocked";
 
   const subject = payload

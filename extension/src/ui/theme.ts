@@ -152,6 +152,7 @@ button {
   -webkit-tap-highlight-color: transparent;
 }
 button:active { transform: scale(0.98); }
+button:focus { outline: none; }
 .kbd button:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 2px; }
 button.primary {
   background: var(--accent);

@@ -1,7 +1,7 @@
 # extension tasks. The root Makefile calls setup, dev, test, lint, fmt, build.
 # Output: dist/ (unpacked extension, stable path: the Mac app bundles it).
 
-.PHONY: setup dev test e2e lint fmt build package icons clean screenshots
+.PHONY: setup dev test e2e lint fmt build package icons clean screenshots e2e-live
 
 VERSION := $(shell node -p "require('./public/manifest.json').version")
 
@@ -45,3 +45,7 @@ clean:
 # Design review screenshots (light and dark) into out/screenshots/.
 screenshots: build
 	SCREENSHOTS=1 pnpm exec playwright test screenshots
+
+# Real YouTube (needs network). Run when YouTube changes its pages.
+e2e-live: build
+	LIVE=1 pnpm exec playwright test live-youtube

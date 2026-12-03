@@ -8,20 +8,20 @@ TypeScript (strict), esbuild, pnpm, Vitest (+ happy-dom), Playwright (Chromium w
 
 ## Layout
 
-| Path | What |
-| --- | --- |
-| `public/` | `manifest.json` (fixed `key`), `blocked.html`, icons. Copied as is into `dist/`. |
-| `src/background/core.ts` | Tab tracking and enforcement state machine. No `chrome.*`: unit tests drive it. |
-| `src/background/connection.ts` | WebSocket to the Mac app: hello, heartbeat (10 s), reconnect backoff, request/reply. |
-| `src/background/index.ts` | Service worker: Chrome events, fail-closed timer, reload, injection into open tabs. |
-| `src/content/index.ts` | Content script (all frames). Top frame: metadata, media state, overlay. Sub frames: pause media. |
-| `src/content/extract.ts` | Pure metadata extractors (generic, OpenGraph, YouTube). |
-| `src/content/youtube-main.ts` | YouTube main-world script: fresh player and channel data after SPA navigation. |
-| `src/content/overlay.ts` | Pending, challenge and offline overlay (closed shadow root, top layer, re-attach). |
-| `src/pages/blocked.ts` | Block page (`blocked.html#<base64url JSON>`): "Ask a parent", live status, challenge fallback. |
-| `src/ui/theme.ts` | Shared tokens and components (light/dark) for overlay and block page. |
-| `test/unit/` | Canonical URL vectors, extractors on `test/fixtures/*.html`, state machine, contract shapes. |
-| `test/e2e/` | Playwright with a fake Mac app (`harness.ts`). |
+| Path                           | What                                                                                             |
+| ------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `public/`                      | `manifest.json` (fixed `key`), `blocked.html`, icons. Copied as is into `dist/`.                 |
+| `src/background/core.ts`       | Tab tracking and enforcement state machine. No `chrome.*`: unit tests drive it.                  |
+| `src/background/connection.ts` | WebSocket to the Mac app: hello, heartbeat (10 s), reconnect backoff, request/reply.             |
+| `src/background/index.ts`      | Service worker: Chrome events, fail-closed timer, reload, injection into open tabs.              |
+| `src/content/index.ts`         | Content script (all frames). Top frame: metadata, media state, overlay. Sub frames: pause media. |
+| `src/content/extract.ts`       | Pure metadata extractors (generic, OpenGraph, YouTube).                                          |
+| `src/content/youtube-main.ts`  | YouTube main-world script: fresh player and channel data after SPA navigation.                   |
+| `src/content/overlay.ts`       | Pending, challenge and offline overlay (closed shadow root, top layer, re-attach).               |
+| `src/pages/blocked.ts`         | Block page (`blocked.html#<base64url JSON>`): "Ask a parent", live status, challenge fallback.   |
+| `src/ui/theme.ts`              | Shared tokens and components (light/dark) for overlay and block page.                            |
+| `test/unit/`                   | Canonical URL vectors, extractors on `test/fixtures/*.html`, state machine, contract shapes.     |
+| `test/e2e/`                    | Playwright with a fake Mac app (`harness.ts`).                                                   |
 
 ## Rules
 
@@ -31,22 +31,24 @@ TypeScript (strict), esbuild, pnpm, Vitest (+ happy-dom), Playwright (Chromium w
 - `dist/` never contains `config.json`. The Mac app writes it into the installed copy. E2E copies `dist/` to a temp dir and writes a test `config.json` there (random port and token, never 47800/47801: a dev Mac app may use them).
 - The Mac app embeds `dist/` (stable path `extension/dist/`, via `make -C ../macos build`). `make build` output is deterministic (no source maps, no timestamps).
 - To ship a change to installed extensions, bump `version` in `public/manifest.json`. The Mac app copies the new files and the extension reloads itself (`hello_ack.extension_version` newer, or `reload`).
+- E2E turns on developer mode in the temp profile (`chrome://extensions`): without it, `chrome.runtime.reload()` disables an unpacked extension. Kid Macs need developer mode on for the same reason.
 - Kid-facing UI: change it only with a screenshot review (`make screenshots`, skill `extension-ui-review`).
 - YouTube fixtures are trimmed real pages. To refresh: fetch the page, keep head tags, the microformat block and `ytInitialPlayerResponse`/`ytInitialData` (only `videoDetails`, `microformat`, `metadata`).
 
 ## Commands (keep `Makefile` in sync)
 
-| Target | Does |
-| --- | --- |
-| `make setup` | `pnpm install` |
-| `make dev` | esbuild watch into `dist/` (inline source maps) |
-| `make build` | production `dist/` |
-| `make test` | Vitest |
-| `make e2e` | build, then Playwright with a fake Mac app (about 40 s) |
+| Target             | Does                                                            |
+| ------------------ | --------------------------------------------------------------- |
+| `make setup`       | `pnpm install`                                                  |
+| `make dev`         | esbuild watch into `dist/` (inline source maps)                 |
+| `make build`       | production `dist/`                                              |
+| `make test`        | Vitest                                                          |
+| `make e2e`         | build, then Playwright with a fake Mac app (about 40 s)         |
 | `make screenshots` | overlay and block page, light and dark, into `out/screenshots/` |
-| `make lint` | `tsc --noEmit`, ESLint, Prettier check |
-| `make fmt` | Prettier write, ESLint fix |
-| `make package` | deterministic zip of `dist/` into `out/` |
-| `make icons` | render `public/icons/*.png` |
+| `make lint`        | `tsc --noEmit`, ESLint, Prettier check                          |
+| `make fmt`         | Prettier write, ESLint fix                                      |
+| `make package`     | deterministic zip of `dist/` into `out/`                        |
+| `make icons`       | render `public/icons/*.png`                                     |
+| `make e2e-live`    | real YouTube (network): SPA metadata, challenge over the player |
 
 Manual test in a real browser: `pnpm exec playwright` Chromium or Chrome for Testing with `--user-data-dir=<temp dir>` and `--load-extension=<copy of dist with config.json>`. Never load it into the developer's own Chrome profile.

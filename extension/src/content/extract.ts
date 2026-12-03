@@ -185,6 +185,10 @@ export function extractYouTube(doc: Document, url: string, live?: YouTubeLive): 
   const u = new URL(url);
   const { page, videoId } = youTubePage(u);
   const meta: WebMeta = { ...info.meta, site: "youtube", page };
+  // YouTube keeps the <meta> tags of the first loaded page after SPA navigation.
+  delete meta.og_type;
+  if (videoId) meta.og_type = "video.other";
+  else if (page === "channel") meta.og_type = "profile";
   let complete = true;
 
   if (videoId) {
@@ -198,7 +202,8 @@ export function extractYouTube(doc: Document, url: string, live?: YouTubeLive): 
     meta.video_id = videoId;
     meta.is_short = page === "shorts";
     meta.is_live = v.is_live === true;
-    if (fromLive?.title && !info.title) info.title = fromLive.title;
+    // document.title changes some time after SPA navigation; the player title is current.
+    if (fromLive?.title && !info.title.includes(fromLive.title)) info.title = `${fromLive.title} - YouTube`;
     // The DOM description belongs to the first loaded video after SPA navigation.
     if (metaContent(doc, 'meta[itemprop="identifier"]') !== videoId) delete info.description;
     complete = !!meta.channel_id;

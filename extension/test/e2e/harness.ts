@@ -31,6 +31,8 @@ export class FakeApp {
   private seq = 0;
   granted = new Set<string>();
   requestIds: string[] = [];
+  /** extension_version sent in hello_ack. */
+  shipVersion = "1.0.0";
   /** Like the Mac app decision cache: the same URL gets the same check_id. */
   private checkIds = new Map<string, string>();
   override: ((url: string) => Rule | undefined) | null = null;
@@ -97,7 +99,7 @@ export class FakeApp {
           type: "hello_ack",
           reply_to: m.id,
           app_version: "1.0.0",
-          extension_version: "1.0.0",
+          extension_version: this.shipVersion,
           paired: true,
           timing: { pending_ui_delay_ms: 400 },
         });
@@ -250,6 +252,7 @@ export const test = base.extend<Fixtures>({
     const tls = createHttpsServer(selfSigned(tmp), handler);
     const port = await listen(server);
     const tlsPort = await listen(tls as unknown as Server);
+    await enableDeveloperMode(join(tmp, "profile"));
     const context = await chromium.launchPersistentContext(join(tmp, "profile"), {
       channel: "chromium",
       headless: true,
@@ -283,6 +286,19 @@ export const test = base.extend<Fixtures>({
 });
 
 export const expect = test.expect;
+
+/**
+ * As on a kid Mac (unpacked extension). Without it, chrome.runtime.reload() disables the extension.
+ * Set in a first run without the extension: toggling it later reloads the extension.
+ */
+async function enableDeveloperMode(profile: string): Promise<void> {
+  const context = await chromium.launchPersistentContext(profile, { channel: "chromium", headless: true });
+  const page = context.pages()[0] ?? (await context.newPage());
+  await page.goto("chrome://extensions");
+  await page.locator("#devMode").click();
+  await expect.poll(() => page.locator("#devMode").evaluate((e) => (e as HTMLInputElement).checked)).toBe(true);
+  await context.close();
+}
 
 /** True when the in-page guard host is attached. */
 export function hasGuard(page: Page): Promise<boolean> {

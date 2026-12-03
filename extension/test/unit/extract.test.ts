@@ -80,8 +80,10 @@ describe("YouTube", () => {
         channel_handle: "@MrBeast",
         duration_seconds: 900,
         is_live: false,
+        title: "Last To Leave",
       },
     });
+    expect(info.title).toBe("Last To Leave - YouTube");
     expect(info.meta).toMatchObject({
       video_id: "OTHER123456",
       channel_id: "UCX6OQ3DkcsbYNE6H8uQQuVA",

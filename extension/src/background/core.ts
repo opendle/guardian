@@ -1,6 +1,7 @@
 // Tab tracking and enforcement state machine. No chrome.* calls here: index.ts wires the Env,
 // so tests drive this class directly.
 import { canonicalUrl, isWebUrl, subjectKey } from "../shared/canonical";
+import { displayHost, displayTitle } from "../shared/display";
 import type { PageInfo } from "../content/extract";
 import type { BlockPayload, Guard } from "../shared/messages";
 import type { Decision, ExtToApp, Recheck, State, WebSubject } from "../shared/protocol";
@@ -354,13 +355,7 @@ export class Core {
 
   private challengeGuard(t: Tab, d: Decision): Guard {
     const s = this.subjectOf(t);
-    let host = s.url;
-    try {
-      host = new URL(s.url).hostname.replace(/^www\./, "");
-    } catch {
-      // Keep the URL.
-    }
-    const g: Guard = { mode: "challenge", host, title: s.title };
+    const g: Guard = { mode: "challenge", host: displayHost(s.url), title: displayTitle(s) };
     if (d.reason) g.reason = d.reason;
     return g;
   }
