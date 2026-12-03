@@ -44,6 +44,7 @@ final class DeviceContractTests: XCTestCase {
         let cfg = try XCTUnwrap(c["response"]?["body"]).decode(DeviceConfig.self)
         XCTAssertEqual(cfg.timing.pendingUIDelayMs, 400)
         XCTAssertEqual(cfg.offlineDefaultAction, .challenge)
+        XCTAssertEqual(cfg.processes.first, WatchedProcess(name: "claude", label: "Claude Code"))
     }
 
     func testConfigDefaultsForMissingTiming() throws {
@@ -53,10 +54,11 @@ final class DeviceContractTests: XCTestCase {
         ]
         let cfg = try v.decode(DeviceConfig.self)
         XCTAssertEqual(cfg.timing, Timing())
+        XCTAssertEqual(cfg.processes, [])
     }
 
     func testChecks() throws {
-        for name in ["check-app", "check-app-browser", "check-web-youtube", "check-llm-timeout"] {
+        for name in ["check-app", "check-app-browser", "check-app-process", "check-web-youtube", "check-llm-timeout"] {
             let c = try contract("device/v1/\(name).json")
             try assertRoundTrip(CheckRequest.self, c["request"])
             try assertRoundTrip(CheckResponse.self, c["response"]?["body"])
@@ -83,6 +85,12 @@ final class DeviceContractTests: XCTestCase {
                     bundleID: "com.duckduckgo.macos.browser", name: "DuckDuckGo", windowTitle: "DuckDuckGo",
                     isBrowser: true)),
             b["request"]?["subject"])
+        let p = try contract("device/v1/check-app-process.json")
+        let s = Subject.app(
+            bundleID: "com.googlecode.iterm2", name: "iTerm2", windowTitle: "claude",
+            process: WatchedProcess(name: "claude", label: "Claude Code"))
+        XCTAssertEqual(try JSONValue(encoding: s), p["request"]?["subject"])
+        XCTAssertEqual(s.key, p["response"]?["body"]?["subject_key"]?.stringValue)
     }
 
     func testUsage() throws {

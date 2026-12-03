@@ -98,27 +98,53 @@ public struct Timing: Codable, Sendable, Equatable {
     }
 }
 
+/// A terminal command to look for (device protocol > Terminal commands).
+public struct WatchedProcess: Codable, Sendable, Equatable, Hashable {
+    public var name: String
+    public var label: String
+
+    public init(name: String, label: String) {
+        self.name = name
+        self.label = label
+    }
+}
+
 public struct DeviceConfig: Codable, Sendable, Equatable {
     public var configVersion: Int
     public var device: NamedRef
     public var kid: NamedRef
     public var timing: Timing
     public var offlineDefaultAction: DecisionValue
+    public var processes: [WatchedProcess]
 
     enum CodingKeys: String, CodingKey {
         case configVersion = "config_version"
         case device, kid, timing
         case offlineDefaultAction = "offline_default_action"
+        case processes
     }
 
     public init(
-        configVersion: Int, device: NamedRef, kid: NamedRef, timing: Timing, offlineDefaultAction: DecisionValue
+        configVersion: Int, device: NamedRef, kid: NamedRef, timing: Timing, offlineDefaultAction: DecisionValue,
+        processes: [WatchedProcess] = []
     ) {
         self.configVersion = configVersion
         self.device = device
         self.kid = kid
         self.timing = timing
         self.offlineDefaultAction = offlineDefaultAction
+        self.processes = processes
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        configVersion = try c.decode(Int.self, forKey: .configVersion)
+        device = try c.decode(NamedRef.self, forKey: .device)
+        kid = try c.decode(NamedRef.self, forKey: .kid)
+        timing = try c.decode(Timing.self, forKey: .timing)
+        offlineDefaultAction = try c.decode(DecisionValue.self, forKey: .offlineDefaultAction)
+        // Older servers and saved configs have no `processes`.
+        processes = (try? c.decodeIfPresent([WatchedProcess].self, forKey: .processes)) ?? []
     }
 }
 

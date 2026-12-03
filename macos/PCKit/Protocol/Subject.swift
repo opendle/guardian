@@ -9,13 +9,20 @@ public struct Subject: Codable, Sendable, Hashable {
 
     public init(fields: [String: JSONValue]) { self.fields = fields }
 
-    /// - Parameter isBrowser: the app can open `https:` URLs (sent only when true).
-    public static func app(bundleID: String, name: String, windowTitle: String? = nil, isBrowser: Bool = false)
-        -> Subject
-    {
+    /// - Parameters:
+    ///   - isBrowser: the app can open `https:` URLs (sent only when true).
+    ///   - process: a watched terminal command that runs in this terminal app.
+    public static func app(
+        bundleID: String, name: String, windowTitle: String? = nil, isBrowser: Bool = false,
+        process: WatchedProcess? = nil
+    ) -> Subject {
         var f: [String: JSONValue] = ["kind": "app", "bundle_id": .string(bundleID), "app_name": .string(name)]
         if let windowTitle, !windowTitle.isEmpty { f["window_title"] = .string(windowTitle) }
         if isBrowser { f["is_browser"] = true }
+        if let process {
+            f["process"] = .string(process.name)
+            f["process_name"] = .string(process.label)
+        }
         return Subject(fields: f)
     }
 
@@ -36,16 +43,23 @@ public struct Subject: Codable, Sendable, Hashable {
     public var kind: Kind { Kind(rawValue: fields["kind"]?.stringValue ?? "") ?? .app }
     public var bundleID: String? { fields["bundle_id"]?.stringValue }
     public var appName: String? { fields["app_name"]?.stringValue }
+    public var process: String? { fields["process"]?.stringValue }
+    public var processName: String? { fields["process_name"]?.stringValue }
     public var url: String? { fields["url"]?.stringValue }
     public var title: String? { fields["title"]?.stringValue }
 
-    /// Cache and log key: `app:<bundle_id>` or `web:<url>`.
+    /// Cache and log key: `app:<bundle_id>`, `app:<bundle_id>/<process>` or `web:<url>`.
     public var key: String {
         switch kind {
-        case .app: "app:\(bundleID ?? "")"
+        case .app:
+            if let process, !process.isEmpty {
+                "app:\(bundleID ?? "")/\(process.lowercased())"
+            } else {
+                "app:\(bundleID ?? "")"
+            }
         case .web: "web:\(url ?? "")"
         }
     }
 
-    public var displayName: String { appName ?? title ?? url ?? bundleID ?? "" }
+    public var displayName: String { processName ?? process ?? appName ?? title ?? url ?? bundleID ?? "" }
 }

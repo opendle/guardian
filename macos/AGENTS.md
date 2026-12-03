@@ -10,11 +10,11 @@ Swift 6, SwiftUI, AppKit where needed, Network.framework (localhost WebSocket), 
 
 | Path | What |
 |---|---|
-| `PCKit/` | Framework, no UI: protocol models (`Protocol/`), decision cache and service (monotonic clock: Mac clock changes do not move expiry), stop reason hint, sleep hold, segments (on-screen and `background` media), browser rules (`is_browser`, Chrome web apps), media assertions, idle rules, outbox, extension hub and installer (`Core/`), API client, SSE stream, WebSocket server (`Network/`). Unit tested. |
+| `PCKit/` | Framework, no UI: protocol models (`Protocol/`), decision cache and service (monotonic clock: Mac clock changes do not move expiry), stop reason hint, sleep hold, segments (on-screen and `background` media), browser rules (`is_browser`, Chrome web apps), terminal commands (`TerminalCommands`: watched CLIs under the frontmost terminal, `sysctl` process table), media assertions, idle rules, outbox, extension hub and installer (`Core/`), API client, SSE stream, WebSocket server (`Network/`). Unit tested. |
 | `ParentalControl/App/` | `AppController` (entry, single instance, signals, pairing), `Agent` (runtime: tick, enforcement, uploads, stream, extension health), `AppEnvironment` (dev/prod IDs, paths, enforcement filter). |
 | `ParentalControl/Services/` | `SystemMonitor` (frontmost app, lock/sleep, idle, media assertions, windows; holds system sleep up to 2 s to send `sleep`), `Lifecycle` (running marker), `PairingStore` (Keychain), `Updater` (Sparkle), `LaunchAgent`. |
 | `ParentalControl/UI/` | Overlays (block, challenge, pending, extension missing), setup window (pairing, Chrome step), menu bar. |
-| `PCKitTests/` | XCTest: contracts (`../contracts/`), cache, segments, idle, outbox, SSE, API client (URLProtocol mock server), decision service, WebSocket server end to end. |
+| `PCKitTests/` | XCTest: contracts (`../contracts/`), cache, segments, idle, outbox, terminal commands (fake process table), SSE, API client (URLProtocol mock server), decision service, WebSocket server end to end. |
 | `scripts/` | `release.sh`, `embed-extension.sh` (build phase: embeds `../extension/dist`, sets its version to `<MARKETING_VERSION>.<CURRENT_PROJECT_VERSION>`), `make-icon.swift`, `sparkle-public-key.swift`. |
 
 ## Targets and IDs
@@ -29,6 +29,7 @@ Swift 6, SwiftUI, AppKit where needed, Network.framework (localhost WebSocket), 
 | LaunchAgent | yes (`SMAppService`, KeepAlive) | never (code is compiled out) |
 | Sparkle | yes, when `SUPublicEDKey` is set | never |
 | Enforcement | all subjects | only `PC_DEV_ENFORCE` bundle IDs (default `com.apple.TextEdit`; env or build setting) and Chrome for Testing (and its web apps) |
+| Terminal command scan | all terminal apps | only terminal apps in `PC_DEV_ENFORCE` (for example `PC_DEV_ENFORCE=com.apple.Terminal`) |
 
 Dev builds check and record all apps (against the paired dev server) but show overlays only for the enforced IDs. "Open Extensions" opens Chrome for Testing only, never the developer's Chrome.
 

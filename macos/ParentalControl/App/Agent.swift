@@ -318,7 +318,8 @@ final class Agent {
             } else {
                 candidate = .app(
                     bundleID: bid, name: front.localizedName ?? bid,
-                    windowTitle: monitor.windowTitle(pid: front.processIdentifier), isBrowser: monitor.isBrowser(bid))
+                    windowTitle: monitor.windowTitle(pid: front.processIdentifier), isBrowser: monitor.isBrowser(bid),
+                    process: terminalCommand(front, bid, now: now))
                 if since >= timing.idleSeconds { media = monitor.holdsDisplayAssertion(pid: front.processIdentifier) }
             }
         }
@@ -330,7 +331,7 @@ final class Agent {
 
         // App enforcement follows the frontmost app, idle or not.
         if let front, !exempt, !chromeFront, let s = candidate {
-            setTarget(Target(key: s.key, subject: s, pid: front.processIdentifier, info: targetInfo(front, s.key)))
+            setTarget(Target(key: s.key, subject: s, pid: front.processIdentifier, info: targetInfo(front, s)))
         } else {
             setTarget(nil)
         }
@@ -358,9 +359,27 @@ final class Agent {
         }
     }
 
-    private func targetInfo(_ app: NSRunningApplication, _ key: String) -> TargetInfo {
-        if let t = target, t.key == key { return t.info }
-        return TargetInfo(key: key, name: app.localizedName ?? key, icon: app.icon)
+    private func targetInfo(_ app: NSRunningApplication, _ s: Subject) -> TargetInfo {
+        if let t = target, t.key == s.key { return t.info }
+        return TargetInfo(key: s.key, name: s.processName ?? app.localizedName ?? s.key, icon: app.icon)
+    }
+
+    // MARK: Terminal commands
+
+    private var lastScan: (pid: pid_t, at: Date, result: WatchedProcess?)?
+    private let processSource = SystemProcessSource()
+
+    /// A watched command in the frontmost terminal app. At most one process scan per second.
+    private func terminalCommand(_ app: NSRunningApplication, _ bid: String, now: Date) -> WatchedProcess? {
+        // Dev builds scan only test targets: the developer runs these tools all day.
+        guard TerminalCommands.isTerminal(bid), env.mayEnforce(bid), let watched = config?.processes,
+            !watched.isEmpty
+        else { return nil }
+        let pid = app.processIdentifier
+        if let l = lastScan, l.pid == pid, now.timeIntervalSince(l.at) < 1 { return l.result }
+        let r = TerminalCommands.detect(appPID: pid, watched: watched, source: processSource)
+        lastScan = (pid, now, r)
+        return r
     }
 
     // MARK: App enforcement
