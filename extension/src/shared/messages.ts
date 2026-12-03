@@ -22,12 +22,12 @@ export interface BlockPayload {
 
 // Content script / extension page → service worker
 export type ToBackground =
-  | { type: "page"; info: PageInfo; media_playing: boolean }
-  | { type: "media"; playing: boolean }
+  | { type: "page"; info: PageInfo; media_playing: boolean; visible: boolean }
+  | { type: "media"; playing: boolean; visible: boolean }
   | { type: "guard?" }
   | { type: "challenge_choice"; choice: "continue" | "go_back" }
   | { type: "close_tab" }
-  | { type: "access_request"; payload: BlockPayload; message?: string }
+  | { type: "access_request"; payload: BlockPayload; request_id: string; message?: string }
   | { type: "block_choice"; payload: BlockPayload; choice: "continue" | "go_back" };
 
 export type AccessRequestResult =

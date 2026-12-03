@@ -15,6 +15,8 @@ import { Core, WINDOW_NONE, type TabSnapshot } from "./core";
 
 const VERSION = chrome.runtime.getManifest().version;
 const OFFLINE_AFTER_MS = 15_000;
+/** Installed web apps and --app windows are type "app". The default filter may leave them out. */
+const WINDOW_TYPES = ["normal", "popup", "app"] as chrome.windows.WindowType[];
 const RELOAD_GUARD_MS = 60_000;
 
 let instanceId = "";
@@ -141,7 +143,15 @@ function markConnected(): void {
 
 function snapshot(t: chrome.tabs.Tab): TabSnapshot | null {
   if (t.id === undefined || t.id < 0) return null;
-  return { id: t.id, windowId: t.windowId, url: t.url, title: t.title, audible: t.audible, active: t.active };
+  return {
+    id: t.id,
+    windowId: t.windowId,
+    url: t.url,
+    title: t.title,
+    audible: t.audible,
+    muted: t.mutedInfo?.muted,
+    active: t.active,
+  };
 }
 
 async function loadInstanceId(): Promise<string> {
@@ -170,7 +180,7 @@ async function loadChromeVersion(): Promise<string> {
 const initialized = (async () => {
   const [tabs, win, stored] = await Promise.all([
     chrome.tabs.query({}),
-    chrome.windows.getLastFocused().catch(() => null),
+    chrome.windows.getLastFocused({ windowTypes: WINDOW_TYPES }).catch(() => null),
     chrome.storage.session.get("accepted") as Promise<{ accepted?: [string, number][] }>,
   ]);
   [instanceId, chromeVersion] = await Promise.all([loadInstanceId(), loadChromeVersion()]);
@@ -186,7 +196,9 @@ const initialized = (async () => {
 
 // ---- Chrome events (registered synchronously, as MV3 requires) ----
 
-chrome.windows.onFocusChanged.addListener((windowId) => void initialized.then(() => core.onFocus(windowId)));
+chrome.windows.onFocusChanged.addListener((windowId) => void initialized.then(() => core.onFocus(windowId)), {
+  windowTypes: WINDOW_TYPES,
+});
 chrome.tabs.onActivated.addListener(
   ({ tabId, windowId }) => void initialized.then(() => core.onActivated(tabId, windowId)),
 );
@@ -232,6 +244,7 @@ chrome.runtime.onMessage.addListener((msg: ToBackground, sender, sendResponse) =
 });
 
 const OWN_PAGES = chrome.runtime.getURL("");
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 async function handle(msg: ToBackground, sender: chrome.runtime.MessageSender): Promise<unknown> {
   const tab = sender.tab;
@@ -241,10 +254,10 @@ async function handle(msg: ToBackground, sender: chrome.runtime.MessageSender): 
   if ((msg.type === "access_request" || msg.type === "block_choice") && !fromOwnPage) return undefined;
   switch (msg.type) {
     case "page":
-      if (sender.frameId === 0) core.onPage(tab.id, tab.windowId, msg.info, msg.media_playing);
+      if (sender.frameId === 0) core.onPage(tab.id, tab.windowId, msg.info, msg.media_playing, msg.visible);
       return true;
     case "media":
-      core.onMedia(tab.id, msg.playing);
+      core.onMedia(tab.id, msg.playing, msg.visible);
       return true;
     case "guard?":
       return core.guardFor(tab.id);
@@ -258,15 +271,21 @@ async function handle(msg: ToBackground, sender: chrome.runtime.MessageSender): 
       await chrome.tabs.remove(tab.id);
       return true;
     case "access_request":
-      return accessRequest(tab.id, msg.payload, msg.message);
+      return accessRequest(tab.id, msg.payload, msg.request_id, msg.message);
   }
 }
 
-async function accessRequest(tabId: number, p: BlockPayload, message?: string): Promise<AccessRequestResult> {
+async function accessRequest(
+  tabId: number,
+  p: BlockPayload,
+  requestId: string,
+  message?: string,
+): Promise<AccessRequestResult> {
   const req: ExtToApp & { id: string } = {
     type: "access_request",
     id: conn.nextId(),
     tab_id: tabId,
+    request_id: UUID.test(requestId) ? requestId : crypto.randomUUID(),
     subject: p.subject,
   };
   if (p.check_id) req.check_id = p.check_id;

@@ -81,7 +81,7 @@ function startTop(): void {
     const json = JSON.stringify(info);
     if (!force && json === lastJson) return;
     lastJson = json;
-    void send({ type: "page", info, media_playing: mediaPlaying() });
+    void send({ type: "page", info, media_playing: mediaPlaying(), visible: visible() });
     if (youtube && !info.complete) askYouTube();
   }
 
@@ -130,15 +130,21 @@ function startTop(): void {
   }, 500);
 
   // ---- Media ----
+  // Visible matters for background tabs: a playing video counts only if the kid can see it.
+  const visible = () => document.visibilityState === "visible";
   let lastPlaying = false;
+  let lastVisible = visible();
   const onMedia = () => {
     const playing = mediaPlaying();
-    if (playing === lastPlaying) return;
+    const vis = visible();
+    if (playing === lastPlaying && vis === lastVisible) return;
     lastPlaying = playing;
-    void send({ type: "media", playing });
+    lastVisible = vis;
+    void send({ type: "media", playing, visible: vis });
   };
   const mediaEvents = ["playing", "pause", "ended", "emptied"];
   for (const t of mediaEvents) document.addEventListener(t, onMedia, true);
+  document.addEventListener("visibilitychange", onMedia);
 
   const onReady = () => schedule(0);
   const onPop = () => schedule();
@@ -178,6 +184,7 @@ function startTop(): void {
     chrome.runtime.onMessage.removeListener(onMsg);
     document.removeEventListener("pc-yt-data", onYtData);
     for (const t of mediaEvents) document.removeEventListener(t, onMedia, true);
+    document.removeEventListener("visibilitychange", onMedia);
     document.removeEventListener("DOMContentLoaded", onReady);
     window.removeEventListener("load", onReady);
     window.removeEventListener("popstate", onPop);

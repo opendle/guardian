@@ -288,6 +288,7 @@ describe("state (on-screen time)", () => {
     core.onFocus(11);
     vi.advanceTimersByTime(100);
     expect(env.ofType("state").at(-1)?.tab).toMatchObject({ tab_id: 2, window_id: 11 });
+    core.onMedia(1, false);
     core.onFocus(WINDOW_NONE);
     vi.advanceTimersByTime(100);
     expect(env.ofType("state").at(-1)).toEqual({ type: "state", window_focused: false, tab: null });
@@ -307,6 +308,123 @@ describe("state (on-screen time)", () => {
     core.onUpdated({ id: 1, windowId: 10, title: "A" });
     vi.advanceTimersByTime(100);
     expect(env.ofType("state")).toHaveLength(n);
+  });
+});
+
+describe("media tabs (background media)", () => {
+  const twoWindows: TabSnapshot[] = [
+    { id: 1, windowId: 10, url: "https://docs.test/", title: "Docs", active: true },
+    { id: 2, windowId: 11, url: "https://video.test/v1", title: "Video", active: true },
+    { id: 3, windowId: 11, url: "https://other.test/", title: "Other" },
+  ];
+  const mediaTabs = () => env.ofType("state").at(-1)?.media_tabs;
+  const checksFor = (tabId: number) => env.ofType("check").filter((c) => c.tab_id === tabId);
+
+  it("lists tabs the kid can hear or see, never the active tab of the focused window", () => {
+    start(twoWindows);
+    vi.advanceTimersByTime(100);
+    expect(mediaTabs()).toBeUndefined();
+    // Visible video in an unfocused window.
+    core.onPage(2, 11, page("https://video.test/v1", "Video"), true, true);
+    vi.advanceTimersByTime(100);
+    expect(mediaTabs()).toEqual([
+      {
+        tab_id: 2,
+        window_id: 11,
+        subject: { kind: "web", url: "https://video.test/v1", title: "Video", meta: { site: null } },
+      },
+    ]);
+    // Muted video in a hidden page does not count.
+    core.onMedia(2, true, false);
+    vi.advanceTimersByTime(100);
+    expect(mediaTabs()).toBeUndefined();
+    // Sound in a background tab counts, unless the tab is muted.
+    core.onUpdated({ id: 3, windowId: 11, audible: true });
+    vi.advanceTimersByTime(100);
+    expect(mediaTabs()?.map((m) => m.tab_id)).toEqual([3]);
+    core.onUpdated({ id: 3, windowId: 11, muted: true });
+    vi.advanceTimersByTime(100);
+    expect(mediaTabs()).toBeUndefined();
+    // The focused tab is reported in `tab`, not twice.
+    core.onUpdated({ id: 1, windowId: 10, audible: true });
+    vi.advanceTimersByTime(100);
+    expect(mediaTabs()).toBeUndefined();
+    expect(env.ofType("state").at(-1)?.tab?.media_playing).toBe(true);
+    // Chrome loses focus: the tab that plays becomes a media tab.
+    core.onFocus(WINDOW_NONE);
+    vi.advanceTimersByTime(100);
+    expect(mediaTabs()?.map((m) => m.tab_id)).toEqual([1]);
+  });
+
+  it("checks a tab when it starts to play and enforces the decision on it", () => {
+    start(twoWindows);
+    vi.advanceTimersByTime(100);
+    expect(checksFor(2)).toHaveLength(0);
+    core.onPage(2, 11, page("https://video.test/v1", "Video"), true, true);
+    expect(checksFor(2)).toHaveLength(1);
+    // Same subject: no new check when media pauses and plays again.
+    core.onMedia(2, false, true);
+    core.onMedia(2, true, true);
+    expect(checksFor(2)).toHaveLength(1);
+    core.onDecision(decision(2, "https://video.test/v1", "challenge", { check_id: "c1" }));
+    expect(env.lastGuard(2)).toMatchObject({ mode: "challenge" });
+    vi.advanceTimersByTime(100);
+    expect(mediaTabs()).toBeUndefined();
+  });
+
+  it("shows pending on a background tab without a decision, and blocks it", () => {
+    start(twoWindows);
+    core.onPage(3, 11, page("https://other.test/", "Other"), false, false);
+    core.onUpdated({ id: 3, windowId: 11, audible: true });
+    expect(checksFor(3)).toHaveLength(1);
+    vi.advanceTimersByTime(400);
+    expect(env.lastGuard(3)).toEqual({ mode: "pending" });
+    core.onDecision(decision(3, "https://other.test/", "block", { reason: "No." }));
+    expect(env.blocks.at(-1)).toMatchObject({ tabId: 3, payload: { mode: "block", reason: "No." } });
+  });
+
+  it("checks again when the subject changes while media plays (autoplay)", () => {
+    start(twoWindows);
+    core.onPage(2, 11, page("https://video.test/v1", "Video"), false, true);
+    core.onUpdated({ id: 2, windowId: 11, audible: true });
+    core.onDecision(decision(2, "https://video.test/v1", "allow"));
+    core.onUpdated({ id: 2, windowId: 11, url: "https://video.test/v2" });
+    core.onPage(2, 11, page("https://video.test/v2", "Video 2"), true, true);
+    expect(checksFor(2).map((c) => c.subject.url)).toEqual(["https://video.test/v1", "https://video.test/v2"]);
+  });
+
+  it("uses the media state of a page report that came before the URL change", () => {
+    start(twoWindows);
+    core.onPage(2, 11, page("https://video.test/v1", "Video"), true, true);
+    core.onPage(2, 11, page("https://video.test/v2", "Video 2"), true, true);
+    core.onUpdated({ id: 2, windowId: 11, url: "https://video.test/v2" });
+    expect(checksFor(2).map((c) => c.subject.url)).toEqual(["https://video.test/v1", "https://video.test/v2"]);
+  });
+
+  it("recheck covers media tabs, not idle background tabs", () => {
+    start(twoWindows);
+    core.onPage(1, 10, page("https://docs.test/", "Docs"), false);
+    core.onPage(2, 11, page("https://video.test/v1", "Video"), false, true);
+    core.onUpdated({ id: 2, windowId: 11, audible: true });
+    expect(checksFor(1)).toHaveLength(1);
+    expect(checksFor(2)).toHaveLength(1);
+    core.onRecheck({ type: "recheck", subject_keys: ["web:https://video.test/v1", "web:https://other.test/"] });
+    expect(checksFor(2)).toHaveLength(2);
+    expect(checksFor(3)).toHaveLength(0);
+    expect(checksFor(1)).toHaveLength(1);
+    core.onRecheck({ type: "recheck", all: true });
+    expect(checksFor(1)).toHaveLength(2);
+    expect(checksFor(2)).toHaveLength(3);
+  });
+
+  it("checks a covered background tab again after its subject changes", () => {
+    start(twoWindows);
+    core.onUpdated({ id: 2, windowId: 11, audible: true });
+    core.onDecision(decision(2, "https://video.test/v1", "challenge"));
+    core.onUpdated({ id: 2, windowId: 11, audible: false, url: "https://video.test/v2" });
+    expect(env.lastGuard(2)).toEqual({ mode: "pending" });
+    vi.advanceTimersByTime(READY_WAIT_MS);
+    expect(checksFor(2).at(-1)?.subject.url).toBe("https://video.test/v2");
   });
 });
 
@@ -356,6 +474,25 @@ describe("contracts", () => {
     core.onChallengeChoice(ex.tab_id, "go_back");
     const msg = env.ofType("challenge_response")[0];
     expect({ ...msg, id: "3" }).toEqual(ex);
+  });
+
+  it("builds state with media_tabs in the contract shape", () => {
+    type Ex = { tab: { tab_id: number; window_id: number; subject: WebSubjectLike } };
+    type WebSubjectLike = { url: string; title: string; meta: PageInfo["meta"] };
+    const ex = contract("state-media-tabs.json").message as Ex & { media_tabs: Ex["tab"][] };
+    const [bg] = ex.media_tabs as [Ex["tab"]];
+    const info = (s: WebSubjectLike) => ({ url: s.url, title: s.title, meta: s.meta, complete: true });
+    start(
+      [
+        { id: ex.tab.tab_id, windowId: ex.tab.window_id, url: ex.tab.subject.url, active: true },
+        { id: bg.tab_id, windowId: bg.window_id, url: bg.subject.url, active: true },
+      ],
+      ex.tab.window_id,
+    );
+    core.onPage(ex.tab.tab_id, ex.tab.window_id, info(ex.tab.subject), false);
+    core.onPage(bg.tab_id, bg.window_id, info(bg.subject), true, true);
+    vi.advanceTimersByTime(100);
+    expect(env.ofType("state").at(-1)).toEqual(ex);
   });
 
   it("keeps heartbeat and unfocused state in the contract shape", () => {

@@ -34,6 +34,13 @@ export interface TabState {
   media_playing: boolean;
 }
 
+/** A tab that plays media and is not the active tab of the focused window. */
+export interface MediaTab {
+  tab_id: number;
+  window_id: number;
+  subject: WebSubject;
+}
+
 // Extension → Mac app
 export type Hello = {
   type: "hello";
@@ -45,7 +52,7 @@ export type Hello = {
   chrome_version: string;
 };
 export type Heartbeat = { type: "heartbeat"; window_focused: boolean };
-export type State = { type: "state"; window_focused: boolean; tab: TabState | null };
+export type State = { type: "state"; window_focused: boolean; tab: TabState | null; media_tabs?: MediaTab[] };
 export type Check = { type: "check"; id: string; tab_id: number; subject: WebSubject };
 export type ChallengeResponse = {
   type: "challenge_response";
@@ -59,6 +66,8 @@ export type AccessRequest = {
   type: "access_request";
   id: string;
   tab_id: number;
+  /** UUID made once per "Ask a parent" submit, the same on each retry. */
+  request_id: string;
   check_id?: string;
   subject: WebSubject;
   message?: string;

@@ -4,7 +4,7 @@ import { canonicalUrl, isWebUrl, subjectKey } from "../shared/canonical";
 import { displayHost, displayTitle } from "../shared/display";
 import type { PageInfo } from "../content/extract";
 import type { BlockPayload, Guard } from "../shared/messages";
-import type { Decision, ExtToApp, Recheck, State, WebSubject } from "../shared/protocol";
+import type { Decision, ExtToApp, MediaTab, Recheck, State, WebSubject } from "../shared/protocol";
 
 export const WINDOW_NONE = -1;
 /** Max wait for page metadata (YouTube channel) before the check. Contract: 2 s. */
@@ -33,6 +33,7 @@ export interface TabSnapshot {
   url?: string;
   title?: string;
   audible?: boolean;
+  muted?: boolean;
   active?: boolean;
 }
 
@@ -42,8 +43,13 @@ interface Tab {
   url: string;
   title: string;
   audible: boolean;
+  muted: boolean;
   info?: PageInfo;
   mediaPlaying: boolean;
+  /** document.visibilityState of the top frame. */
+  visible: boolean;
+  /** Subject key of the last check sent for this tab. */
+  checkedKey?: string;
   guard: Guard;
   guardKey?: string;
   decision?: Decision;
@@ -61,7 +67,6 @@ export class Core {
   private paired = false;
   private offline = false;
   private pendingDelayMs = 400;
-  private lastChecked: { tabId: number; key: string } | null = null;
   private lastStateJson: string | null = null;
   private stateTimer: unknown;
   private accepted = new Map<string, number>();
@@ -88,7 +93,7 @@ export class Core {
   onFocus(windowId: number): void {
     if (windowId === this.focusedWindow) return;
     this.focusedWindow = windowId;
-    this.lastChecked = null;
+    this.forgetCheck(this.activeTabId());
     this.scheduleState();
     this.evaluate();
   }
@@ -97,6 +102,7 @@ export class Core {
     this.activeByWindow.set(windowId, tabId);
     const t = this.tabs.get(tabId);
     if (t) t.windowId = windowId;
+    if (windowId === this.focusedWindow) this.forgetCheck(tabId);
     this.scheduleState();
     this.evaluate();
   }
@@ -119,19 +125,23 @@ export class Core {
     this.scheduleState();
   }
 
-  onPage(tabId: number, windowId: number, info: PageInfo, mediaPlaying: boolean): void {
+  onPage(tabId: number, windowId: number, info: PageInfo, mediaPlaying: boolean, visible = true): void {
     const t = this.tabs.get(tabId) ?? this.upsert({ id: tabId, windowId, url: info.url, title: info.title });
     t.info = info;
     t.mediaPlaying = mediaPlaying;
+    t.visible = visible;
     this.scheduleState();
     this.evaluate();
   }
 
-  onMedia(tabId: number, playing: boolean): void {
+  onMedia(tabId: number, playing: boolean, visible?: boolean): void {
     const t = this.tabs.get(tabId);
-    if (!t || t.mediaPlaying === playing) return;
+    if (!t) return;
+    if (t.mediaPlaying === playing && (visible === undefined || t.visible === visible)) return;
     t.mediaPlaying = playing;
+    if (visible !== undefined) t.visible = visible;
     this.scheduleState();
+    this.evaluate();
   }
 
   // ---- Mac app connection ----
@@ -140,7 +150,7 @@ export class Core {
     this.connected = true;
     this.paired = paired;
     if (pendingDelayMs !== undefined) this.pendingDelayMs = pendingDelayMs;
-    this.lastChecked = null;
+    this.forgetChecks();
     this.lastStateJson = null;
     if (!paired) for (const t of this.tabs.values()) this.applyGuard(t, { mode: "none" });
     this.flushState();
@@ -160,7 +170,7 @@ export class Core {
       if (isWebUrl(t.url)) void this.env.showGuard(t.id, offline ? { mode: "offline" } : t.guard);
     }
     if (!offline) {
-      this.lastChecked = null;
+      this.forgetChecks();
       this.evaluate();
     }
   }
@@ -203,14 +213,12 @@ export class Core {
     }
   }
 
+  /** Active tab and media tabs check again (other tabs check when they become active). */
   onRecheck(r: Recheck): void {
-    const id = this.activeTabId();
-    const t = id === undefined ? undefined : this.tabs.get(id);
-    if (!t) return;
-    if (r.all || r.subject_keys?.includes(this.keyOf(t))) {
-      this.lastChecked = null;
-      this.evaluate();
+    for (const t of this.tabs.values()) {
+      if (r.all || r.subject_keys?.includes(this.keyOf(t))) t.checkedKey = undefined;
     }
+    this.evaluate();
   }
 
   // ---- Kid choices ----
@@ -256,7 +264,10 @@ export class Core {
             media_playing: t.mediaPlaying || t.audible,
           }
         : null;
-    return { type: "state", window_focused: this.windowFocused(), tab };
+    const state: State = { type: "state", window_focused: this.windowFocused(), tab };
+    const media = this.mediaTabs();
+    if (media.length) state.media_tabs = media;
+    return state;
   }
 
   // ---- Internals ----
@@ -270,7 +281,9 @@ export class Core {
         url: s.url ?? "",
         title: s.title ?? "",
         audible: !!s.audible,
+        muted: !!s.muted,
         mediaPlaying: false,
+        visible: true,
         guard: { mode: "none" },
       };
       this.tabs.set(s.id, t);
@@ -279,13 +292,15 @@ export class Core {
     if (s.url !== undefined) t.url = s.url;
     if (s.title !== undefined) t.title = s.title;
     if (s.audible !== undefined) t.audible = s.audible;
+    if (s.muted !== undefined) t.muted = s.muted;
     return t;
   }
 
   private onKeyChange(t: Tab): void {
     t.readyWaitKey = undefined;
     t.readyForcedKey = undefined;
-    t.mediaPlaying = false;
+    // A page report for the new URL may come first (SPA navigation); its media state is current.
+    if (!this.matchingInfo(t)) t.mediaPlaying = false;
     // Keep a challenged page covered until the new subject has a decision.
     if (t.guard.mode === "challenge" || t.guard.mode === "pending") this.applyGuard(t, { mode: "pending" });
   }
@@ -320,13 +335,52 @@ export class Core {
     return !!this.matchingInfo(t)?.complete || t.readyForcedKey === this.keyOf(t);
   }
 
+  /**
+   * Tabs that play media but are not the active tab of the focused window (any window, any tab).
+   * A tab with a guard is not listed: its media is paused.
+   */
+  private mediaTabs(): MediaTab[] {
+    const active = this.activeTabId();
+    const out: MediaTab[] = [];
+    for (const t of this.tabs.values()) {
+      if (t.id === active || !this.playsMedia(t) || this.isGuarded(t)) continue;
+      out.push({ tab_id: t.id, window_id: t.windowId, subject: this.subjectOf(t) });
+    }
+    return out;
+  }
+
+  /** Sound the kid can hear, or video the kid can see. Muted video in a hidden page does not count. */
+  private playsMedia(t: Tab): boolean {
+    if (!isWebUrl(t.url)) return false;
+    return (t.audible && !t.muted) || (t.mediaPlaying && t.visible);
+  }
+
+  private isGuarded(t: Tab): boolean {
+    return t.guard.mode !== "none" && t.guardKey === this.keyOf(t);
+  }
+
+  private forgetCheck(tabId: number | undefined): void {
+    const t = tabId === undefined ? undefined : this.tabs.get(tabId);
+    if (t) t.checkedKey = undefined;
+  }
+
+  private forgetChecks(): void {
+    for (const t of this.tabs.values()) t.checkedKey = undefined;
+  }
+
+  /** Checks the active tab of the focused window, tabs that play media, and covered tabs whose subject changed. */
   private evaluate(): void {
-    const id = this.activeTabId();
-    const t = id === undefined ? undefined : this.tabs.get(id);
+    const active = this.activeTabId();
+    for (const t of this.tabs.values()) {
+      if (t.id === active || this.playsMedia(t) || t.guard.mode !== "none") this.evaluateTab(t);
+    }
+  }
+
+  private evaluateTab(t: Tab): void {
     // about:blank is the start state of new tabs and popups: nothing to decide.
-    if (!t || !t.url || t.url === "about:blank" || this.isOwnPage(t.url)) return;
+    if (!t.url || t.url === "about:blank" || this.isOwnPage(t.url)) return;
     const key = this.keyOf(t);
-    if (this.lastChecked?.tabId === t.id && this.lastChecked.key === key) return;
+    if (t.checkedKey === key) return;
     if (!this.connected || !this.paired) return;
     if (!this.isReady(t)) {
       if (t.readyWaitKey !== key) {
@@ -343,7 +397,7 @@ export class Core {
     this.flushState();
     const msgId = this.env.nextId();
     if (!this.env.send({ type: "check", id: msgId, tab_id: t.id, subject: this.subjectOf(t) })) return;
-    this.lastChecked = { tabId: t.id, key };
+    t.checkedKey = key;
     t.checkMsgId = msgId;
     this.env.clearTimeout(t.pendingTimer);
     t.pendingTimer = this.env.setTimeout(() => {
@@ -354,6 +408,7 @@ export class Core {
   private applyGuard(t: Tab, guard: Guard): void {
     t.guard = guard;
     t.guardKey = this.keyOf(t);
+    this.scheduleState();
     if (this.offline && isWebUrl(t.url)) return;
     void this.env.showGuard(t.id, guard).then((shown) => {
       if (!shown && guard.mode === "challenge" && t.decision) {

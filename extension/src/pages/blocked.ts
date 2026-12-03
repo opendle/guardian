@@ -103,6 +103,8 @@ document.head.appendChild(style);
 
 const payload = decodeJson<BlockPayload>(location.hash.slice(1));
 const storeKey = payload ? `pc-request:${payload.subject_key}` : "";
+/** Request ID of a send with no answer yet: a retry reuses it, so the parent gets one request. */
+const attemptKey = payload ? `pc-attempt:${payload.subject_key}` : "";
 let view: View = { kind: "idle" };
 let requestId: string | null = null;
 let expiryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -247,15 +249,19 @@ async function ask(): Promise<void> {
   view = { kind: "sending" };
   render();
   const message = draft.trim();
+  const attempt = sessionStorage.getItem(attemptKey) ?? crypto.randomUUID();
+  sessionStorage.setItem(attemptKey, attempt);
   const res = (await send({
     type: "access_request",
     payload,
+    request_id: attempt,
     ...(message ? { message } : {}),
   })) as AccessRequestResult | undefined;
   if (!res?.ok) {
     setStatus("error");
     return;
   }
+  sessionStorage.removeItem(attemptKey);
   requestId = res.request_id;
   sessionStorage.setItem(storeKey, JSON.stringify({ request_id: res.request_id, expires_at: res.expires_at }));
   armExpiry(res.expires_at);

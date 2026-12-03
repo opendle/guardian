@@ -31,6 +31,10 @@ export class FakeApp {
   private seq = 0;
   granted = new Set<string>();
   requestIds: string[] = [];
+  /** Number of next access requests that fail (as when the server is not reachable). */
+  failAccessRequests = 0;
+  /** Like the server: the same client request_id gets the same request. */
+  private requestsByClientId = new Map<string, string>();
   /** extension_version sent in hello_ack. */
   shipVersion = "1.0.0";
   /** Like the Mac app decision cache: the same URL gets the same check_id. */
@@ -126,7 +130,14 @@ export class FakeApp {
         send({ type: "ack", reply_to: m.id });
         return;
       case "access_request": {
-        const requestId = `req-${++this.seq}`;
+        if (this.failAccessRequests > 0) {
+          this.failAccessRequests--;
+          send({ type: "error", reply_to: m.id, code: "server_unreachable", message: "Could not reach the server." });
+          return;
+        }
+        const clientId = m.request_id as string;
+        const requestId = this.requestsByClientId.get(clientId) ?? `req-${++this.seq}`;
+        this.requestsByClientId.set(clientId, requestId);
         this.requestIds.push(requestId);
         send({
           type: "access_request_ack",
@@ -227,6 +238,8 @@ async function freePort(): Promise<number> {
 }
 
 export interface Fixtures {
+  /** Path of a page to open in a Chrome app window at launch (as an installed web app), on host pwa.test. */
+  appWindowPath: string;
   app: FakeApp;
   context: BrowserContext;
   sw: Worker;
@@ -235,6 +248,7 @@ export interface Fixtures {
 }
 
 export const test = base.extend<Fixtures>({
+  appWindowPath: ["", { option: true }],
   // eslint-disable-next-line no-empty-pattern
   app: async ({}, use) => {
     const app = new FakeApp(await freePort(), "test-token-" + Math.random().toString(36).slice(2));
@@ -242,7 +256,7 @@ export const test = base.extend<Fixtures>({
     await use(app);
     await app.stop();
   },
-  context: async ({ app }, use) => {
+  context: async ({ app, appWindowPath }, use) => {
     const tmp = mkdtempSync(join(tmpdir(), "pc-ext-e2e-"));
     const ext = join(tmp, "extension");
     cpSync(join(ROOT, "dist"), ext, { recursive: true });
@@ -263,6 +277,7 @@ export const test = base.extend<Fixtures>({
         `--host-resolver-rules=MAP www.youtube.com 127.0.0.1:${tlsPort}, MAP * 127.0.0.1:${port}, EXCLUDE 127.0.0.1`,
         "--ignore-certificate-errors",
         "--autoplay-policy=no-user-gesture-required",
+        ...(appWindowPath ? [`--app=http://pwa.test${appWindowPath}`] : []),
       ],
     });
     await use(context);

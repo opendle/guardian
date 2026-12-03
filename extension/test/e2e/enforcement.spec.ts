@@ -157,3 +157,20 @@ test("block: a denied request shows the answer", async ({ app, context, origin }
   app.push({ type: "request_resolved", request_id: app.requestIds.at(-1)!, status: "denied" });
   await expect(page.getByText("A parent said no")).toBeVisible();
 });
+
+test("block: a retry after a failed send reuses the request ID", async ({ app, context, origin }) => {
+  app.failAccessRequests = 1;
+  const page = await context.newPage();
+  await page.goto(origin("www.roblox.test") + "/block");
+  await page.getByRole("button", { name: "Ask a parent" }).click();
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("Could not send")).toBeVisible();
+  await page.getByRole("button", { name: "Ask again" }).click();
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("Waiting for a parent")).toBeVisible();
+  const reqs = app.of("access_request");
+  expect(reqs).toHaveLength(2);
+  expect(reqs[0]?.request_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+  expect(reqs[1]?.request_id).toBe(reqs[0]?.request_id);
+  expect(reqs[1]?.id).not.toBe(reqs[0]?.id);
+});

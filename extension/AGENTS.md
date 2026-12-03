@@ -32,6 +32,8 @@ TypeScript (strict), esbuild, pnpm, Vitest (+ happy-dom), Playwright (Chromium w
 - The Mac app embeds `dist/` (stable path `extension/dist/`, via `make -C ../macos build`). `make build` output is deterministic (no source maps, no timestamps).
 - To ship a change to installed extensions, bump `version` in `public/manifest.json`. The Mac app copies the new files and the extension reloads itself (`hello_ack.extension_version` newer, or `reload`).
 - E2E turns on developer mode in the temp profile (`chrome://extensions`): without it, `chrome.runtime.reload()` disables an unpacked extension. Kid Macs need developer mode on for the same reason.
+- Enforcement covers the active tab of the focused window and media tabs (any window: audible and not muted, or a playing video in a visible page). Windows tracked: `normal`, `popup`, `app` (installed web apps). Headless Chromium keeps every page visible and never audible: test hidden or muted cases in unit tests; e2e uses a second window for background media and `appWindowPath` for an app window.
+- Access requests carry a client `request_id` (UUID). The block page reuses it on retry until a send succeeds.
 - Kid-facing UI: change it only with a screenshot review (`make screenshots`, skill `extension-ui-review`).
 - YouTube fixtures are trimmed real pages. To refresh: fetch the page, keep head tags, the microformat block and `ytInitialPlayerResponse`/`ytInitialData` (only `videoDetails`, `microformat`, `metadata`).
 
@@ -43,7 +45,7 @@ TypeScript (strict), esbuild, pnpm, Vitest (+ happy-dom), Playwright (Chromium w
 | `make dev`         | esbuild watch into `dist/` (inline source maps)                 |
 | `make build`       | production `dist/`                                              |
 | `make test`        | Vitest                                                          |
-| `make e2e`         | build, then Playwright with a fake Mac app (about 40 s)         |
+| `make e2e`         | build, then Playwright with a fake Mac app (about 45 s)         |
 | `make screenshots` | overlay and block page, light and dark, into `out/screenshots/` |
 | `make lint`        | `tsc --noEmit`, ESLint, Prettier check                          |
 | `make fmt`         | Prettier write, ESLint fix                                      |
