@@ -15,7 +15,7 @@ Swift 6, SwiftUI, AppKit where needed, Network.framework (localhost WebSocket), 
 | `ParentalControl/Services/` | `SystemMonitor` (frontmost app, lock/sleep, idle, media assertions, windows; holds system sleep up to 2 s to send `sleep`), `Lifecycle` (running marker), `PairingStore` (Keychain), `Updater` (Sparkle), `LaunchAgent`. |
 | `ParentalControl/UI/` | Overlays (block, challenge, pending, extension missing), setup window (pairing, Chrome step), menu bar. |
 | `PCKitTests/` | XCTest: contracts (`../contracts/`), cache, segments, idle, outbox, SSE, API client (URLProtocol mock server), decision service, WebSocket server end to end. |
-| `scripts/` | `release.sh`, `embed-extension.sh` (build phase), `make-icon.swift`, `sparkle-public-key.swift`. |
+| `scripts/` | `release.sh`, `embed-extension.sh` (build phase: embeds `../extension/dist`, sets its version to `<MARKETING_VERSION>.<CURRENT_PROJECT_VERSION>`), `make-icon.swift`, `sparkle-public-key.swift`. |
 
 ## Targets and IDs
 

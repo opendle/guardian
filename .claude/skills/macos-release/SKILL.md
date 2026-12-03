@@ -17,7 +17,7 @@ Without steps 2–3, release with `ALLOW_DEV_SIGNING=1` (Apple Development, no n
 
 ## Release
 
-1. Bump `MARKETING_VERSION` in `macos/Config/Base.xcconfig` if needed (the build number is the git commit count). Commit.
+1. Bump `MARKETING_VERSION` in `macos/Config/Base.xcconfig` if needed (max 3 parts). The build number is the git commit count. The bundled extension gets version `<MARKETING_VERSION>.<build number>`: do not bump `extension/public/manifest.json`. Commit.
 2. `RELEASE_DEST=server:/srv/pc/data/updates/macos make -C macos release` (or a local path, for example `server/.data/updates/macos` in dev).
 3. The script builds the extension, builds Release, signs Sparkle helpers and the app, notarizes and staples, zips, runs `generate_appcast` (keeps the 5 last versions), and copies `appcast.xml` + the zip to `RELEASE_DEST`.
 4. Check: `curl -s <server>/updates/macos/appcast.xml`. Kid Macs check every hour and install at once; launchd restarts the app (event `stopping` reason `update`).

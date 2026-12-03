@@ -137,7 +137,7 @@ Server-side alert kinds (one open alert per device and kind; push to parents on 
 - Mac app: Sparkle 2. The feed URL is set at runtime (`{server_url}/updates/macos/appcast.xml`) from the paired server URL. `SUPublicEDKey` is in `Info.plist`; the EdDSA private key stays in the parent Mac keychain (Sparkle `generate_keys`), never in git.
 - `macos/scripts/release.sh`: build Release, sign, notarize, zip, `generate_appcast`, copy to `RELEASE_DEST` (local path or rsync target, for example `server:/srv/pc/data/updates/macos`).
 - Signing: needs a **Developer ID Application** certificate. Today only "Apple Development" and "Apple Distribution" exist on the parent Mac: the parent must create the Developer ID Application certificate (developer.apple.com > Certificates) and a `notarytool` keychain profile. Until then, release builds use Apple Development signing without notarization; the parent removes the quarantine flag once at first install (`xattr -dr com.apple.quarantine`). Sparkle updates do not add quarantine.
-- Extension: shipped inside the Mac app bundle (see extension protocol). No separate channel.
+- Extension: shipped inside the Mac app bundle (see extension protocol). No separate channel. Its bundled version is `<MARKETING_VERSION>.<build number>` of the app (one version source).
 
 ## Mac app
 
@@ -162,6 +162,7 @@ Add one line per architecture decision change: `YYYY-MM-DD: decision (why)`.
 - 2026-12-03: Extension token and port come from `config.json`, written by the Mac app into the installed extension folder. No first-contact handshake.
 - 2026-12-03: Chrome web apps (`com.google.Chrome.app.*`): the Mac app treats them as Chrome (no app check, per-page checks through the extension) only if the extension sees their windows and tabs. Otherwise the Mac app checks them as apps with `is_browser: true`, and the server blocks them through "Other browsers" (seed matchers `com.google.Chrome.app.*` and `browser`). Other web-app shells (`com.apple.Safari.WebApp.*`, Edge and Brave apps) are always checked as apps (unfiltered web access).
 - 2026-12-03: The extension sees Chrome web-app windows: `chrome.windows` type `app`, their tabs in `chrome.tabs`, content scripts run, overlays and block pages work (tested in Chromium with `--app` windows). It tracks `normal`, `popup` and `app` windows the same way. So the Mac app treats `com.google.Chrome.app.*` as Chrome. Not tested on a real Mac: focus events of web-app windows (headless Chromium keeps window focus). If the extension reports no focused window while a web app is frontmost, `extension_missing` shows the native overlay.
+- 2026-12-03: The Mac app version is the only version source. The app build stamps `<MARKETING_VERSION>.<build number>` into the bundled extension manifest (a fixed manifest version never updated installed extensions).
 
 ## Open issues
 

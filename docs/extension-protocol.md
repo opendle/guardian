@@ -5,6 +5,7 @@ Contract between the Chrome extension and the Mac app on the same Mac. The exten
 ## Install and update
 
 - The Mac app bundle contains the built extension at `Contents/Resources/ChromeExtension/`.
+- The bundled `manifest.json` version is `<app MARKETING_VERSION>.<app build number>`, set at app build time. Each app release ships a new extension version.
 - At launch, if the bundled `manifest.json` version differs from the installed one, the Mac app copies it to `~/Library/Application Support/<bundle_id>/ChromeExtension/` (write to a temp dir, then swap with rename). It then writes `config.json` into that folder.
 - The parent loads that folder once in Chrome (`chrome://extensions` > Developer mode > Load unpacked). The Mac app menu has "Show extension folder" for this.
 - `manifest.json` has a fixed `key`, so the extension ID is stable: `EXTENSION_ID = bmelmhjknkcpdfhhpjhdmdpbjmjogcag`. The Mac app accepts only the origin `chrome-extension://bmelmhjknkcpdfhhpjhdmdpbjmjogcag`.
