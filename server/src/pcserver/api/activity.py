@@ -17,7 +17,7 @@ from ..clock import fmt_ts, parse_ts
 from ..errors import ErrorResponse, bad_request, not_found
 from ..models import AccessRequest, Alert, ChallengeResponse, Check, Device, Grant, Kid, Segment, Subject
 from ..rules import timeutil
-from ..rules.service import group_seconds, subject_seconds, tz_of
+from ..rules.service import group_seconds, screen_seconds, subject_seconds, tz_of
 from ..state import AppState, get_db, get_state
 from ..subjects import info_from_row
 from .common import Ctx, Decision, GrantOut, Source, SubjectOut, get_kid, grant_out, ts
@@ -76,6 +76,7 @@ class ActivityEntry(BaseModel):
     ended_at: str
     seconds: int = Field(description="On-screen seconds")
     open: bool
+    background: bool = Field(default=False, description="Media playing while not on screen")
     device_id: str
     subject: SubjectOut
     decision: DecisionRef | None = None
@@ -160,7 +161,12 @@ def merge_segments(segs: list[Segment], a: datetime, b: datetime) -> list[_Run]:
             continue
         secs = (end - start).total_seconds()
         last = runs[-1] if runs else None
-        if last and last.subject_id == s.subject_id and start - last.end <= MERGE_GAP:
+        if (
+            last
+            and last.subject_id == s.subject_id
+            and last.first.background == s.background
+            and start - last.end <= MERGE_GAP
+        ):
             last.end = max(last.end, end)
             last.seconds += secs
             last.open = last.open or s.open
@@ -223,6 +229,7 @@ def build_timeline(
                     ended_at=fmt_ts(run.end),
                     seconds=round(run.seconds),
                     open=run.open,
+                    background=run.first.background,
                     device_id=run.first.device_id,
                     subject=ctx.subject(run.first.subject),
                     decision=dref(last_check) if last_check else None,
@@ -443,14 +450,14 @@ def stats(
                 max(a, timeutil.wall(d, 0, tz)),
                 min(b, timeutil.wall(d + timedelta(days=1), 0, tz), now),
             )
-            secs = sum(subject_seconds(db, kid_id, da, db_).values()) if db_ > da else 0
+            secs = screen_seconds(db, kid_id, da, db_) if db_ > da else 0
             days.append(DayStat(date=d, seconds=round(secs)))
             d += timedelta(days=1)
     return StatsOut(
         kid_id=kid_id,
         **{"from": fmt_ts(a)},
         to=fmt_ts(b),
-        total_seconds=round(sum(per_subject.values())),
+        total_seconds=round(screen_seconds(db, kid_id, a, min(b, now) if a < now else b)),
         by_group=sorted(
             (
                 GroupStat(id=g, name=names.get(g, "?"), color=ctx.colors.get(g, ""), seconds=round(s))

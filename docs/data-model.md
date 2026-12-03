@@ -30,7 +30,7 @@ Conventions: primary keys are UUID strings unless noted. Times are UTC (`*_at`).
 
 **group**: `id`, `name` (unique), `color`, `seed_key?` (stable key of a seeded group), `created_at`.
 
-**matcher**: `id`, `group_id`, `kind` (`app|domain|url_prefix|url_pattern|youtube_channel`), `value`, `label?` (display name, for example the channel name). Unique (`group_id`, `kind`, `value`).
+**matcher**: `id`, `group_id`, `kind` (`app|domain|url_prefix|url_pattern|youtube_channel|browser`), `value` (`*` for `browser`), `label?` (display name, for example the channel name). Unique (`group_id`, `kind`, `value`).
 
 **policy**: `id`, `group_id`, `all_kids` (bool), `enabled` (bool), `created_at`.
 
@@ -61,9 +61,9 @@ Conventions: primary keys are UUID strings unless noted. Times are UTC (`*_at`).
 
 ## Activity
 
-**subject**: `id`, `key` (unique, `app:<bundle_id>` or `web:<url>`), `kind`, `bundle_id?`, `app_name?`, `url?`, `host?`, `title?`, `description?`, `meta` (JSON), `first_seen_at`, `last_seen_at`. Updated with the latest details on each check or segment.
+**subject**: `id`, `key` (unique, `app:<bundle_id>` or `web:<url>`), `kind`, `bundle_id?`, `app_name?`, `url?`, `host?`, `title?`, `description?`, `meta` (JSON; app subjects: `is_browser`), `first_seen_at`, `last_seen_at`. Updated with the latest details on each check or segment.
 
-**segment**: `id` (client UUID, PK), `device_id`, `kid_id`, `subject_id`, `started_at`, `ended_at`, `open` (bool), `updated_at`. Index (`kid_id`, `started_at`). Usage and history read only this table.
+**segment**: `id` (client UUID, PK), `device_id`, `kid_id`, `subject_id`, `started_at`, `ended_at`, `open` (bool), `background` (bool, media not on screen: counts for limits, not for total screen time), `updated_at`. Index (`kid_id`, `started_at`). Usage and history read only this table. An open segment counts up to now, at most 30 s past its `ended_at`.
 
 **check** (decision log): `id`, `device_id`, `kid_id`, `subject_id`, `decision`, `source`, `reason?`, `parent_note?`, `ttl_seconds`, `trace` (JSON: matched groups, active rules with their actions, usage numbers, LLM cache hit), `llm_pending` (bool), `latency_ms`, `created_at`.
 

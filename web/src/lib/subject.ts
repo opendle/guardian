@@ -71,4 +71,5 @@ export const MATCHER_KINDS: { kind: MatcherKind; label: string }[] = [
   { kind: "youtube_channel", label: "YouTube channel" },
   { kind: "url_prefix", label: "Page prefix" },
   { kind: "url_pattern", label: "URL pattern" },
+  { kind: "browser", label: "Any browser" },
 ]

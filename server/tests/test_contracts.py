@@ -62,6 +62,7 @@ def test_all_contract_files_are_covered() -> None:
         "pair.json", "pair-invalid.json", "config.json", "check-app.json", "check-web-youtube.json",
         "check-llm-timeout.json", "usage.json", "events.json", "heartbeat.json", "error-revoked.json",
         "challenge-response.json", "access-request.json", "access-request-get.json", "stream.json",
+        "check-app-browser.json", "usage-background.json",
     }  # fmt: skip
     assert {p.name for p in Path(CONTRACTS).glob("*.json")} == covered
 
@@ -198,6 +199,15 @@ def test_check_llm_timeout_then_invalidate(
 def test_usage(client: TestClient, paired: dict[str, Any]) -> None:
     call(client, "usage.json", paired["token"])
     call(client, "usage.json", paired["token"])  # idempotent
+
+
+def test_usage_background(client: TestClient, paired: dict[str, Any]) -> None:
+    call(client, "usage-background.json", paired["token"])
+
+
+def test_check_app_browser(client: TestClient, paired: dict[str, Any]) -> None:
+    """An unlisted app that opens https URLs is blocked by the seeded "Other browsers" group."""
+    call(client, "check-app-browser.json", paired["token"])
 
 
 def test_events(client: TestClient, paired: dict[str, Any]) -> None:

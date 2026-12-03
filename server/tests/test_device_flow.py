@@ -296,9 +296,10 @@ def test_segment_upsert_and_bad_input(parent: TestClient, clock: FrozenClock) ->
 
     send(timedelta(seconds=15), True)
     send(timedelta(seconds=30), True)
-    send(timedelta(seconds=20), False)  # late resend never shrinks
+    send(timedelta(seconds=20), False)  # final version wins: idle started at the last input
+    send(timedelta(seconds=40), True)  # open retry after the final version: ignored
     tl = parent.get(f"/api/kids/{kid['id']}/timeline?types=activity").json()["entries"]
-    assert len(tl) == 1 and tl[0]["seconds"] == 30 and tl[0]["open"] is False
+    assert len(tl) == 1 and tl[0]["seconds"] == 20 and tl[0]["open"] is False
     r = parent.post("/api/device/v1/check", json={"subject": {"kind": "app"}}, headers=bearer(tok))
     assert r.status_code == 400 and r.json()["error"]["code"] == "invalid_request"
     r = parent.post(
@@ -395,3 +396,83 @@ def test_llm_cache_until_midnight_and_instructions(parent: TestClient, clock: Fr
     clock.advance(minutes=2)
     check()
     assert len(llm.calls) == 4
+
+
+def check(parent: TestClient, tok: str, subject: dict[str, Any]) -> dict[str, Any]:
+    r = parent.post("/api/device/v1/check", json={"subject": subject}, headers=bearer(tok))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_browsers_and_web_apps_are_blocked(parent: TestClient) -> None:
+    kid = add_kid(parent)
+    _did, tok = pair_device(parent, kid["id"])
+    pwa = {"kind": "app", "bundle_id": "com.google.Chrome.app.abcdef", "app_name": "YouTube"}
+    assert check(parent, tok, pwa)["decision"] == "block"
+    safari_app = {"kind": "app", "bundle_id": "com.apple.Safari.WebApp.1234", "app_name": "Netflix"}
+    assert check(parent, tok, safari_app)["decision"] == "block"
+    unknown = {"kind": "app", "bundle_id": "org.example.newbrowser", "app_name": "New", "is_browser": True}
+    assert check(parent, tok, unknown)["decision"] == "block"
+    assert (
+        check(parent, tok, {**unknown, "bundle_id": "org.example.editor", "is_browser": False})["decision"]
+        == "allow"
+    )
+    # Chrome is checked per page, never blocked as a browser app.
+    chrome = {"kind": "app", "bundle_id": "com.google.Chrome", "app_name": "Chrome", "is_browser": True}
+    assert check(parent, tok, chrome)["decision"] == "allow"
+    g = next(x for x in parent.get("/api/groups").json() if x["name"] == "Other browsers")
+    assert {"kind": "browser", "value": "*"} in [
+        {"kind": m["kind"], "value": m["value"]} for m in g["matchers"]
+    ]
+
+
+def seg(
+    sid: str, subject: dict[str, Any], a: Any, b: Any, open_: bool = False, background: bool = False
+) -> dict[str, Any]:
+    return {
+        "id": sid,
+        "subject": subject,
+        "started_at": fmt_ts(a),
+        "ended_at": fmt_ts(b),
+        "open": open_,
+        "background": background,
+    }
+
+
+def test_background_media_counts_for_limits_not_screen_time(parent: TestClient, clock: FrozenClock) -> None:
+    set_policy(parent, "YouTube", limits=[{"period": "day", "block_after_minutes": 20}])
+    kid = add_kid(parent)
+    _did, tok = pair_device(parent, kid["id"])
+    now = clock.now()
+    yt = {"kind": "web", "url": "https://www.youtube.com/watch?v=1", "title": "V - YouTube"}
+    pages = {"kind": "app", "bundle_id": "com.apple.iWork.Pages", "app_name": "Pages"}
+    body = {
+        "segments": [
+            seg("p1", pages, now - timedelta(minutes=30), now - timedelta(minutes=5)),
+            seg("y1", yt, now - timedelta(minutes=30), now - timedelta(minutes=5), background=True),
+        ]
+    }
+    assert parent.post("/api/device/v1/usage", json=body, headers=bearer(tok)).json() == {"accepted": 2}
+    assert check(parent, tok, yt)["decision"] == "block"
+    stats = parent.get(f"/api/kids/{kid['id']}/stats").json()
+    assert stats["total_seconds"] == 25 * 60
+    tl = parent.get(f"/api/kids/{kid['id']}/timeline?types=activity").json()["entries"]
+    assert sorted(e["background"] for e in tl) == [False, True]
+    live = parent.get("/api/live/snapshot").json()["kids"][0]
+    assert live["today_seconds"] == 25 * 60
+
+
+def test_limit_counts_open_segment_since_last_flush(parent: TestClient, clock: FrozenClock) -> None:
+    """The open segment counts up to now (max 30 s past its last flush): no overshoot by one flush."""
+    set_policy(parent, "Games", limits=[{"period": "day", "block_after_minutes": 10}])
+    kid = add_kid(parent)
+    _did, tok = pair_device(parent, kid["id"])
+    game = {"kind": "web", "url": "https://poki.com/g", "title": "Poki"}
+    start = clock.now() - timedelta(minutes=10)
+    body = {"segments": [seg("g1", game, start, clock.now() - timedelta(seconds=15), open_=True)]}
+    parent.post("/api/device/v1/usage", json=body, headers=bearer(tok))
+    assert check(parent, tok, game)["decision"] == "block"
+    # A stale open segment (device gone) adds at most 30 s.
+    clock.advance(minutes=5)
+    stats = parent.get(f"/api/kids/{kid['id']}/stats").json()
+    assert stats["total_seconds"] == 10 * 60 - 15 + 30

@@ -1055,6 +1055,12 @@ export interface components {
       seconds: number
       /** Open */
       open: boolean
+      /**
+       * Background
+       * @description Media playing while not on screen
+       * @default false
+       */
+      background?: boolean
       /** Device Id */
       device_id: string
       subject: components["schemas"]["SubjectOut"]
@@ -1618,7 +1624,7 @@ export interface components {
        * Kind
        * @enum {string}
        */
-      kind: "app" | "domain" | "url_prefix" | "url_pattern" | "youtube_channel"
+      kind: "app" | "domain" | "url_prefix" | "url_pattern" | "youtube_channel" | "browser"
       /** Value */
       value: string
       /** Label */
@@ -1630,7 +1636,7 @@ export interface components {
        * Kind
        * @enum {string}
        */
-      kind: "app" | "domain" | "url_prefix" | "url_pattern" | "youtube_channel"
+      kind: "app" | "domain" | "url_prefix" | "url_pattern" | "youtube_channel" | "browser"
       /** Value */
       value: string
       /** Label */
@@ -1943,6 +1949,11 @@ export interface components {
        * @default false
        */
       open?: boolean
+      /**
+       * Background
+       * @default false
+       */
+      background?: boolean
     }
     /** SettingsOut */
     SettingsOut: {
@@ -2055,6 +2066,8 @@ export interface components {
       app_name?: string | null
       /** Window Title */
       window_title?: string | null
+      /** Is Browser */
+      is_browser?: boolean | null
       /** Url */
       url?: string | null
       /** Title */

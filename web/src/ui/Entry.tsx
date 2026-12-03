@@ -1,4 +1,4 @@
-import { Inbox, Laptop, MessageCircleQuestion } from "lucide-react"
+import { Inbox, Laptop, MessageCircleQuestion, Volume2 } from "lucide-react"
 import type { Action, TimelineEntry } from "../api/types"
 import { clock, dur, durShort, minutesLabel } from "../lib/format"
 import { subjectTitle, subjectWhere } from "../lib/subject"
@@ -58,6 +58,11 @@ export function Entry({
         {d && d !== "allow" && (
           <span className={`mini ${d}`} title={DECISION_PAST[d]}>
             <ActionIcon action={d} size={12} />
+          </span>
+        )}
+        {a.background && (
+          <span className="faint" title="Background media" aria-label="Background media">
+            <Volume2 size={14} />
           </span>
         )}
         <span className="dur num">{compact ? durShort(a.seconds) : dur(a.seconds)}</span>

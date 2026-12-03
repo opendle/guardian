@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Kid
 from ..rules import timeutil
-from ..rules.service import subject_infos, subject_seconds
+from ..rules.service import screen_seconds, subject_infos, subject_seconds
 from ..subjects import SubjectInfo
 
 
@@ -57,7 +57,7 @@ def today_summary(
     top = sorted(by_label.items(), key=lambda kv: -kv[1])[:20]
     videos.sort(key=lambda v: -v["minutes"])
     out: dict[str, Any] = {
-        "total_minutes": round(sum(per_subject.values()) / 60),
+        "total_minutes": round(screen_seconds(db, kid_id, start, now) / 60),
         "top": [{"name": k, "minutes": round(v / 60, 1)} for k, v in top if v >= 30],
         "youtube_videos": videos[:30],
         "minutes_on_this_site_or_app": round(by_label.get(this_label, 0.0) / 60, 1),

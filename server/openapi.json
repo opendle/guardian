@@ -4251,6 +4251,12 @@
             "type": "boolean",
             "title": "Open"
           },
+          "background": {
+            "type": "boolean",
+            "title": "Background",
+            "description": "Media playing while not on screen",
+            "default": false
+          },
           "device_id": {
             "type": "string",
             "title": "Device Id"
@@ -5997,7 +6003,8 @@
               "domain",
               "url_prefix",
               "url_pattern",
-              "youtube_channel"
+              "youtube_channel",
+              "browser"
             ],
             "title": "Kind"
           },
@@ -6036,7 +6043,8 @@
               "domain",
               "url_prefix",
               "url_pattern",
-              "youtube_channel"
+              "youtube_channel",
+              "browser"
             ],
             "title": "Kind"
           },
@@ -6844,6 +6852,11 @@
             "type": "boolean",
             "title": "Open",
             "default": false
+          },
+          "background": {
+            "type": "boolean",
+            "title": "Background",
+            "default": false
           }
         },
         "type": "object",
@@ -7242,6 +7255,17 @@
               }
             ],
             "title": "Window Title"
+          },
+          "is_browser": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Browser"
           },
           "url": {
             "anyOf": [

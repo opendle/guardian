@@ -28,7 +28,7 @@ router = APIRouter(
     responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
 )
 
-MatcherKind = Literal["app", "domain", "url_prefix", "url_pattern", "youtube_channel"]
+MatcherKind = Literal["app", "domain", "url_prefix", "url_pattern", "youtube_channel", "browser"]
 Period = Literal["day", "week", "month"]
 
 

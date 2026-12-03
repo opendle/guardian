@@ -26,7 +26,21 @@ class SeedGroup:
     # (period, challenge_after, block_after)
     limits: list[tuple[str, int | None, int | None]] = field(default_factory=list)
     enabled: bool = False
+    # (kind, value, label) matchers beyond plain apps and domains
+    extra: list[tuple[str, str, str]] = field(default_factory=list)
 
+
+# Also added to an existing "Other browsers" group by migration 0002 (keep both in sync).
+OTHER_BROWSERS_EXTRA: list[tuple[str, str, str]] = [
+    ("browser", "*", "Any other browser"),
+    ("app", "com.google.Chrome.app.*", "Chrome web apps"),
+    ("app", "com.apple.Safari.WebApp.*", "Safari web apps"),
+    ("app", "com.microsoft.edgemac.*", "Edge channels and web apps"),
+    ("app", "com.brave.Browser.*", "Brave channels and web apps"),
+    ("app", "com.operasoftware.*", "Opera (all)"),
+    ("app", "com.vivaldi.*", "Vivaldi (all)"),
+    ("app", "org.chromium.*", "Chromium builds"),
+]
 
 SEED: list[SeedGroup] = [
     SeedGroup(
@@ -68,7 +82,14 @@ SEED: list[SeedGroup] = [
             "app.zen-browser.zen",
             "com.openai.atlas",
             "ai.perplexity.comet",
+            "org.mozilla.nightly",
+            "io.gitlab.librewolf-community",
+            "net.waterfox.waterfox",
+            "com.duckduckgo.macos.browser",
+            "com.sigmaos.sigmaos.macos",
+            "ru.yandex.desktop.yandex-browser",
         ],
+        extra=OTHER_BROWSERS_EXTRA,
         schedule=[("00:00", "00:00", "block")],
         enabled=True,
     ),
@@ -249,9 +270,11 @@ def seed(db: Session, now: datetime) -> list[str]:
         if sg.key in existing_keys or sg.name.lower() in existing_names:
             continue
         g = Group(name=sg.name, color=sg.color, seed_key=sg.key, created_at=now)
-        g.matchers = [Matcher(kind="app", value=a) for a in sg.apps] + [
-            Matcher(kind="domain", value=d) for d in sg.domains
-        ]
+        g.matchers = (
+            [Matcher(kind="app", value=a) for a in sg.apps]
+            + [Matcher(kind="domain", value=d) for d in sg.domains]
+            + [Matcher(kind=k, value=v, label=lab) for k, v, lab in sg.extra]
+        )
         if sg.schedule or sg.limits:
             p = Policy(all_kids=True, enabled=sg.enabled, created_at=now)
             p.schedule = [

@@ -267,6 +267,7 @@ class SegmentIn(In):
     started_at: str
     ended_at: str
     open: bool = False
+    background: bool = False
 
 
 class UsageIn(In):
@@ -303,22 +304,26 @@ def usage(
             "started_at": a,
             "ended_at": b,
             "open": seg.open,
+            "background": seg.background,
             "updated_at": now,
         }
         if insert_ignore(db, Segment, values, ["id"]):
             n += 1
             continue
         row = db.get(Segment, seg.id, populate_existing=True)
-        if row is None:
-            continue
-        if row.device_id == device.id:
-            row.ended_at = max(row.ended_at, b)
-            row.started_at = min(row.started_at, a)
-            row.open = row.open and seg.open
-            row.updated_at = now
-        else:
+        if row is None or row.device_id != device.id:
             continue
         n += 1
+        if not seg.open:
+            # Final version wins: it may end earlier (idle starts at the last input).
+            row.started_at, row.ended_at, row.open = a, b, False
+        elif row.open:
+            row.ended_at = max(row.ended_at, b)
+            row.started_at = min(row.started_at, a)
+        else:
+            continue  # an open version after the final one (retry out of order)
+        row.background = seg.background
+        row.updated_at = now
     db.commit()
     if n:
         st.hub.publish("parents", "activity", {"kid_id": device.kid_id, "device_id": device.id})

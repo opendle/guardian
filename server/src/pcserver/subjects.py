@@ -23,6 +23,7 @@ class SubjectIn(BaseModel):
     bundle_id: str | None = Field(default=None, max_length=300)
     app_name: str | None = Field(default=None, max_length=300)
     window_title: str | None = Field(default=None, max_length=1000)
+    is_browser: bool | None = None
     url: str | None = Field(default=None, max_length=2000)
     title: str | None = Field(default=None, max_length=1000)
     description: str | None = Field(default=None, max_length=2000)
@@ -48,6 +49,10 @@ class SubjectInfo:
     def channel_id(self) -> str | None:
         v = self.meta.get("channel_id")
         return v if isinstance(v, str) and v else None
+
+    @property
+    def is_browser(self) -> bool:
+        return self.kind == "app" and self.meta.get("is_browser") is True
 
     @property
     def display_name(self) -> str:
@@ -78,7 +83,8 @@ def to_info(s: SubjectIn) -> SubjectInfo:
             bundle_id=s.bundle_id,
             app_name=s.app_name,
             window_title=s.window_title,
-            meta=s.meta or {},
+            # Stored in meta so usage rows (info_from_row) match `browser` matchers too.
+            meta={**(s.meta or {}), "is_browser": True} if s.is_browser else (s.meta or {}),
         )
     if not s.url:
         raise ValueError("url is required for web subjects")

@@ -8,7 +8,8 @@ from urllib.parse import urlsplit
 
 from ..subjects import SubjectInfo
 
-MATCHER_KINDS = ("app", "domain", "url_prefix", "url_pattern", "youtube_channel")
+MATCHER_KINDS = ("app", "domain", "url_prefix", "url_pattern", "youtube_channel", "browser")
+CHROME = "com.google.chrome"
 
 
 @lru_cache(maxsize=4096)
@@ -24,6 +25,8 @@ def matches(kind: str, value: str, s: SubjectInfo) -> bool:
         if v.endswith(".*"):
             return b.startswith(v[:-1])
         return b == v
+    if kind == "browser":
+        return s.is_browser and (s.bundle_id or "").lower() != CHROME
     if s.kind != "web":
         return False
     if kind == "domain":
@@ -52,4 +55,6 @@ def normalize_value(kind: str, value: str) -> str:
             v = v[2:]
     elif kind == "app":
         v = v.strip()
+    elif kind == "browser":
+        v = "*"
     return v

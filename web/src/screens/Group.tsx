@@ -8,6 +8,7 @@ import {
   Trash2,
   CirclePlay,
   Asterisk,
+  Compass,
   X,
   Check,
 } from "lucide-react"
@@ -31,11 +32,13 @@ const KIND_ICON: Record<MatcherKind, typeof Globe> = {
   url_prefix: Link2,
   url_pattern: Asterisk,
   youtube_channel: CirclePlay,
+  browser: Compass,
 }
 
 /** Display name: the label, or the last part of a bundle ID ("com.roblox.RobloxPlayer" → "RobloxPlayer"). */
 function matcherName(m: { kind: MatcherKind; value: string; label?: string | null }): string {
   if (m.label) return m.label
+  if (m.kind === "browser") return "Any browser"
   if (m.kind === "app") {
     const last =
       m.value
@@ -390,8 +393,9 @@ function Matchers({ g }: { g: Group }) {
   const [value, setValue] = useState("")
   const [kind, setKind] = useState<MatcherKind | "auto">("auto")
   const effective = kind === "auto" ? guessMatcherKind(value) : kind
+  const valueless = effective === "browser"
   const add = async () => {
-    const v = value.trim()
+    const v = valueless ? "*" : value.trim()
     if (!v) return
     try {
       await data(
@@ -430,8 +434,9 @@ function Matchers({ g }: { g: Group }) {
           className="input"
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          placeholder="tiktok.com"
+          placeholder={valueless ? "" : "tiktok.com"}
           aria-label="App or site"
+          disabled={valueless}
           autoCapitalize="off"
           autoCorrect="off"
           spellCheck={false}
@@ -451,7 +456,7 @@ function Matchers({ g }: { g: Group }) {
             </option>
           ))}
         </select>
-        <button className="btn primary" disabled={!value.trim()} aria-label="Add">
+        <button className="btn primary" disabled={!valueless && !value.trim()} aria-label="Add">
           <Plus size={18} />
         </button>
       </form>
@@ -469,7 +474,7 @@ function Matchers({ g }: { g: Group }) {
               )}
               <span className="grow">
                 <span className="title">{matcherName(m)}</span>
-                {matcherName(m) !== m.value && <span className="sub">{m.value}</span>}
+                {m.kind !== "browser" && matcherName(m) !== m.value && <span className="sub">{m.value}</span>}
               </span>
               <button
                 className="icon-btn"

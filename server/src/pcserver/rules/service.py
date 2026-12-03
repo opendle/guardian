@@ -6,7 +6,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, literal, select
+from sqlalchemy import case, func, literal, select
 from sqlalchemy.orm import Session, selectinload
 
 from ..db import UTCDateTime
@@ -85,21 +85,42 @@ def active_grants(db: Session, kid_id: str, now: datetime) -> list[GrantSpec]:
     return [GrantSpec(g.id, g.scope_kind, g.scope_value, g.label, g.starts_at, g.ends_at) for g in rows]
 
 
-def subject_seconds(db: Session, kid_id: str, start: datetime, end: datetime) -> dict[str, float]:
-    """On-screen seconds per subject id in [start, end), clipped, summed over all devices."""
+# An open segment is still running: count it up to `end`, at most this far past its last flush.
+# Usage limits then hit on time, not one flush (segment_flush_seconds) late.
+OPEN_GRACE_SECONDS = 30
+
+
+def subject_seconds(
+    db: Session, kid_id: str, start: datetime, end: datetime, *, background: bool = True
+) -> dict[str, float]:
+    """On-screen seconds per subject id in [start, end), clipped, summed over all devices.
+
+    `background=False` leaves out background media segments (they overlap on-screen time).
+    """
     a = literal(start, UTCDateTime())
     b = literal(end, UTCDateTime())
-    secs = func.sum(
-        (func.julianday(func.min(Segment.ended_at, b)) - func.julianday(func.max(Segment.started_at, a)))
-        * 86400.0
+    seg_end = case(
+        (Segment.open, func.julianday(Segment.ended_at) + OPEN_GRACE_SECONDS / 86400.0),
+        else_=func.julianday(Segment.ended_at),
     )
-    rows = db.execute(
+    secs = func.sum(
+        (func.min(seg_end, func.julianday(b)) - func.julianday(func.max(Segment.started_at, a))) * 86400.0
+    )
+    q = (
         select(Segment.subject_id, secs)
         .where(Segment.kid_id == kid_id, Segment.ended_at > start, Segment.started_at < end)
         .group_by(Segment.subject_id)
-    ).all()
+    )
+    if not background:
+        q = q.where(Segment.background.is_(False))
+    rows = db.execute(q).all()
     # Round to ms: julianday arithmetic has float noise (1800 s can read 1799.9999).
     return {sid: max(0.0, round(float(s or 0), 3)) for sid, s in rows}
+
+
+def screen_seconds(db: Session, kid_id: str, start: datetime, end: datetime) -> float:
+    """Total on-screen seconds (no background media)."""
+    return sum(subject_seconds(db, kid_id, start, end, background=False).values())
 
 
 def subject_infos(db: Session, ids: list[str]) -> dict[str, SubjectInfo]:

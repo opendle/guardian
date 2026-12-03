@@ -20,7 +20,7 @@ from ..errors import ErrorResponse
 from ..hub import PARENTS, HubEvent
 from ..models import Device, Kid, Segment
 from ..rules import timeutil
-from ..rules.service import subject_seconds, tz_of
+from ..rules.service import screen_seconds, tz_of
 from ..state import AppState, get_db, get_state
 from .activity import TimelineEntry, build_timeline
 from .common import Ctx, DeviceOut, KidOut, SubjectOut, device_out, kid_out
@@ -62,7 +62,12 @@ def kid_live(st: AppState, db: Session, kid: Kid) -> KidLive:
     seg = db.scalar(
         select(Segment)
         .options(joinedload(Segment.subject))
-        .where(Segment.kid_id == kid.id, Segment.open.is_(True), Segment.ended_at > now - CURRENT_FRESH)
+        .where(
+            Segment.kid_id == kid.id,
+            Segment.open.is_(True),
+            Segment.background.is_(False),
+            Segment.ended_at > now - CURRENT_FRESH,
+        )
         .order_by(Segment.ended_at.desc())
         .limit(1)
     )
@@ -77,7 +82,7 @@ def kid_live(st: AppState, db: Session, kid: Kid) -> KidLive:
         )
     tz = tz_of(db)
     day_start = timeutil.period_bounds("day", now, tz)[0]
-    today = sum(subject_seconds(db, kid.id, day_start, now).values())
+    today = screen_seconds(db, kid.id, day_start, now)
     entries = build_timeline(
         st, db, kid.id, now - RECENT_WINDOW, now + timedelta(seconds=1), None, RECENT_COUNT
     )
