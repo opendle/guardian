@@ -34,7 +34,7 @@ build:
 store: build
 	@test -n "$(STORE_VERSION)" || { echo "set STORE_VERSION (higher than the last upload)"; exit 1; }
 	node scripts/store-zip.mjs $(STORE_VERSION)
-	mkdir -p out/store
+	node scripts/store-assets.mjs
 	for s in block challenge block-waiting; do \
 	  test -f out/screenshots/$$s-light.png || continue; \
 	  sips --resampleHeight 800 out/screenshots/$$s-light.png --out out/store/$$s.png >/dev/null; \

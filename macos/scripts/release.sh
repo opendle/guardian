@@ -17,6 +17,8 @@
 #   EXTENSION_DEST     where the signed .crx goes (default: RELEASE_DEST with /macos replaced by /chrome).
 #                      The server publishes it for the Chrome force-install policy. Key: Keychain item
 #                      parental-control.extension-key (docs/extension-protocol.md). No key: no .crx.
+#   Chrome Web Store: with a Keychain item guardian.cws-service-account (base64 of the service account
+#   JSON key) and IDs in extension/store.json, the release uploads the extension and submits it for review.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -129,8 +131,11 @@ if [ -f "$EXT_DIR/manifest.json" ] && security find-generic-password -s parental
   node "$ROOT/../extension/scripts/pack-crx.mjs" "$EXT_DIR" "$KEY_PEM" "$OUT/Guardian-$VERSION.$BUILD_NUMBER.crx" ||
     { rm -f "$KEY_PEM"; fail "pack-crx failed."; }
   rm -f "$KEY_PEM"
+fi
+if [ -f "$EXT_DIR/manifest.json" ]; then
+  node "$ROOT/../extension/scripts/store-zip.mjs" "$VERSION.$BUILD_NUMBER" "$EXT_DIR" "$OUT/guardian-store-$VERSION.$BUILD_NUMBER.zip" >/dev/null
 else
-  echo "release: WARNING: no bundled extension or no extension key: no .crx in this release." >&2
+  echo "release: WARNING: no bundled extension in this release." >&2
 fi
 fi
 
@@ -190,5 +195,14 @@ if [ -f "$CRX" ]; then
   else
     echo "release: WARNING: set EXTENSION_DEST to publish $CRX." >&2
   fi
+fi
+STORE_ZIP="$OUT/guardian-store-$VERSION.$BUILD_NUMBER.zip"
+if [ -f "$STORE_ZIP" ] && security find-generic-password -s guardian.cws-service-account >/dev/null 2>&1; then
+  step "submit extension to the Chrome Web Store"
+  CWS_SERVICE_ACCOUNT_JSON=$(security find-generic-password -s guardian.cws-service-account -w | base64 -d) \
+    node "$ROOT/../extension/scripts/cws-publish.mjs" "$STORE_ZIP" ||
+    echo "release: WARNING: Chrome Web Store submit failed. Retry: node extension/scripts/cws-publish.mjs $STORE_ZIP" >&2
+else
+  echo "release: no Chrome Web Store credentials: extension not submitted." >&2
 fi
 echo "release: $VERSION ($BUILD_NUMBER) published. Notarized: $([ $NOTARIZE = 1 ] && echo yes || echo no)."

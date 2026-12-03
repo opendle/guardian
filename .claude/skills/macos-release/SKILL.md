@@ -23,7 +23,8 @@ Developer ID present but Apple has not accepted the first submission yet: releas
 2. `RELEASE_DEST=server:/srv/pc/data/updates/macos make -C macos release` (or a local path, for example `server/.data/updates/macos` in dev).
 3. The script builds the extension, builds Release, signs Sparkle helpers and the app, notarizes and staples, zips, runs `generate_appcast` (keeps the 5 last versions), and copies `appcast.xml` + the zip to `RELEASE_DEST`.
 4. Notarization waits up to `NOTARY_TIMEOUT` (default `1h`). The first submissions of a new Developer ID can take hours. On timeout the script keeps the build and `macos/build/release/pending.env`. Later, run the same command with `RESUME=1`: it waits for that submission, then staples and publishes. Do not start a full release in between: it deletes the kept build.
-5. Check: `curl -s <server>/updates/macos/appcast.xml`. Kid Macs check every hour and install at once; launchd restarts the app (event `stopping` reason `update`).
+5. Chrome Web Store: with the Keychain item `guardian.cws-service-account`, the release uploads the extension and submits it for review (docs/chrome-web-store.md). Without it, the release prints a warning.
+6. Check: `curl -s <server>/updates/macos/appcast.xml`. Kid Macs check every hour and install at once; launchd restarts the app (event `stopping` reason `update`).
 
 ## First install on a kid Mac
 

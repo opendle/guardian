@@ -9,9 +9,20 @@ The extension is on the Chrome Web Store as an **unlisted** item. Reason: Chrome
 3. Fill the tabs with the values below. Then select **Submit for review**.
 4. Send the agent the item ID and the public key (Package tab > **View public key**). The agent sets them in `extension/public/manifest.json` (`key`), the Mac app and the server policy.
 
-## Each update
+## Automatic updates (one-time setup)
 
-Upload a new zip with a higher version (`make -C extension store STORE_VERSION=<Mac release version>`, for example `1.0.0.62`), then **Submit for review**. Chrome updates the extension after the review.
+Each Mac release (`make -C macos release`) uploads the bundled extension (`guardian-store-<version>.zip`) and submits it for review. It needs:
+
+1. Google Cloud console (https://console.cloud.google.com): create a project, then enable the **Chrome Web Store API** (APIs & Services > Library).
+2. IAM & Admin > Service accounts > **Create service account** (no roles). Open it > Keys > Add key > **JSON**. Keep the downloaded file.
+3. Developer Dashboard > **Account**: add the service account email. Copy the publisher ID (Publisher > Settings) and the item ID (Package tab).
+4. On the parent Mac, store the key in the login Keychain, then delete the file:
+   ```sh
+   security add-generic-password -U -s guardian.cws-service-account -a cws -w "$(base64 -i <key file>.json)"
+   ```
+5. Put the publisher ID and the item ID in `extension/store.json`. Check: `CWS_SERVICE_ACCOUNT_JSON="$(security find-generic-password -s guardian.cws-service-account -w | base64 -d)" node extension/scripts/cws-publish.mjs --status`.
+
+If a version still waits for review, the release skips the upload (the next release sends a newer one). `CWS_REPLACE_PENDING=1` cancels the waiting review and submits the new version. Manual upload: `node extension/scripts/cws-publish.mjs <zip>` with the same variable.
 
 ## Listing values
 
