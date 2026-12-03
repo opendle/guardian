@@ -42,7 +42,7 @@ def page(url: str, title: str, **meta: Any) -> SubjectInfo:
 
 
 def yt(
-    video_id: str, title: str, channel: str, channel_id: str, handle: str, minutes: int, short: bool = False
+    video_id: str, title: str, channel_id: str, channel: str, handle: str, minutes: int, short: bool = False
 ) -> SubjectInfo:
     url = (
         f"https://www.youtube.com/shorts/{video_id}"
