@@ -10,6 +10,8 @@
 #   SPARKLE_KEY_FILE   EdDSA private key file instead of the login Keychain item (CI, tests)
 #   DOWNLOAD_PREFIX    absolute URL prefix for the zip, e.g. https://pc.example.com/updates/macos/
 #                      (default: relative URLs, resolved against the appcast URL)
+#   NOTARY_TIMEOUT     max wait for Apple (default: 1h). On timeout the build is kept.
+#   RESUME             1 = do not build again: wait for the kept submission, then staple and publish
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -65,6 +67,16 @@ else
 fi
 [ -n "$PUBLIC_KEY" ] || fail "empty Sparkle public key"
 
+PENDING="$OUT/pending.env"
+if [ "${RESUME:-0}" = 1 ]; then
+  [ -f "$PENDING" ] || fail "nothing to resume: $PENDING is missing."
+  # shellcheck disable=SC1090
+  . "$PENDING"
+  APP="$DERIVED/Build/Products/Release/Parental Control.app"
+  ZIP="$OUT/ParentalControl-$VERSION-$BUILD_NUMBER.zip"
+  [ -d "$APP" ] && [ -f "$ZIP" ] || fail "kept build is missing. Run a full release."
+  step "resume $VERSION ($BUILD_NUMBER), submission $SUBMISSION_ID"
+else
 # 3. Extension (optional).
 make -C "$ROOT/../extension" build || echo "release: WARNING: extension build failed; the app ships the last dist/ or none." >&2
 [ -f "$ROOT/../extension/dist/manifest.json" ] || echo "release: WARNING: no extension in this release." >&2
@@ -98,11 +110,27 @@ codesign --verify --deep --strict "$APP"
 
 ZIP="$OUT/ParentalControl-$VERSION-$BUILD_NUMBER.zip"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+fi
 
 # 6. Notarize.
 if [ $NOTARIZE = 1 ]; then
-  step "notarize"
-  xcrun notarytool submit "$ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
+  if [ -z "${SUBMISSION_ID:-}" ]; then
+    step "notarize"
+    SUBMISSION_ID=$(xcrun notarytool submit "$ZIP" --keychain-profile "$NOTARY_PROFILE" --output-format json |
+      python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])') || fail "notarytool submit failed."
+    printf 'VERSION=%s\nBUILD_NUMBER=%s\nSUBMISSION_ID=%s\n' "$VERSION" "$BUILD_NUMBER" "$SUBMISSION_ID" >"$PENDING"
+  fi
+  if ! xcrun notarytool wait "$SUBMISSION_ID" --keychain-profile "$NOTARY_PROFILE" --timeout "${NOTARY_TIMEOUT:-1h}"; then
+    fail "notarization of $SUBMISSION_ID is not complete. The build is kept. Later, run: RELEASE_DEST=... RESUME=1 make -C macos release"
+  fi
+  status=$(xcrun notarytool info "$SUBMISSION_ID" --keychain-profile "$NOTARY_PROFILE" --output-format json |
+    python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])')
+  if [ "$status" != Accepted ]; then
+    xcrun notarytool log "$SUBMISSION_ID" --keychain-profile "$NOTARY_PROFILE" >&2 || true
+    rm -f "$PENDING"
+    fail "notarization status: $status."
+  fi
+  rm -f "$PENDING"
   xcrun stapler staple "$APP"
   rm "$ZIP"
   ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
