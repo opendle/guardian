@@ -184,7 +184,7 @@ The Chrome profile installs the extension in each Chrome profile. The kid cannot
 2. Open the downloaded file.
 3. Open System Settings > General > Device Management. Open **Parental Control: Chrome**, then select **Install**.
 4. Restart Chrome. After some seconds, the extension shows in `chrome://extensions` with "Installed by your administrator". The app setup window then shows **Done**.
-5. If the extension does not show, open `chrome://policy` and look at `ExtensionInstallForcelist`. Chrome can refuse an extension from outside the Chrome Web Store on a Mac that is not enrolled in MDM.
+5. If the extension does not show, open `chrome://policy` and look at `ExtensionInstallForcelist`. Chrome refuses an extension from outside the Chrome Web Store on a Mac that is not enrolled in MDM ("[BLOCKED] … not detected as enterprise managed"). Then use the unlisted Chrome Web Store item ([listing guide](chrome-web-store.md)).
 
 If you installed the profile before the server had a `.crx` (`updates/chrome/` is empty before the first Mac release with the extension key), install the profile again.
 

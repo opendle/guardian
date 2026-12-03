@@ -1,7 +1,7 @@
 # extension tasks. The root Makefile calls setup, dev, test, lint, fmt, build.
 # Output: dist/ (unpacked extension, stable path: the Mac app bundles it).
 
-.PHONY: setup dev test e2e lint fmt build package icons clean screenshots e2e-live
+.PHONY: setup dev test e2e lint fmt build package store icons clean screenshots e2e-live
 
 VERSION := $(shell node -p "require('./public/manifest.json').version")
 
@@ -30,6 +30,17 @@ build:
 	node scripts/build.mjs
 
 # Zip of dist/ with fixed timestamps (same input, same bytes).
+# Chrome Web Store upload: zip without "key", version STORE_VERSION; 1280×800 screenshots from `make screenshots`.
+store: build
+	@test -n "$(STORE_VERSION)" || { echo "set STORE_VERSION (higher than the last upload)"; exit 1; }
+	node scripts/store-zip.mjs $(STORE_VERSION)
+	mkdir -p out/store
+	for s in block challenge block-waiting; do \
+	  test -f out/screenshots/$$s-light.png || continue; \
+	  sips --resampleHeight 800 out/screenshots/$$s-light.png --out out/store/$$s.png >/dev/null; \
+	  sips --padToHeightWidth 800 1280 --padColor F2F4F3 out/store/$$s.png >/dev/null; \
+	done
+
 package: build
 	mkdir -p out
 	rm -f out/parental-control-extension-$(VERSION).zip

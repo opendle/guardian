@@ -40,18 +40,19 @@ TypeScript (strict), esbuild, pnpm, Vitest (+ happy-dom), Playwright (Chromium w
 
 ## Commands (keep `Makefile` in sync)
 
-| Target             | Does                                                            |
-| ------------------ | --------------------------------------------------------------- |
-| `make setup`       | `pnpm install`                                                  |
-| `make dev`         | esbuild watch into `dist/` (inline source maps)                 |
-| `make build`       | production `dist/`                                              |
-| `make test`        | Vitest                                                          |
-| `make e2e`         | build, then Playwright with a fake Mac app (about 45 s)         |
-| `make screenshots` | overlay and block page, light and dark, into `out/screenshots/` |
-| `make lint`        | `tsc --noEmit`, ESLint, Prettier check                          |
-| `make fmt`         | Prettier write, ESLint fix                                      |
-| `make package`     | deterministic zip of `dist/` into `out/`                        |
-| `make icons`       | render `public/icons/*.png`                                     |
-| `make e2e-live`    | real YouTube (network): SPA metadata, challenge over the player |
+| Target             | Does                                                                                                                               |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `make setup`       | `pnpm install`                                                                                                                     |
+| `make dev`         | esbuild watch into `dist/` (inline source maps)                                                                                    |
+| `make build`       | production `dist/`                                                                                                                 |
+| `make test`        | Vitest                                                                                                                             |
+| `make e2e`         | build, then Playwright with a fake Mac app (about 45 s)                                                                            |
+| `make screenshots` | overlay and block page, light and dark, into `out/screenshots/`                                                                    |
+| `make lint`        | `tsc --noEmit`, ESLint, Prettier check                                                                                             |
+| `make fmt`         | Prettier write, ESLint fix                                                                                                         |
+| `make package`     | deterministic zip of `dist/` into `out/`                                                                                           |
+| `make store`       | Chrome Web Store zip (no `key`, `STORE_VERSION`) and 1280×800 screenshots in `out/store/` ([listing](../docs/chrome-web-store.md)) |
+| `make icons`       | render `public/icons/*.png`                                                                                                        |
+| `make e2e-live`    | real YouTube (network): SPA metadata, challenge over the player                                                                    |
 
 Manual test in a real browser: `pnpm exec playwright` Chromium or Chrome for Testing with `--user-data-dir=<temp dir>` and `--load-extension=<copy of dist with config.json>`. Never load it into the developer's own Chrome profile.
