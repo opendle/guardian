@@ -1,0 +1,13 @@
+{
+  "name": "pc-e2e-stack",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@types/node": "^26.6.11",
+    "typescript": "~6.0.3"
+  }
+}

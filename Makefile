@@ -4,7 +4,7 @@
 COMPONENTS := server web extension macos
 .DEFAULT_GOAL := help
 
-.PHONY: help setup dev server-dev web-dev test lint fmt build docker docker-up docker-down openapi check-secrets \
+.PHONY: help setup dev server-dev web-dev test lint fmt build docker docker-up docker-down openapi check-secrets e2e-stack \
 	$(foreach c,$(COMPONENTS),$(c)-setup $(c)-test $(c)-lint $(c)-build)
 
 help:
@@ -15,6 +15,7 @@ help:
 	@echo "make openapi        export server/openapi.json, regenerate web types"
 	@echo "make docker         build the Docker image"
 	@echo "make docker-up|docker-down   run the image with deploy/docker-compose.yml"
+	@echo "make e2e-stack      full stack e2e (E2E_LLM=1 for real LLM calls)"
 
 setup:
 	git config core.hooksPath .githooks
@@ -46,6 +47,9 @@ docker-up:
 
 docker-down:
 	docker compose -f deploy/docker-compose.yml down
+
+e2e-stack:
+	$(MAKE) -C e2e run
 
 check-secrets:
 	.githooks/pre-commit --all

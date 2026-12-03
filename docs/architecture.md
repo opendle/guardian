@@ -155,6 +155,7 @@ Add one line per architecture decision change: `YYYY-MM-DD: decision (why)`.
 - 2026-12-03: Server → device channel is SSE (one-way is enough, works through proxies, simple in URLSession). Mac app ⇄ extension channel is a WebSocket (it keeps the MV3 service worker alive).
 - 2026-12-03: Seed more groups (games, social, streaming, education, dev tools) with policies off, except System and Other browsers (the parent opts in; nothing surprising on day one).
 - 2026-12-03: Device status for the parent UI: `pairing|online|asleep|off|stopped|silent|unpaired|revoked` + extension `ok|missing|unknown`. The `unpair` event clears the token and opens an `unpaired` event alert.
+- 2026-12-03: Full-stack e2e (`e2e/`) runs the real image, web UI, dev Mac app and installed extension. Headless Chromium counts as frontmost through the debug-only `PC_DEV_FRONTMOST`, so the test does not take focus on the developer Mac.
 - 2026-12-03: Extension token and port come from `config.json`, written by the Mac app into the installed extension folder. No first-contact handshake.
 
 ## Open issues

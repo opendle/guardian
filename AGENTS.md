@@ -11,7 +11,8 @@ Self-hosted parental control: server + parent PWA (Docker), macOS menu-bar agent
 | `web/` | Parent PWA (React, Vite) | web | [web/AGENTS.md](web/AGENTS.md) |
 | `macos/` | Mac menu-bar agent (SwiftUI, XcodeGen, Sparkle) | mac | [macos/AGENTS.md](macos/AGENTS.md) |
 | `extension/` | Chrome MV3 extension | extension | [extension/AGENTS.md](extension/AGENTS.md) |
-| `docs/` | Spec, architecture, protocols, data model | shared | |
+| `e2e/` | Full-stack test: Docker image, web UI, dev Mac app, extension | shared | [e2e/AGENTS.md](e2e/AGENTS.md) |
+| `docs/` | Spec, architecture, protocols, data model, [setup guide](docs/setup.md) | shared | |
 | `contracts/` | Canonical protocol examples, used by tests on both sides | shared | [contracts/README.md](contracts/README.md) |
 | `.claude/skills/` | Repeatable workflows | shared | |
 | `scripts/commit` | Path-limited commit + push | shared | |
@@ -33,6 +34,7 @@ make test | lint | fmt | build
 make server-test      # one component: <server|web|extension|macos>-<setup|test|lint|build>
 make openapi          # export server/openapi.json, regenerate web types
 make docker           # build the image; make docker-up / docker-down
+make e2e-stack        # full stack: image + web UI + dev Mac app + extension (skill full-stack-e2e)
 ```
 
 | Port | Use |
