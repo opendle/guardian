@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -20,6 +21,9 @@ if TYPE_CHECKING:
     from .rules.engine import RuleSet
 
 
+RULES_TTL = 30.0
+
+
 @dataclass
 class AppState:
     config: Config
@@ -30,7 +34,7 @@ class AppState:
     llm: LlmService
     push: PushService
     sse_ping_seconds: float = 25.0
-    _rules: tuple[int, RuleSet] | None = None
+    _rules: tuple[int, float, RuleSet] | None = None
     rules_version: int = 0
     lock: threading.Lock = field(default_factory=threading.Lock)
     tasks: set[asyncio.Task[Any]] = field(default_factory=set)
@@ -41,13 +45,16 @@ class AppState:
             self._rules = None
 
     def cached_rules(self) -> RuleSet | None:
+        # The TTL catches changes made by `pc-admin` in another process.
         r = self._rules
-        return r[1] if r and r[0] == self.rules_version else None
+        if r and r[0] == self.rules_version and time.monotonic() - r[1] < RULES_TTL:
+            return r[2]
+        return None
 
     def store_rules(self, version: int, rules: RuleSet) -> None:
         with self.lock:
             if version == self.rules_version:
-                self._rules = (version, rules)
+                self._rules = (version, time.monotonic(), rules)
 
     def spawn(self, coro: Any) -> asyncio.Task[Any]:
         t = asyncio.ensure_future(coro)
