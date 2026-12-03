@@ -326,6 +326,18 @@ final class SegmentBuilderTests: XCTestCase {
         XCTAssertFalse(out[0].open)
     }
 
+    func testIdleAfterMediaClosesAtLastMedia() {
+        var sb = builder()
+        _ = sb.update(subject: a, now: t0, mediaPlaying: true)
+        _ = sb.update(subject: a, now: t0 + 60, mediaPlaying: true)
+        // Media stops (block page): idle at once, the last input was long before the segment.
+        let out = sb.update(subject: nil, now: t0 + 61, endAt: t0 - 300)
+        XCTAssertEqual(out[0].endedAt, t0 + 60)
+        // The next segment does not inherit the media time.
+        _ = sb.update(subject: b, now: t0 + 70)
+        XCTAssertEqual(sb.update(subject: nil, now: t0 + 90, endAt: t0 - 300)[0].endedAt, t0 + 70)
+    }
+
     func testEndNeverBeforeStart() {
         var sb = builder()
         _ = sb.update(subject: a, now: t0)

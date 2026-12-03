@@ -44,6 +44,9 @@ public enum OnScreen {
 public struct SegmentBuilder: Sendable {
     public private(set) var current: UsageSegment?
     private var lastFlush: Date = .distantPast
+    /// Last update where the open segment played media. Media keeps a segment on screen without input,
+    /// so an idle end never goes back before it.
+    private var lastMediaAt: Date?
     private let makeID: @Sendable () -> String
 
     public init(makeID: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() }) {
@@ -53,7 +56,10 @@ public struct SegmentBuilder: Sendable {
     /// - Parameters:
     ///   - subject: on-screen subject, or nil.
     ///   - endAt: end time for a segment that closes because nothing is on screen (last input when idle).
-    public mutating func update(subject: Subject?, now: Date, endAt: Date? = nil) -> [UsageSegment] {
+    ///   - mediaPlaying: the on-screen subject plays media now.
+    public mutating func update(subject: Subject?, now: Date, endAt: Date? = nil, mediaPlaying: Bool = false)
+        -> [UsageSegment]
+    {
         var out: [UsageSegment] = []
         if var open = current {
             if let subject, subject.key == open.subject.key {
@@ -61,18 +67,21 @@ public struct SegmentBuilder: Sendable {
                     open.subject = subject
                     current = open
                 }
+                if mediaPlaying { lastMediaAt = now }
                 return out
             }
-            let end = subject == nil ? (endAt ?? now) : now
+            let end = subject == nil ? max(endAt ?? now, lastMediaAt ?? .distantPast) : now
             open.endedAt = max(open.startedAt, min(end, now))
             open.open = false
             out.append(open)
             current = nil
+            lastMediaAt = nil
         }
         if let subject {
             let seg = UsageSegment(id: makeID(), subject: subject, startedAt: now, endedAt: now, open: true)
             current = seg
             lastFlush = now
+            lastMediaAt = mediaPlaying ? now : nil
             out.append(seg)
         }
         return out

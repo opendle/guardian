@@ -339,7 +339,7 @@ final class Agent {
 
         var usage = r.subject
         if let s = usage, coversContent(s.key) { usage = nil }
-        for s in segments.update(subject: usage, now: now, endAt: r.endAt) {
+        for s in segments.update(subject: usage, now: now, endAt: r.endAt, mediaPlaying: media) {
             enqueue(s)
             kickUpload()
         }
