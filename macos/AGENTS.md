@@ -4,7 +4,18 @@ Owner: mac agent. Menu-bar agent app. Contracts: [device protocol](../docs/devic
 
 ## Stack
 
-Swift 6, SwiftUI, AppKit where needed, Network.framework (localhost WebSocket), Sparkle 2 (Swift Package). Project as text: `project.yml` (XcodeGen, `brew install xcodegen`). The generated `.xcodeproj` is gitignored: run `make gen` after you change `project.yml` or add files.
+Swift 6, SwiftUI, AppKit where needed, Network.framework (localhost WebSocket), Sparkle 2 (Swift Package). Project as text: `project.yml` (XcodeGen, `brew install xcodegen`). The generated `.xcodeproj` and `build/` are gitignored. The Makefile regenerates the project when `project.yml` changes; run `make gen` after you add or remove files.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `PCKit/` | Framework, no UI: protocol models (`Protocol/`), decision cache and service, segments, idle rules, outbox, extension hub and installer (`Core/`), API client, SSE stream, WebSocket server (`Network/`). Unit tested. |
+| `ParentalControl/App/` | `AppController` (entry, single instance, signals, pairing), `Agent` (runtime: tick, enforcement, uploads, stream, extension health), `AppEnvironment` (dev/prod IDs, paths, enforcement filter). |
+| `ParentalControl/Services/` | `SystemMonitor` (frontmost app, lock/sleep, idle, media assertions, windows), `Lifecycle` (running marker), `PairingStore` (Keychain), `Updater` (Sparkle), `LaunchAgent`. |
+| `ParentalControl/UI/` | Overlays (block, challenge, pending, extension missing), setup window (pairing, Chrome step), menu bar. |
+| `PCKitTests/` | XCTest: contracts (`../contracts/`), cache, segments, idle, outbox, SSE, API client (URLProtocol mock server), decision service, WebSocket server end to end. |
+| `scripts/` | `release.sh`, `embed-extension.sh` (build phase), `make-icon.swift`, `sparkle-public-key.swift`. |
 
 ## Targets and IDs
 
@@ -14,10 +25,16 @@ Swift 6, SwiftUI, AppKit where needed, Network.framework (localhost WebSocket), 
 | Bundle ID | `io.github.tubededentifrice.ParentalControl` | `io.github.tubededentifrice.ParentalControl.dev` |
 | Name | Parental Control | Parental Control Dev |
 | Localhost port | 47800 | 47801 |
-| LaunchAgent | yes (`SMAppService`, KeepAlive) | never |
-| Enforcement | all subjects | only `PC_DEV_ENFORCE` bundle IDs (default `com.apple.TextEdit`) and Chrome for Testing |
+| Extension origin | `chrome-extension://bmelmhjknkcpdfhhpjhdmdpbjmjogcag` only | any `chrome-extension://` |
+| LaunchAgent | yes (`SMAppService`, KeepAlive) | never (code is compiled out) |
+| Sparkle | yes, when `SUPublicEDKey` is set | never |
+| Enforcement | all subjects | only `PC_DEV_ENFORCE` bundle IDs (default `com.apple.TextEdit`; env or build setting) and Chrome for Testing |
 
-Signing settings: `Config/Local.xcconfig` (gitignored; `DEVELOPMENT_TEAM`, `CODE_SIGN_IDENTITY`). Commit `Config/Local.xcconfig.example`.
+Dev builds check and record all apps (against the paired dev server) but show overlays only for the enforced IDs. "Open Extensions" opens Chrome for Testing only, never the developer's Chrome.
+
+State (per bundle ID): `~/Library/Application Support/<bundle_id>/` (`config.json`, `decisions.json`, `outbox.json`, `running.json`, `last-run.json`, `ChromeExtension/`), defaults domain `<bundle_id>`, Keychain generic password service `<bundle_id>` account `device_token`.
+
+Signing: Debug signs ad hoc by default. Ad-hoc signatures change on each build, so the Keychain may ask again for the token. For stable access, copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig` (gitignored) and set an Apple Development identity.
 
 ## Commands (keep `Makefile` in sync)
 
@@ -25,16 +42,19 @@ Signing settings: `Config/Local.xcconfig` (gitignored; `DEVELOPMENT_TEAM`, `CODE
 |---|---|
 | `make setup` | check xcodegen, `make gen` |
 | `make gen` | `xcodegen generate` |
-| `make dev` | build Debug and run it in the foreground (no LaunchAgent) |
-| `make test` | `xcodebuild test` (unit tests; contract tests decode `../contracts/`) |
-| `make lint` | `swift format lint` (or swiftlint if added) |
-| `make build` | build extension (`make -C ../extension build`), embed it, build Release |
-| `make release` | `scripts/release.sh`: sign, notarize (if Developer ID), zip, appcast → `RELEASE_DEST` |
-| `make clean-dev-state` | quit the dev app, delete dev Application Support, defaults and Keychain items |
+| `make dev` (= `run-dev`) | build Debug and run it in the foreground (no LaunchAgent). Ctrl-C sends `stopping`. Skill `macos-dev-run`. |
+| `make test` | `xcodebuild test` (unit + contract + localhost WebSocket tests, about 5 s) |
+| `make lint` / `make fmt` | `swift format` with `.swift-format` |
+| `make build` | build the extension (`make -C ../extension build`, failure tolerated), embed `../extension/dist`, build Release. Never run the Release app on the developer Mac. |
+| `make release` | `scripts/release.sh`: build, sign, notarize, zip, appcast → `RELEASE_DEST`. Skill `macos-release`. |
+| `make sparkle-keys` | one time on the parent Mac: create the Sparkle EdDSA key in the login Keychain |
+| `make clean-dev-state` | quit the dev app, delete dev Application Support, defaults and Keychain item |
 
 ## Rules
 
-- Follow root AGENTS.md > Safety. Never register the LaunchAgent, never install the Chrome profile or the extension into the developer's Chrome. Run `make clean-dev-state` after manual tests.
-- Needs Accessibility permission only if window titles are required; ask for it once, from the menu.
-- Sparkle EdDSA private key: Keychain only (`generate_keys`). `SUPublicEDKey` in Info.plist.
-- Releases need a Developer ID Application certificate (not created yet; see architecture > Updates).
+- Follow root AGENTS.md > Safety. Never register the LaunchAgent, never install the Chrome profile or the extension into the developer's Chrome. Never run a Release build here. Run `make clean-dev-state` after manual tests.
+- Window titles need Accessibility. The menu shows "Allow Window Titles…" only while it is not granted.
+- Sparkle EdDSA private key: login Keychain only (`make sparkle-keys`). `release.sh` reads the public key with `generate_keys -p` and sets `SUPublicEDKey`.
+- Releases need a Developer ID Application certificate and a `notarytool` profile (see skill `macos-release`). Without them, `ALLOW_DEV_SIGNING=1` makes an unnotarized release.
+- Overlays are `NSPanel`s with `.nonactivatingPanel` above the menu bar: they take keyboard focus but the covered app stays frontmost, so tracking keeps working. Do not activate the app for overlays.
+- Kid-facing text: short, calm, English, no helper text.

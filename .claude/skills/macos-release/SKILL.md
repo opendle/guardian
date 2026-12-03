@@ -1,0 +1,27 @@
+---
+name: macos-release
+description: Publish a new Mac app version (with the bundled Chrome extension) through Sparkle. Use when the parent asks for a release, or to set up release signing on the parent Mac.
+---
+
+# Release the Mac app
+
+Run on the parent Mac only. Never run the Release app on the developer Mac.
+
+## One-time setup (parent action)
+
+1. Sparkle key: `make -C macos sparkle-keys`. The private key stays in the login Keychain (item "Private key for signing Sparkle updates"). Back it up (`generate_keys -x <file>`, keep the file out of git). Losing it means kids must reinstall by hand.
+2. Developer ID Application certificate: developer.apple.com > Certificates > Developer ID Application. Install it in the login Keychain.
+3. Notary profile: `xcrun notarytool store-credentials parental-control-notary --apple-id <id> --team-id <team>` (app-specific password).
+
+Without steps 2–3, release with `ALLOW_DEV_SIGNING=1` (Apple Development, no notarization). The first install on a kid Mac then needs `xattr -dr com.apple.quarantine "/Applications/Parental Control.app"`. Sparkle updates do not add quarantine.
+
+## Release
+
+1. Bump `MARKETING_VERSION` in `macos/Config/Base.xcconfig` if needed (the build number is the git commit count). Commit.
+2. `RELEASE_DEST=server:/srv/pc/data/updates/macos make -C macos release` (or a local path, for example `server/.data/updates/macos` in dev).
+3. The script builds the extension, builds Release, signs Sparkle helpers and the app, notarizes and staples, zips, runs `generate_appcast` (keeps the 5 last versions), and copies `appcast.xml` + the zip to `RELEASE_DEST`.
+4. Check: `curl -s <server>/updates/macos/appcast.xml`. Kid Macs check every hour and install at once; launchd restarts the app (event `stopping` reason `update`).
+
+## First install on a kid Mac
+
+Copy `Parental Control.app` to `/Applications`, open it once. It registers the LaunchAgent (approve it in System Settings > General > Login Items if asked) and exits; launchd starts it. Pair, then follow the Chrome step for each Chrome profile.

@@ -1,0 +1,193 @@
+import AppKit
+import PCKit
+
+@main
+@MainActor
+final class AppController: NSObject, NSApplicationDelegate {
+    enum Health: Equatable {
+        case unpaired
+        case ok
+        case warning(String)
+    }
+
+    let env = AppEnvironment.current
+    private(set) var agent: Agent!
+    private var menuBar: MenuBar?
+    private let setup = SetupWindowController()
+    private let updater = Updater()
+    private var signalSources: [DispatchSourceSignal] = []
+    private var terminating = false
+
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AppController()
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        app.run()
+    }
+
+    private var showNotification: Notification.Name { .init(env.bundleID + ".show") }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: env.bundleID)
+            .filter { $0 != .current }
+        if !others.isEmpty {
+            handOff()
+            return
+        }
+        if !LaunchAgent.launchedByLaunchd, LaunchAgent.register() {
+            handOff()
+            return
+        }
+
+        agent = Agent()
+        agent.onUnpaired = { [weak self] in self?.showPairing() }
+        agent.onStateChange = { [weak self] in self?.stateChanged() }
+        updater.willInstall = { [weak self] in self?.agent.stopReasonOverride = .update }
+        agent.startExtensionServer()
+        menuBar = MenuBar(app: self)
+        wireSetup()
+        installSignalHandlers()
+        DistributedNotificationCenter.default().addObserver(
+            forName: showNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if self.isPaired { self.menuBar?.open() } else { self.showPairing() }
+            }
+        }
+
+        if let p = PairingStore.load() {
+            agent.start(with: p)
+            updater.start(serverURL: p.serverURL)
+            if !UserDefaults.standard.bool(forKey: "extension_seen") { showChromeSetup() }
+        } else {
+            showPairing()
+        }
+    }
+
+    /// Another copy (or launchd) runs the app: show it and exit without lifecycle events.
+    private func handOff() {
+        DistributedNotificationCenter.default().postNotificationName(
+            showNotification, object: nil, userInfo: nil, deliverImmediately: true)
+        exit(0)
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let agent, !terminating else { return .terminateNow }
+        terminating = true
+        let reason = Lifecycle.currentQuitReason()
+        Task {
+            await agent.stop(reason: reason)
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
+    private func installSignalHandlers() {
+        for sig in [SIGTERM, SIGINT, SIGHUP] {
+            signal(sig, SIG_IGN)
+            let src = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            src.setEventHandler { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, !self.terminating else { return }
+                    self.terminating = true
+                    Task {
+                        await self.agent.stop(reason: .signal)
+                        exit(0)
+                    }
+                }
+            }
+            src.resume()
+            signalSources.append(src)
+        }
+    }
+
+    // MARK: State
+
+    var isPaired: Bool { agent?.pairing != nil }
+
+    var health: Health {
+        guard let agent, agent.pairing != nil else { return .unpaired }
+        if agent.extensionStatus == .missing { return .warning("Chrome extension off") }
+        if !agent.streamConnected { return .warning("Offline") }
+        return .ok
+    }
+
+    private func stateChanged() {
+        menuBar?.refresh()
+        let connected = !agent.hub.instances.isEmpty
+        setup.model.extensionConnected = connected
+        if connected { UserDefaults.standard.set(true, forKey: "extension_seen") }
+    }
+
+    // MARK: Setup window
+
+    private func wireSetup() {
+        let m = setup.model
+        m.server = PairingStore.lastServerURL ?? ""
+        m.onPair = { [weak self] url, code in self?.pair(url: url, code: code) }
+        m.onOpenExtensions = { [weak self] in self?.agent.openChromeExtensions(snooze: false) }
+        m.onShowFolder = { [weak self] in self?.revealExtensionFolder() }
+        m.onDone = { [weak self] in self?.setup.close() }
+    }
+
+    func showPairing() {
+        setup.model.busy = false
+        setup.model.code = ""
+        setup.model.error = nil
+        setup.show(.pair)
+    }
+
+    func showChromeSetup() {
+        setup.model.extensionConnected = !agent.hub.instances.isEmpty
+        setup.show(.chrome)
+    }
+
+    func revealExtensionFolder() {
+        let dir = env.extensionDir
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(dir.path, forType: .string)
+        NSWorkspace.shared.activateFileViewerSelecting([dir])
+    }
+
+    private func pair(url: URL, code: String) {
+        let client = APIClient(serverURL: url, token: nil, userAgent: env.userAgent)
+        let req = PairRequest(
+            code: code, osVersion: SystemMonitor.osVersion, clientVersion: env.appVersion,
+            hardwareModel: SystemMonitor.hardwareModel)
+        Task {
+            defer { setup.model.busy = false }
+            do {
+                let r = try await client.pair(req)
+                let p = Pairing(
+                    serverURL: url, deviceID: r.deviceID, deviceName: r.deviceName, kidName: r.kid.name,
+                    token: r.deviceToken)
+                PairingStore.save(p)
+                PairingStore.lastServerURL = url.absoluteString
+                agent.start(with: p)
+                updater.start(serverURL: url)
+                setup.model.kidName = r.kid.name
+                setup.model.step = .paired
+                stateChanged()
+            } catch APIError.http(_, let code, _, _) where code == "code_invalid" {
+                setup.model.error = "This code is not valid or has expired."
+            } catch APIError.http(429, _, _, _) {
+                setup.model.error = "Too many attempts. Try again later."
+            } catch {
+                setup.model.error = "Could not reach the server."
+            }
+        }
+    }
+
+    func confirmUnpair() {
+        let alert = NSAlert()
+        alert.messageText = "Unpair this Mac?"
+        alert.addButton(withTitle: "Unpair")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons.first?.hasDestructiveAction = true
+        NSApp.activate()
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        Task { await agent.unpairByUser() }
+    }
+}

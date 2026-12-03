@@ -1,0 +1,131 @@
+#!/bin/bash
+# Builds, signs, notarizes and publishes a Mac app release with a Sparkle appcast.
+#
+# Env:
+#   RELEASE_DEST       required. Local dir or rsync target, e.g. server:/srv/pc/data/updates/macos
+#   VERSION            marketing version (default: MARKETING_VERSION in Config/Base.xcconfig)
+#   SIGN_IDENTITY      codesign identity (default: the first "Developer ID Application")
+#   ALLOW_DEV_SIGNING  1 = use "Apple Development" when there is no Developer ID (no notarization)
+#   NOTARY_PROFILE     notarytool keychain profile (default: parental-control-notary)
+#   SPARKLE_KEY_FILE   EdDSA private key file instead of the login Keychain item (CI, tests)
+#   DOWNLOAD_PREFIX    absolute URL prefix for the zip, e.g. https://pc.example.com/updates/macos/
+#                      (default: relative URLs, resolved against the appcast URL)
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+ROOT=$(pwd)
+BUILD="$ROOT/build"
+OUT="$BUILD/release"
+PACKAGES="$BUILD/SourcePackages"
+DERIVED="$BUILD/DerivedData-release"
+NOTARY_PROFILE=${NOTARY_PROFILE:-parental-control-notary}
+
+fail() { echo "release: $*" >&2; exit 1; }
+step() { echo "==> $*"; }
+
+[ -n "${RELEASE_DEST:-}" ] || fail "set RELEASE_DEST (local dir or rsync target)."
+command -v xcodegen >/dev/null || fail "xcodegen missing: brew install xcodegen"
+
+# 1. Signing identity.
+identities=$(security find-identity -v -p codesigning)
+pick() { echo "$identities" | grep "\"$1" | head -1 | awk '{print $2}'; }
+NOTARIZE=1
+if [ -n "${SIGN_IDENTITY:-}" ]; then
+  IDENTITY=$SIGN_IDENTITY
+  case $SIGN_IDENTITY in *"Developer ID Application"*) ;; *) NOTARIZE=0 ;; esac
+elif IDENTITY=$(pick "Developer ID Application") && [ -n "$IDENTITY" ]; then
+  :
+elif [ "${ALLOW_DEV_SIGNING:-0}" = 1 ] && IDENTITY=$(pick "Apple Development") && [ -n "$IDENTITY" ]; then
+  NOTARIZE=0
+  echo "release: WARNING: no Developer ID Application certificate. Signing with Apple Development, no notarization." >&2
+  echo "release: on the kid Mac, remove the quarantine flag once: xattr -dr com.apple.quarantine '/Applications/Parental Control.app'" >&2
+else
+  fail "no \"Developer ID Application\" certificate in the Keychain.
+  Create it at developer.apple.com > Certificates (Developer ID Application), install it, then run again.
+  To release without notarization, run with ALLOW_DEV_SIGNING=1."
+fi
+if [ $NOTARIZE = 1 ] && ! xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1; then
+  fail "no notarytool profile \"$NOTARY_PROFILE\". Create it once:
+  xcrun notarytool store-credentials $NOTARY_PROFILE --apple-id <apple-id> --team-id <team-id>"
+fi
+
+# 2. Sparkle tools and EdDSA key.
+xcodegen generate --quiet
+xcodebuild -project ParentalControl.xcodeproj -scheme ParentalControl -clonedSourcePackagesDirPath "$PACKAGES" \
+  -resolvePackageDependencies -quiet
+SPARKLE_BIN="$PACKAGES/artifacts/sparkle/Sparkle/bin"
+[ -x "$SPARKLE_BIN/generate_appcast" ] || fail "Sparkle tools not found in $SPARKLE_BIN"
+if [ -n "${SPARKLE_KEY_FILE:-}" ]; then
+  KEY_ARGS=(--ed-key-file "$SPARKLE_KEY_FILE")
+  PUBLIC_KEY=$(swift "$ROOT/scripts/sparkle-public-key.swift" "$SPARKLE_KEY_FILE")
+else
+  KEY_ARGS=()
+  PUBLIC_KEY=$("$SPARKLE_BIN/generate_keys" -p 2>/dev/null) ||
+    fail "no Sparkle EdDSA key in the login Keychain. Create it once: make -C macos sparkle-keys"
+fi
+[ -n "$PUBLIC_KEY" ] || fail "empty Sparkle public key"
+
+# 3. Extension (optional).
+make -C "$ROOT/../extension" build || echo "release: WARNING: extension build failed; the app ships the last dist/ or none." >&2
+[ -f "$ROOT/../extension/dist/manifest.json" ] || echo "release: WARNING: no extension in this release." >&2
+
+# 4. Build.
+VERSION=${VERSION:-$(sed -n 's/^MARKETING_VERSION = //p' Config/Base.xcconfig)}
+BUILD_NUMBER=$(git rev-list --count HEAD)
+step "build $VERSION ($BUILD_NUMBER)"
+rm -rf "$DERIVED" "$OUT"
+mkdir -p "$OUT"
+xcodebuild -project ParentalControl.xcodeproj -scheme ParentalControl -configuration Release \
+  -derivedDataPath "$DERIVED" -clonedSourcePackagesDirPath "$PACKAGES" -destination 'generic/platform=macOS' \
+  MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" SPARKLE_PUBLIC_ED_KEY="$PUBLIC_KEY" \
+  CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$IDENTITY" OTHER_CODE_SIGN_FLAGS="--timestamp" \
+  ENABLE_HARDENED_RUNTIME=YES -quiet build
+APP="$DERIVED/Build/Products/Release/Parental Control.app"
+[ -d "$APP" ] || fail "build output missing: $APP"
+
+# 5. Sign inside out (Sparkle helpers need our identity and the hardened runtime for notarization).
+step "sign with $(echo "$identities" | grep "$IDENTITY" | head -1 | sed 's/.*"\(.*\)"/\1/')"
+sign() { codesign --force --timestamp --options runtime --sign "$IDENTITY" "$@"; }
+SP="$APP/Contents/Frameworks/Sparkle.framework/Versions/B"
+sign "$SP/XPCServices/Installer.xpc"
+sign --preserve-metadata=entitlements "$SP/XPCServices/Downloader.xpc"
+sign "$SP/Autoupdate"
+sign "$SP/Updater.app"
+sign "$APP/Contents/Frameworks/Sparkle.framework"
+sign "$APP/Contents/Frameworks/PCKit.framework"
+sign --entitlements ParentalControl/ParentalControl.entitlements "$APP"
+codesign --verify --deep --strict "$APP"
+
+ZIP="$OUT/ParentalControl-$VERSION-$BUILD_NUMBER.zip"
+ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+
+# 6. Notarize.
+if [ $NOTARIZE = 1 ]; then
+  step "notarize"
+  xcrun notarytool submit "$ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
+  xcrun stapler staple "$APP"
+  rm "$ZIP"
+  ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+fi
+
+# 7. Appcast: keep older entries from the destination when it is a local dir.
+step "appcast"
+STAGE="$OUT/updates"
+mkdir -p "$STAGE"
+case $RELEASE_DEST in
+  *:*) rsync -a "$RELEASE_DEST/appcast.xml" "$STAGE/" 2>/dev/null || true ;;
+  *) [ -f "$RELEASE_DEST/appcast.xml" ] && cp "$RELEASE_DEST/appcast.xml" "$STAGE/" ;;
+esac
+cp "$ZIP" "$STAGE/"
+PREFIX_ARGS=()
+[ -n "${DOWNLOAD_PREFIX:-}" ] && PREFIX_ARGS=(--download-url-prefix "$DOWNLOAD_PREFIX")
+"$SPARKLE_BIN/generate_appcast" ${KEY_ARGS[@]+"${KEY_ARGS[@]}"} ${PREFIX_ARGS[@]+"${PREFIX_ARGS[@]}"} \
+  --maximum-versions 5 "$STAGE"
+
+# 8. Publish.
+step "publish to $RELEASE_DEST"
+case $RELEASE_DEST in
+  *:*) rsync -a "$STAGE/appcast.xml" "$ZIP" "$RELEASE_DEST/" ;;
+  *) mkdir -p "$RELEASE_DEST" && cp "$STAGE/appcast.xml" "$ZIP" "$RELEASE_DEST/" ;;
+esac
+echo "release: $VERSION ($BUILD_NUMBER) published. Notarized: $([ $NOTARIZE = 1 ] && echo yes || echo no)."

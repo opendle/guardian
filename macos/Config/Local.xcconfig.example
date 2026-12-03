@@ -1,0 +1,6 @@
+// Copy to Config/Local.xcconfig (gitignored). Stable signing keeps Keychain access without prompts after rebuilds.
+// List identities: security find-identity -v -p codesigning
+DEVELOPMENT_TEAM = ABCDE12345
+CODE_SIGN_IDENTITY = Apple Development
+// Release with a Developer ID certificate:
+// CODE_SIGN_IDENTITY[config=Release] = Developer ID Application

@@ -1,0 +1,225 @@
+import AppKit
+import PCKit
+import SwiftUI
+
+@MainActor
+final class SetupModel: ObservableObject {
+    enum Step { case pair, paired, chrome }
+
+    @Published var step: Step = .pair
+    @Published var server = ""
+    @Published var code = ""
+    @Published var error: String?
+    @Published var busy = false
+    @Published var kidName = ""
+    @Published var extensionConnected = false
+
+    var onPair: ((URL, String) -> Void)?
+    var onOpenExtensions: (() -> Void)?
+    var onShowFolder: (() -> Void)?
+    var onDone: (() -> Void)?
+
+    var canPair: Bool {
+        !busy && normalizedServerURL(server) != nil && String.normalizedPairingCode(code).count == 8
+    }
+
+    func pair() {
+        guard canPair, let url = normalizedServerURL(server) else { return }
+        error = nil
+        busy = true
+        onPair?(url, String.normalizedPairingCode(code))
+    }
+}
+
+struct SetupRoot: View {
+    @ObservedObject var model: SetupModel
+
+    var body: some View {
+        Group {
+            switch model.step {
+            case .pair: PairView(model: model)
+            case .paired: PairedView(model: model)
+            case .chrome: ChromeView(model: model)
+            }
+        }
+        .frame(width: 420)
+        .padding(.top, 8)
+        .animation(.spring(response: 0.4, dampingFraction: 0.9), value: model.step)
+    }
+}
+
+private struct Hero: View {
+    let symbol: String
+    let tint: Color
+    let title: String
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(systemName: symbol)
+                .font(.system(size: 30, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 64, height: 64)
+                .background(tint.gradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .shadow(color: tint.opacity(0.35), radius: 10, y: 4)
+            Text(title).font(.rounded(22, .bold))
+        }
+    }
+}
+
+private struct PairView: View {
+    @ObservedObject var model: SetupModel
+    @FocusState private var focus: Field?
+    enum Field { case server, code }
+
+    var body: some View {
+        VStack(spacing: 26) {
+            Hero(symbol: "lock.shield.fill", tint: Theme.accent, title: "Pair This Mac")
+            VStack(spacing: 10) {
+                InputField(placeholder: "Server address", text: $model.server)
+                    .focused($focus, equals: .server)
+                    .onSubmit { focus = .code }
+                InputField(placeholder: "Device code", text: $model.code, monospaced: true)
+                    .focused($focus, equals: .code)
+                    .onChange(of: model.code) { _, v in
+                        let f = String.displayPairingCode(v)
+                        if f != v { model.code = f }
+                    }
+                    .onSubmit { model.pair() }
+                if let error = model.error {
+                    Text(error)
+                        .font(.rounded(13, .medium))
+                        .foregroundStyle(.red)
+                        .multilineTextAlignment(.center)
+                        .transition(.opacity)
+                }
+            }
+            Button(action: model.pair) {
+                if model.busy { ProgressView().controlSize(.small) } else { Text("Pair") }
+            }
+            .buttonStyle(PillButtonStyle(kind: .primary, minWidth: 160))
+            .keyboardShortcut(.defaultAction)
+            .disabled(!model.canPair)
+        }
+        .padding(36)
+        .onAppear { focus = model.server.isEmpty ? .server : .code }
+    }
+}
+
+private struct InputField: View {
+    let placeholder: String
+    @Binding var text: String
+    var monospaced = false
+
+    var body: some View {
+        TextField(placeholder, text: $text)
+            .textFieldStyle(.plain)
+            .font(monospaced ? .system(size: 17, weight: .medium, design: .monospaced) : .rounded(15))
+            .multilineTextAlignment(.center)
+            .autocorrectionDisabled()
+            .padding(.vertical, 12)
+            .padding(.horizontal, 14)
+            .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+private struct PairedView: View {
+    @ObservedObject var model: SetupModel
+
+    var body: some View {
+        VStack(spacing: 26) {
+            Hero(symbol: "checkmark", tint: Theme.calm, title: "Paired with \(model.kidName)")
+            Button("Continue") { model.step = .chrome }
+                .buttonStyle(PillButtonStyle(kind: .primary, minWidth: 160))
+                .keyboardShortcut(.defaultAction)
+        }
+        .padding(36)
+    }
+}
+
+private struct ChromeView: View {
+    @ObservedObject var model: SetupModel
+
+    var body: some View {
+        VStack(spacing: 26) {
+            Hero(symbol: "puzzlepiece.extension.fill", tint: Theme.warm, title: "Add the Chrome Extension")
+            VStack(spacing: 0) {
+                StepRow(number: 1, text: "Open Chrome extensions") {
+                    Button("Open") { model.onOpenExtensions?() }
+                }
+                Divider().padding(.leading, 52)
+                StepRow(number: 2, text: "Turn on Developer mode") { EmptyView() }
+                Divider().padding(.leading, 52)
+                StepRow(number: 3, text: "Load unpacked, select this folder") {
+                    Button("Show Folder") { model.onShowFolder?() }
+                }
+            }
+            .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+            if model.extensionConnected {
+                Button("Done") { model.onDone?() }
+                    .buttonStyle(PillButtonStyle(kind: .primary, minWidth: 160))
+                    .keyboardShortcut(.defaultAction)
+                    .transition(.opacity)
+            } else {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Waiting for Chrome").font(.rounded(13, .medium)).foregroundStyle(.secondary)
+                }
+                .frame(minHeight: 44)
+            }
+        }
+        .padding(36)
+        .animation(.easeInOut(duration: 0.25), value: model.extensionConnected)
+    }
+}
+
+private struct StepRow<Accessory: View>: View {
+    let number: Int
+    let text: String
+    @ViewBuilder let accessory: Accessory
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Text("\(number)")
+                .font(.rounded(13, .bold))
+                .foregroundStyle(.white)
+                .frame(width: 24, height: 24)
+                .background(Theme.accent.gradient, in: Circle())
+            Text(text).font(.rounded(14, .medium))
+            Spacer(minLength: 8)
+            accessory.controlSize(.regular)
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 50)
+    }
+}
+
+/// Window for pairing and the Chrome step.
+@MainActor
+final class SetupWindowController {
+    let model = SetupModel()
+    private var window: NSWindow?
+
+    func show(_ step: SetupModel.Step) {
+        model.step = step
+        if window == nil {
+            let w = NSWindow(
+                contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered,
+                defer: false)
+            w.titlebarAppearsTransparent = true
+            w.titleVisibility = .hidden
+            w.isMovableByWindowBackground = true
+            w.isReleasedWhenClosed = false
+            w.contentView = NSHostingView(rootView: SetupRoot(model: model))
+            w.center()
+            window = w
+        }
+        NSApp.activate()
+        window?.makeKeyAndOrderFront(nil)
+        window?.orderFrontRegardless()
+    }
+
+    func close() { window?.close() }
+
+    var isVisible: Bool { window?.isVisible ?? false }
+}

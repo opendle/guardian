@@ -1,0 +1,94 @@
+import Foundation
+
+/// One observation of the Mac state, taken about once per second.
+public struct ActivitySample: Sendable, Equatable {
+    public var screen: ScreenState
+    /// Candidate subject: frontmost app, or the focused Chrome tab. Nil for exempt system UI or
+    /// Chrome without a focused window or extension state.
+    public var subject: Subject?
+    public var secondsSinceInput: TimeInterval
+    /// Web: the tab is audible or plays a video. App: it holds a `PreventUserIdleDisplaySleep` assertion.
+    public var mediaPlaying: Bool
+
+    public init(screen: ScreenState, subject: Subject?, secondsSinceInput: TimeInterval, mediaPlaying: Bool) {
+        self.screen = screen
+        self.subject = subject
+        self.secondsSinceInput = secondsSinceInput
+        self.mediaPlaying = mediaPlaying
+    }
+}
+
+/// On-screen rules (device protocol > Usage).
+public enum OnScreen {
+    public struct Result: Sendable, Equatable {
+        public var subject: Subject?
+        public var idle: Bool
+        /// End time for a segment that closes now: the last input time when idle.
+        public var endAt: Date
+    }
+
+    public static func isIdle(secondsSinceInput: TimeInterval, mediaPlaying: Bool, idleSeconds: TimeInterval) -> Bool {
+        secondsSinceInput >= idleSeconds && !mediaPlaying
+    }
+
+    public static func evaluate(_ s: ActivitySample, now: Date, idleSeconds: TimeInterval) -> Result {
+        let idle = isIdle(
+            secondsSinceInput: s.secondsSinceInput, mediaPlaying: s.mediaPlaying, idleSeconds: idleSeconds)
+        guard s.screen == .active else { return Result(subject: nil, idle: idle, endAt: now) }
+        if idle { return Result(subject: nil, idle: true, endAt: now - s.secondsSinceInput) }
+        return Result(subject: s.subject, idle: false, endAt: now)
+    }
+}
+
+/// Builds usage segments from on-screen subjects. Returns the segment versions to upload.
+public struct SegmentBuilder: Sendable {
+    public private(set) var current: UsageSegment?
+    private var lastFlush: Date = .distantPast
+    private let makeID: @Sendable () -> String
+
+    public init(makeID: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() }) {
+        self.makeID = makeID
+    }
+
+    /// - Parameters:
+    ///   - subject: on-screen subject, or nil.
+    ///   - endAt: end time for a segment that closes because nothing is on screen (last input when idle).
+    public mutating func update(subject: Subject?, now: Date, endAt: Date? = nil) -> [UsageSegment] {
+        var out: [UsageSegment] = []
+        if var open = current {
+            if let subject, subject.key == open.subject.key {
+                if subject != open.subject {
+                    open.subject = subject
+                    current = open
+                }
+                return out
+            }
+            let end = subject == nil ? (endAt ?? now) : now
+            open.endedAt = max(open.startedAt, min(end, now))
+            open.open = false
+            out.append(open)
+            current = nil
+        }
+        if let subject {
+            let seg = UsageSegment(id: makeID(), subject: subject, startedAt: now, endedAt: now, open: true)
+            current = seg
+            lastFlush = now
+            out.append(seg)
+        }
+        return out
+    }
+
+    /// The open segment with a later `ended_at`, every `interval`.
+    public mutating func flushIfDue(now: Date, interval: TimeInterval) -> UsageSegment? {
+        guard var open = current, now.timeIntervalSince(lastFlush) >= interval else { return nil }
+        open.endedAt = max(open.startedAt, now)
+        current = open
+        lastFlush = now
+        return open
+    }
+
+    /// Closes the open segment (quit, sleep, unpair).
+    public mutating func close(at: Date) -> UsageSegment? {
+        update(subject: nil, now: at, endAt: at).first
+    }
+}

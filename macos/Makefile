@@ -1,32 +1,63 @@
-# macos tasks. Owner: macos agent. Replace the placeholder recipes with real ones.
-# Keep these target names: the root Makefile calls them.
+# macos tasks. Owner: mac agent. Keep these target names: the root Makefile calls them.
 
-.PHONY: setup gen dev test lint fmt build release clean-dev-state
+DEV_ID      := io.github.tubededentifrice.ParentalControl.dev
+BUILD       := build
+DERIVED     := $(BUILD)/DerivedData
+PACKAGES    := $(BUILD)/SourcePackages
+XCODEBUILD  := xcodebuild -project ParentalControl.xcodeproj -scheme ParentalControl -derivedDataPath $(DERIVED) \
+               -clonedSourcePackagesDirPath $(PACKAGES) -destination 'platform=macOS'
+DEV_APP     := $(DERIVED)/Build/Products/Debug/Parental Control Dev.app
+SWIFT_DIRS  := PCKit PCKitTests ParentalControl
+
+.PHONY: setup gen dev run-dev build-dev test lint fmt build extension release sparkle-keys clean-dev-state clean
 
 setup:
-	@echo "macos: setup not implemented yet"
+	@command -v xcodegen >/dev/null || { echo "xcodegen missing: brew install xcodegen"; exit 1; }
+	$(MAKE) gen
 
 gen:
-	@echo "macos: gen not implemented yet"
+	xcodegen generate --quiet
 
-dev:
-	@echo "macos: dev not implemented yet"
+ParentalControl.xcodeproj: project.yml
+	xcodegen generate --quiet
 
-test:
-	@echo "macos: test not implemented yet"
+build-dev: ParentalControl.xcodeproj
+	$(XCODEBUILD) -configuration Debug -quiet build
+
+# Foreground run of the dev build. Ctrl-C sends `stopping` (signal). Never registers the LaunchAgent.
+dev run-dev: build-dev
+	"$(DEV_APP)/Contents/MacOS/Parental Control Dev"
+
+test: ParentalControl.xcodeproj
+	$(XCODEBUILD) -configuration Debug -quiet test
 
 lint:
-	@echo "macos: lint not implemented yet"
+	xcrun swift-format lint --strict --recursive $(SWIFT_DIRS)
 
 fmt:
-	@echo "macos: fmt not implemented yet"
+	xcrun swift-format format --in-place --recursive $(SWIFT_DIRS)
 
-build:
-	@echo "macos: build not implemented yet"
+# Builds the extension if its toolchain is ready; the app embeds ../extension/dist when it exists.
+extension:
+	-$(MAKE) -C ../extension build
 
-release:
-	@echo "macos: release not implemented yet"
+build: ParentalControl.xcodeproj extension
+	$(XCODEBUILD) -configuration Release -quiet build
+
+release: ParentalControl.xcodeproj
+	scripts/release.sh
+
+# One time, on the parent Mac: creates the Sparkle EdDSA key in the login Keychain and prints the public key.
+sparkle-keys: ParentalControl.xcodeproj
+	$(XCODEBUILD) -resolvePackageDependencies -quiet
+	"$(PACKAGES)/artifacts/sparkle/Sparkle/bin/generate_keys"
 
 clean-dev-state:
-	@echo "macos: clean-dev-state not implemented yet"
+	-pkill -x "Parental Control Dev"
+	rm -rf "$(HOME)/Library/Application Support/$(DEV_ID)" "$(HOME)/Library/Caches/$(DEV_ID)" \
+	       "$(HOME)/Library/HTTPStorages/$(DEV_ID)" "$(HOME)/Library/Saved Application State/$(DEV_ID).savedState"
+	-defaults delete $(DEV_ID) 2>/dev/null
+	-security delete-generic-password -s $(DEV_ID) -a device_token >/dev/null 2>&1
 
+clean:
+	rm -rf $(BUILD) ParentalControl.xcodeproj

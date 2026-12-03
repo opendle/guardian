@@ -1,0 +1,747 @@
+import AppKit
+import PCKit
+
+/// Runtime of the paired client: tracking, decisions, enforcement, uploads, stream, extension.
+@MainActor
+final class Agent {
+    let env = AppEnvironment.current
+    let monitor = SystemMonitor()
+    let lifecycle: Lifecycle
+    let decisions: DecisionService
+    let overlay = OverlayController()
+    let hub: ExtensionHub
+    private var server: ExtensionServer?
+
+    private(set) var pairing: Pairing?
+    private var api: APIClient?
+    private var stream: StreamClient?
+    private(set) var config: DeviceConfig?
+    private let configStore: JSONFileStore<DeviceConfig>
+    private var timing: Timing { config?.timing ?? Timing() }
+    private(set) var streamConnected = false
+
+    private var outbox: Outbox
+    private let outboxStore: JSONFileStore<Outbox>
+    private var segments = SegmentBuilder()
+    private var uploading = false
+    private var nextUploadAt = Date.distantPast
+    private var uploadBackoff = Backoff.requests
+    private var nextHeartbeatAt = Date.distantPast
+    private var heartbeatInFlight = false
+    private var startedSent = false
+    private var tickTimer: Timer?
+
+    // Current state for heartbeats.
+    private var screen: ScreenState = .active
+    private var idle = false
+    private var onScreenKey: String?
+
+    // App enforcement.
+    private struct Target: Equatable {
+        var key: String
+        var subject: Subject
+        var pid: pid_t
+        var info: TargetInfo
+    }
+    private var target: Target?
+    private var shown: Decision?
+    private var checking: String?
+    private var requests: [String: AccessRequestInfo] = [:]
+
+    struct AccessRequestInfo {
+        var requestID: String
+        var subjectKey: String
+        var phase: RequestPhase
+    }
+
+    // Extension health.
+    private var chromeFrontSince: Date?
+    private var extensionMissingSince: Date?
+    private var extensionSnoozedUntil = Date.distantPast
+    private var recheckSentFor: [String: Date] = [:]
+    let extensionToken: String
+
+    var onUnpaired: (() -> Void)?
+    var onStateChange: (() -> Void)?
+    var stopReasonOverride: StopReason?
+
+    init() {
+        lifecycle = Lifecycle(env: env)
+        decisions = DecisionService(store: JSONFileStore(url: env.file("decisions.json")))
+        configStore = JSONFileStore(url: env.file("config.json"))
+        outboxStore = JSONFileStore(url: env.file("outbox.json"))
+        var o = outboxStore.load() ?? Outbox()
+        o.closeOrphanSegments()
+        o.prune(now: Date())
+        outbox = o
+        config = configStore.load()
+
+        let installer = ExtensionInstaller(bundled: env.bundledExtensionDir, installDir: env.extensionDir)
+        do {
+            extensionToken = try installer.install(port: Int(env.port), channel: env.channel)
+        } catch {
+            Log.error("extension install failed: \(error)")
+            extensionToken = installer.readConfig()?.token ?? ExtensionInstaller.makeToken()
+        }
+        hub = ExtensionHub(
+            token: extensionToken, appVersion: env.appVersion,
+            bundledExtensionVersion: installer.bundledVersion ?? installer.installedVersion ?? env.appVersion)
+        hub.delegate = self
+        applyTiming()
+
+        decisions.onUnpaired = { [weak self] in self?.handleUnpaired() }
+        monitor.onChange = { [weak self] in self?.tick() }
+        monitor.onSleep = { [weak self] in self?.systemWillSleep() }
+        monitor.onWake = { [weak self] in self?.systemDidWake() }
+        monitor.onPowerOff = { [weak self] in self?.stopReasonOverride = .shutdown }
+        wireOverlay()
+    }
+
+    // MARK: Start and stop
+
+    func startExtensionServer() {
+        let hub = self.hub
+        let server = ExtensionServer(policy: env.originPolicy) { e in hub.handle(e) }
+        hub.send = { [weak server] data, id in server?.send(data, to: id) }
+        hub.close = { [weak server] id, code in server?.close(id, code: code) }
+        self.server = server
+        Task {
+            do {
+                _ = try await server.start(port: env.port)
+                Log.info("extension socket on 127.0.0.1:\(env.port)")
+            } catch {
+                Log.error("extension socket: \(error)")
+            }
+        }
+    }
+
+    func start(with pairing: Pairing) {
+        self.pairing = pairing
+        let api = APIClient(serverURL: pairing.serverURL, token: pairing.token, userAgent: env.userAgent)
+        self.api = api
+        decisions.api = api
+        Task {
+            await refreshConfig()
+            enqueueStarted()
+        }
+        let stream = StreamClient(api: api)
+        stream.onSignal = { [weak self] s in self?.handle(s) }
+        stream.start()
+        self.stream = stream
+        if tickTimer == nil {
+            let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+            t.tolerance = 0.2
+            RunLoop.main.add(t, forMode: .common)
+            tickTimer = t
+        }
+        hub.broadcast(.recheck(subjectKeys: nil, all: true))
+        tick()
+    }
+
+    private func enqueueStarted() {
+        guard !startedSent else { return }
+        startedSent = true
+        let data = (try? JSONValue(encoding: lifecycle.startedData(appVersion: env.appVersion))) ?? [:]
+        // Lifecycle events go before older segments: the outbox sorts events by time and sends them first.
+        enqueue(DeviceEvent(type: .started, at: Date(), sessionID: lifecycle.sessionID, data: data))
+        kickUpload()
+    }
+
+    /// Sends `stopping` with a short timeout and keeps it queued if that fails.
+    func stop(reason: StopReason) async {
+        let reason = stopReasonOverride ?? reason
+        if let c = segments.close(at: Date()) { outbox.add(c) }
+        overlay.hide()
+        guard pairing != nil, let api else {
+            saveOutbox()
+            lifecycle.cleanExit()
+            return
+        }
+        let event = DeviceEvent(
+            type: .stopping, at: Date(), sessionID: lifecycle.sessionID, data: ["reason": .string(reason.rawValue)])
+        outbox.add(event)
+        saveOutbox()
+        let req = EventsRequest(sentAt: Date(), events: outbox.eventBatch().map(\.value))
+        if (try? await api.events(req, timeout: 2)) != nil {
+            outbox.sent(events: outbox.eventBatch())
+            saveOutbox()
+        }
+        lifecycle.cleanExit()
+    }
+
+    // MARK: Pairing
+
+    func unpairByUser() async {
+        if let api {
+            let e = DeviceEvent(type: .unpair, at: Date(), sessionID: lifecycle.sessionID)
+            _ = try? await api.events(EventsRequest(sentAt: Date(), events: [e]), timeout: 3)
+        }
+        resetPairing()
+    }
+
+    private func handleUnpaired() {
+        guard pairing != nil else { return }
+        Log.info("device unpaired by the server")
+        resetPairing()
+    }
+
+    private func resetPairing() {
+        stream?.stop()
+        stream = nil
+        api = nil
+        decisions.api = nil
+        decisions.reset()
+        pairing = nil
+        config = nil
+        configStore.delete()
+        outbox.removeAll()
+        saveOutbox()
+        segments = SegmentBuilder()
+        requests = [:]
+        target = nil
+        shown = nil
+        startedSent = false
+        overlay.hide()
+        tickTimer?.invalidate()
+        tickTimer = nil
+        PairingStore.clear()
+        hub.broadcast(.recheck(subjectKeys: nil, all: true))
+        onUnpaired?()
+        onStateChange?()
+    }
+
+    // MARK: Config and stream
+
+    private func refreshConfig() async {
+        guard let api else { return }
+        do {
+            let c = try await api.config()
+            config = c
+            configStore.save(c)
+            applyTiming()
+            if c.kid.name != pairing?.kidName || c.device.name != pairing?.deviceName {
+                PairingStore.update(kidName: c.kid.name, deviceName: c.device.name)
+                pairing?.kidName = c.kid.name
+                pairing?.deviceName = c.device.name
+            }
+            onStateChange?()
+        } catch APIError.unpaired {
+            handleUnpaired()
+        } catch {
+            Log.info("config: \(error)")
+        }
+    }
+
+    private func applyTiming() {
+        decisions.timing = timing
+        decisions.offlineDefault = config?.offlineDefaultAction ?? .challenge
+        hub.pendingUIDelayMs = Int(timing.pendingUIDelayMs)
+    }
+
+    private func handle(_ signal: StreamClient.Signal) {
+        switch signal {
+        case .connected:
+            streamConnected = true
+            onStateChange?()
+            Task { await refreshConfig() }
+        case .disconnected:
+            streamConnected = false
+            onStateChange?()
+        case .event(let e):
+            handle(e)
+        }
+    }
+
+    private func handle(_ e: StreamEvent) {
+        switch e {
+        case .hello(let version, _):
+            if version != config?.configVersion { Task { await refreshConfig() } }
+            invalidate(keys: [], all: true)
+            refreshPendingRequests()
+        case .invalidateCache(let keys, let all):
+            invalidate(keys: keys, all: all)
+        case .configChanged:
+            Task { await refreshConfig() }
+        case .requestResolved(let status):
+            resolve(status)
+        case .unpaired:
+            handleUnpaired()
+        case .unknown:
+            break
+        }
+    }
+
+    private func invalidate(keys: [String], all: Bool) {
+        decisions.invalidate(keys: keys, all: all)
+        if let t = target, all || keys.contains(t.key) { evaluateTarget() }
+        hub.broadcast(.recheck(subjectKeys: all ? nil : keys, all: all))
+    }
+
+    // MARK: Tick
+
+    func tick() {
+        guard pairing != nil else { return }
+        let now = Date()
+        lifecycleTick(now)
+        screen = monitor.screen
+        let front = screen == .active ? monitor.frontmost : nil
+        let bid = front?.bundleIdentifier ?? ""
+        let exempt = front == nil || env.isExempt(bid)
+        let chromeFront = !exempt && env.isChrome(bid)
+
+        var candidate: Subject?
+        var media = false
+        let since = monitor.secondsSinceInput
+        if let front, !exempt {
+            if chromeFront {
+                if let tab = hub.focusedTab {
+                    candidate = tab.subject
+                    media = tab.mediaPlaying
+                }
+            } else {
+                candidate = .app(
+                    bundleID: bid, name: front.localizedName ?? bid,
+                    windowTitle: monitor.windowTitle(pid: front.processIdentifier))
+                if since >= timing.idleSeconds { media = monitor.holdsDisplayAssertion(pid: front.processIdentifier) }
+            }
+        }
+        let r = OnScreen.evaluate(
+            ActivitySample(screen: screen, subject: candidate, secondsSinceInput: since, mediaPlaying: media), now: now,
+            idleSeconds: timing.idleSeconds)
+        idle = r.idle
+        onScreenKey = r.subject?.key
+
+        // App enforcement follows the frontmost app, idle or not.
+        if let front, !exempt, !chromeFront, let s = candidate {
+            setTarget(Target(key: s.key, subject: s, pid: front.processIdentifier, info: targetInfo(front, s.key)))
+        } else {
+            setTarget(nil)
+        }
+        updateExtensionHealth(chromeFront: chromeFront, chrome: chromeFront ? front : nil, now: now)
+        recheckExpiredWeb(now)
+
+        var usage = r.subject
+        if let s = usage, coversContent(s.key) { usage = nil }
+        for s in segments.update(subject: usage, now: now, endAt: r.endAt) {
+            enqueue(s)
+            kickUpload()
+        }
+        if let s = segments.flushIfDue(now: now, interval: timing.segmentFlushSeconds) { enqueue(s) }
+        if now >= nextHeartbeatAt { heartbeat() }
+        if !outbox.isEmptyQueue, now >= nextUploadAt { upload() }
+    }
+
+    private var lastAliveWrite = Date.distantPast
+
+    private func lifecycleTick(_ now: Date) {
+        if now.timeIntervalSince(lastAliveWrite) >= 30 {
+            lastAliveWrite = now
+            lifecycle.alive()
+        }
+    }
+
+    private func targetInfo(_ app: NSRunningApplication, _ key: String) -> TargetInfo {
+        if let t = target, t.key == key { return t.info }
+        return TargetInfo(key: key, name: app.localizedName ?? key, icon: app.icon)
+    }
+
+    // MARK: App enforcement
+
+    private func setTarget(_ t: Target?) {
+        if t?.key == target?.key {
+            if let t { target = t }
+            if let t, decisions.fresh(t.key) == nil, checking != t.key { evaluateTarget() }
+            return
+        }
+        target = t
+        shown = nil
+        checking = nil
+        refreshOverlay()
+        if t != nil { evaluateTarget() }
+    }
+
+    /// Applies the cached decision or checks the server.
+    private func evaluateTarget() {
+        guard let t = target else { return }
+        if let d = decisions.fresh(t.key) {
+            shown = d
+            refreshOverlay()
+            return
+        }
+        guard checking != t.key else { return }
+        checking = t.key
+        let firstLook = shown == nil
+        Task {
+            let d = await decisions.decide(t.subject) {
+                guard firstLook, self.target?.key == t.key, self.shown == nil else { return }
+                self.showOverlay(.pending)
+            }
+            guard target?.key == t.key else { return }
+            checking = nil
+            shown = d
+            if d.value == .allow { requests[t.key] = nil }
+            refreshOverlay()
+        }
+    }
+
+    private func coversContent(_ key: String) -> Bool {
+        guard let t = target, t.key == key, let d = shown, env.mayEnforce(t.subject.bundleID ?? "") else {
+            return false
+        }
+        return d.effective != .allow
+    }
+
+    private func refreshOverlay() {
+        if extensionOverlayWanted {
+            showOverlay(.extensionMissing(icon: chromeIcon))
+            return
+        }
+        guard let t = target, env.mayEnforce(t.subject.bundleID ?? "") else {
+            overlay.hide()
+            return
+        }
+        guard let d = shown else {
+            // Keep a pending dim until the answer comes.
+            if case .pending? = overlay.model.content { return }
+            overlay.hide()
+            return
+        }
+        switch d.effective {
+        case .allow:
+            overlay.hide()
+        case .block:
+            showOverlay(.block(t.info, reason: d.reason, request: requests[t.key]?.phase ?? .idle))
+        case .challenge:
+            showOverlay(.challenge(t.info, reason: d.reason))
+        }
+    }
+
+    private func showOverlay(_ c: OverlayContent) {
+        overlay.show(c, on: target.flatMap { monitor.screen(for: $0.pid) })
+    }
+
+    private func wireOverlay() {
+        let m = overlay.model
+        m.onGoBack = { [weak self] in self?.goBack() }
+        m.onContinue = { [weak self] in self?.continueChallenge() }
+        m.onCompose = { [weak self] in self?.setRequestPhase(.composing) }
+        m.onAsk = { [weak self] msg in self?.askParent(message: msg) }
+        m.onOpenExtensions = { [weak self] in self?.openChromeExtensions(snooze: true) }
+    }
+
+    private func goBack() {
+        guard let t = target else { return }
+        if let d = shown, d.effective == .challenge {
+            postChallengeResponse(subject: t.subject, checkID: d.checkID, choice: .goBack)
+        }
+        requests[t.key].map { if $0.phase == .composing || $0.phase == .failed { requests[t.key] = nil } }
+        let app = NSRunningApplication(processIdentifier: t.pid)
+        overlay.hide()
+        if app?.hide() != true {
+            NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app"))
+        }
+    }
+
+    private func continueChallenge() {
+        guard let t = target, let d = shown else { return }
+        decisions.markContinued(t.key)
+        shown?.continued = true
+        postChallengeResponse(subject: t.subject, checkID: d.checkID, choice: .continue)
+        refreshOverlay()
+    }
+
+    private func setRequestPhase(_ p: RequestPhase) {
+        guard let t = target else { return }
+        var r = requests[t.key] ?? AccessRequestInfo(requestID: "", subjectKey: t.key, phase: .idle)
+        r.phase = p
+        requests[t.key] = r
+        refreshOverlay()
+    }
+
+    private func askParent(message: String?) {
+        guard let t = target, let api else { return }
+        setRequestPhase(.sending)
+        let req = AccessRequestCreate(
+            id: UUID().uuidString.lowercased(), checkID: shown?.checkID, subject: t.subject, message: message)
+        Task {
+            do {
+                let r = try await api.createAccessRequest(req)
+                requests[t.key] = AccessRequestInfo(requestID: r.requestID, subjectKey: t.key, phase: phase(r.status))
+                overlay.model.message = ""
+            } catch {
+                requests[t.key] = AccessRequestInfo(requestID: "", subjectKey: t.key, phase: .failed)
+            }
+            if target?.key == t.key { refreshOverlay() }
+        }
+    }
+
+    private func phase(_ s: AccessRequestState) -> RequestPhase {
+        switch s {
+        case .pending: .waiting
+        case .approved: .approved
+        case .denied: .denied
+        case .expired: .expired
+        }
+    }
+
+    private func resolve(_ status: AccessRequestStatus) {
+        hub.broadcast(.requestResolved(status))
+        guard let (key, found) = requests.first(where: { $0.value.requestID == status.requestID }) else { return }
+        var info = found
+        info.phase = phase(status.status)
+        requests[key] = info
+        if status.status == .approved {
+            decisions.invalidate(keys: [key], all: false)
+            hub.broadcast(.recheck(subjectKeys: [key], all: false))
+            if target?.key == key {
+                refreshOverlay()
+                evaluateTarget()
+            }
+        } else if target?.key == key {
+            refreshOverlay()
+        }
+    }
+
+    private func refreshPendingRequests() {
+        guard let api else { return }
+        for info in requests.values where info.phase == .waiting && !info.requestID.isEmpty {
+            Task {
+                if let s = try? await api.accessRequest(info.requestID), s.status != .pending { resolve(s) }
+            }
+        }
+    }
+
+    private func postChallengeResponse(subject: Subject, checkID: String?, choice: ChallengeChoice) {
+        guard let api else { return }
+        let now = Date()
+        let req = ChallengeResponseRequest(
+            id: UUID().uuidString.lowercased(), checkID: checkID, subject: subject, choice: choice, at: now, sentAt: now
+        )
+        Task {
+            var backoff = Backoff.requests
+            for _ in 0..<6 {
+                do {
+                    var r = req
+                    r.sentAt = Date()
+                    try await api.challengeResponse(r)
+                    return
+                } catch let e as APIError where !e.isRetryable {
+                    return
+                } catch {
+                    try? await Task.sleep(for: .seconds(backoff.next()))
+                }
+            }
+        }
+    }
+
+    // MARK: Chrome extension health
+
+    private var chromeIcon: NSImage? {
+        NSWorkspace.shared.runningApplications.first { env.isChrome($0.bundleIdentifier ?? "") }?.icon
+    }
+
+    private var extensionOverlayWanted = false
+
+    var extensionStatus: ExtensionStatus {
+        if extensionMissingSince != nil { return .missing }
+        return hub.instances.isEmpty ? .unknown : .ok
+    }
+
+    private func updateExtensionHealth(chromeFront: Bool, chrome: NSRunningApplication?, now: Date) {
+        let watched =
+            chromeFront && env.mayEnforce(chrome?.bundleIdentifier ?? "")
+            && !monitor.windowFrames(pid: chrome?.processIdentifier ?? 0).isEmpty
+        if watched {
+            if chromeFrontSince == nil { chromeFrontSince = now }
+        } else {
+            chromeFrontSince = nil
+        }
+        let lastGood = hub.lastFocusedReportAt
+        if let since = extensionMissingSince {
+            if let lastGood, lastGood > since {
+                extensionMissingSince = nil
+                enqueue(
+                    DeviceEvent(
+                        type: .extensionOK, at: now, sessionID: lifecycle.sessionID,
+                        data: ["version": .string(hub.newestVersion ?? "")]))
+                kickUpload()
+                onStateChange?()
+            }
+        } else if let front = chromeFrontSince {
+            let start = max(front, lastGood ?? .distantPast)
+            if now.timeIntervalSince(start) >= timing.extensionMissingSeconds {
+                extensionMissingSince = now
+                enqueue(
+                    DeviceEvent(
+                        type: .extensionMissing, at: now, sessionID: lifecycle.sessionID,
+                        data: ["since": .string(ProtocolDate.string(start))]))
+                kickUpload()
+                onStateChange?()
+            }
+        }
+        let wanted = watched && extensionMissingSince != nil && now >= extensionSnoozedUntil
+        if wanted != extensionOverlayWanted {
+            extensionOverlayWanted = wanted
+            refreshOverlay()
+        }
+    }
+
+    func openChromeExtensions(snooze: Bool) {
+        if snooze {
+            extensionSnoozedUntil = Date() + 60
+            extensionOverlayWanted = false
+            refreshOverlay()
+        }
+        let url = URL(string: "chrome://extensions")!
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(url.absoluteString, forType: .string)
+        // Dev builds never open the developer's Chrome: only Chrome for Testing.
+        let ids = env.isDev ? ["com.google.chrome.for.testing"] : ["com.google.Chrome"]
+        guard let app = ids.lazy.compactMap({ NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }).first
+        else {
+            return
+        }
+        NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    /// Re-check the focused tab when its cache entry expires.
+    private func recheckExpiredWeb(_ now: Date) {
+        guard let tab = hub.focusedTab else { return }
+        let key = tab.subject.key
+        guard let exp = decisions.expiresAt(key), exp <= now, recheckSentFor[key] != exp else { return }
+        recheckSentFor = [key: exp]
+        hub.broadcast(.recheck(subjectKeys: [key], all: false))
+    }
+
+    // MARK: Uploads
+
+    private func enqueue(_ e: DeviceEvent) {
+        outbox.add(e)
+        saveOutbox()
+    }
+
+    private func enqueue(_ s: UsageSegment) {
+        outbox.add(s)
+        saveOutbox()
+    }
+
+    private func saveOutbox() { outboxStore.save(outbox) }
+
+    private func kickUpload() {
+        nextUploadAt = .distantPast
+        upload()
+    }
+
+    var queueLength: Int { outbox.count }
+
+    private func upload() {
+        guard !uploading, let api, Date() >= nextUploadAt else { return }
+        uploading = true
+        Task {
+            defer { uploading = false }
+            do {
+                while true {
+                    let ev = outbox.eventBatch()
+                    if !ev.isEmpty {
+                        _ = try await api.events(EventsRequest(sentAt: Date(), events: ev.map(\.value)))
+                        outbox.sent(events: ev)
+                        saveOutbox()
+                        continue
+                    }
+                    let seg = outbox.segmentBatch()
+                    if seg.isEmpty { break }
+                    _ = try await api.usage(UsageRequest(sentAt: Date(), segments: seg.map(\.value)))
+                    outbox.sent(segments: seg)
+                    saveOutbox()
+                    if seg.count < Outbox.batchSize { break }
+                }
+                uploadBackoff.reset()
+                nextUploadAt = Date() + timing.segmentFlushSeconds
+            } catch APIError.unpaired {
+                handleUnpaired()
+            } catch {
+                var delay = uploadBackoff.next()
+                if case APIError.http(_, _, _, let retry?) = error { delay = max(delay, retry) }
+                nextUploadAt = Date() + delay
+                Log.info("upload failed, retry in \(Int(delay)) s: \(error)")
+            }
+        }
+    }
+
+    private func heartbeat() {
+        guard let api, !heartbeatInFlight else { return }
+        heartbeatInFlight = true
+        nextHeartbeatAt = Date() + timing.heartbeatSeconds
+        let req = HeartbeatRequest(
+            sentAt: Date(), sessionID: lifecycle.sessionID,
+            state: .init(
+                screen: screen, idle: idle, subjectKey: onScreenKey,
+                extension: .init(status: extensionStatus, version: hub.newestVersion, instances: hub.instances.count),
+                queueLength: outbox.count))
+        Task {
+            defer { heartbeatInFlight = false }
+            do {
+                let r = try await api.heartbeat(req)
+                lifecycle.alive()
+                if r.configVersion != config?.configVersion { await refreshConfig() }
+            } catch APIError.unpaired {
+                handleUnpaired()
+            } catch {
+                Log.info("heartbeat: \(error)")
+            }
+        }
+    }
+
+    // MARK: Sleep and wake
+
+    private func systemWillSleep() {
+        guard pairing != nil else { return }
+        if let s = segments.close(at: Date()) { enqueue(s) }
+        enqueue(DeviceEvent(type: .sleep, at: Date(), sessionID: lifecycle.sessionID))
+        kickUpload()
+    }
+
+    private func systemDidWake() {
+        guard pairing != nil else { return }
+        enqueue(DeviceEvent(type: .wake, at: Date(), sessionID: lifecycle.sessionID))
+        // The network is often not back yet; the upload retries with backoff.
+        kickUpload()
+        tick()
+    }
+}
+
+extension Outbox {
+    var isEmptyQueue: Bool { count == 0 }
+}
+
+// MARK: Extension hub delegate
+
+extension Agent: ExtensionHubDelegate {
+    var hubPaired: Bool { pairing != nil }
+
+    func hubCheck(_ subject: Subject, onPending: @escaping @MainActor () -> Void) async -> Decision? {
+        guard pairing != nil else { return nil }
+        return await decisions.decide(subject, onPending: onPending)
+    }
+
+    func hubChallengeResponse(subject: Subject, checkID: String?, choice: ChallengeChoice) {
+        if choice == .continue { decisions.markContinued(subject.key) }
+        postChallengeResponse(subject: subject, checkID: checkID, choice: choice)
+    }
+
+    func hubAccessRequest(id: String, subject: Subject, checkID: String?, message: String?) async throws
+        -> AccessRequestCreated
+    {
+        guard let api else { throw APIError.transport("not paired") }
+        let r = try await api.createAccessRequest(
+            AccessRequestCreate(id: id, checkID: checkID, subject: subject, message: message))
+        requests[subject.key] = AccessRequestInfo(
+            requestID: r.requestID, subjectKey: subject.key, phase: phase(r.status))
+        return r
+    }
+
+    func hubStateChanged() {
+        tick()
+        onStateChange?()
+    }
+}
