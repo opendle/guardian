@@ -27,6 +27,7 @@ App:
 | `bundle_id` | string | required |
 | `app_name` | string | localized display name |
 | `window_title` | string? | focused window title, if available |
+| `is_browser` | bool? | `true` when the app can open `https:` URLs (`NSWorkspace.urlsForApplications(toOpen:)`): a web browser or a web-app shell. Never sent for Chrome itself. The server matches it with `browser` matchers (seed group "Other browsers") |
 
 Web:
 
@@ -114,9 +115,11 @@ Client rules:
 
 `POST /usage`
 
-Request: `{sent_at, segments: [{id, subject, started_at, ended_at, open}]}` → `200 {accepted: <n>}`
+Request: `{sent_at, segments: [{id, subject, started_at, ended_at, open, background?}]}` → `200 {accepted: <n>}`
 
 - A segment = continuous on-screen time of one subject on this device. The server upserts by `id`: the client sends the open segment again with a later `ended_at` every `segment_flush_seconds`, then once more with `open: false`.
+- An `open: true` version only extends the stored segment. The `open: false` version is final: its `started_at` and `ended_at` replace the stored ones, so it can end earlier than an open version (for example at the last input when idle starts). The server ignores `open: true` versions that arrive after the final version.
+- `background: true` (default `false`): media plays in a subject that is not on screen (a Chrome tab that plays media and is not the active tab of the focused window; an app that is not frontmost and plays media). A background segment can overlap other segments. Same flush rules. The server counts it for group usage limits and shows it in the timeline, but not in total screen time. The client checks background subjects like on-screen subjects and enforces the decision on them (pause media, block page).
 - On-screen means all of:
   - screen unlocked, display awake, no screensaver, user session active (not fast-user-switched away);
   - app: it is frontmost; web: Chrome is frontmost, the subject is the active tab of the focused Chrome window;
@@ -136,7 +139,7 @@ Request: `{id, check_id?, subject, choice: "continue"|"go_back", at, sent_at}` �
 
 `POST /access-requests`: from the block screen ("Ask a parent"). Bypasses the LLM.
 
-Request: `{id, check_id?, subject, message?}` (`message` max 300 chars) → `201 {request_id, status: "pending", expires_at}`. Same `id` twice → same request. Unanswered requests expire after 60 min.
+Request: `{id, check_id?, subject, message?}` (`message` max 300 chars) → `201 {request_id, status: "pending", expires_at}`. Same `id` twice → same request, no second notification. The client makes `id` once per "Ask a parent" action and sends the same `id` on each retry (web: the extension `request_id`). Unanswered requests expire after 60 min.
 
 `GET /access-requests/{request_id}` → `{request_id, status: "pending"|"approved"|"denied"|"expired", grant?: {ends_at, scope}}`. Use after a stream reconnect for requests still shown as pending.
 
@@ -190,7 +193,7 @@ Response 200: `{server_time, config_version}`. Updates `device.last_seen_at`; no
 |---|---|---|
 | `started` | `{client_version, os_version, boot_time, previous_run: {session_id?, last_alive_at?, clean_exit: bool}}` | at launch, after config |
 | `stopping` | `{reason: "quit"\|"signal"\|"logout"\|"shutdown"\|"update"}` | app exit (`applicationWillTerminate`, SIGTERM handler, `NSWorkspace.willPowerOffNotification`); send with a 2 s timeout, also keep it queued |
-| `sleep` | `{}` | `NSWorkspace.willSleepNotification` |
+| `sleep` | `{}` | `NSWorkspace.willSleepNotification`. Hold sleep until it is sent (max 2 s). A `sleep` that arrives late (after a `silent` alert opened) closes that alert |
 | `wake` | `{}` | `NSWorkspace.didWakeNotification` |
 | `extension_missing` | `{since}` | Chrome frontmost and no extension instance reported a focused window for `extension_missing_seconds` |
 | `extension_ok` | `{version}` | first good extension state after `extension_missing` |
@@ -205,3 +208,4 @@ Sparkle feed: `{server_url}/updates/macos/appcast.xml`. No auth.
 ## Changes
 
 - 2026-12-03: v1 first version.
+- 2026-12-03: app subject `is_browser`; segment `background`; final `open: false` segment version wins (may shrink); stable access request `id` on retries; late `sleep` closes `silent` (mac must act; server done).

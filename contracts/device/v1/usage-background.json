@@ -1,0 +1,12 @@
+{
+  "method": "POST",
+  "path": "/api/device/v1/usage",
+  "request": {
+    "sent_at": "2026-12-03T18:06:00.000Z",
+    "segments": [
+      {"id": "0193a6c4-0000-7000-8000-000000000003", "subject": {"kind": "app", "bundle_id": "com.apple.iWork.Pages", "app_name": "Pages"}, "started_at": "2026-12-03T18:05:00.000Z", "ended_at": "2026-12-03T18:06:00.000Z", "open": true},
+      {"id": "0193a6c4-0000-7000-8000-000000000004", "subject": {"kind": "web", "url": "https://music.youtube.com/watch?v=dQw4w9WgXcQ", "title": "Never Gonna Give You Up - YouTube Music", "meta": {"site": null}}, "started_at": "2026-12-03T18:05:00.000Z", "ended_at": "2026-12-03T18:06:00.000Z", "open": true, "background": true}
+    ]
+  },
+  "response": {"status": 200, "body": {"accepted": 2}}
+}

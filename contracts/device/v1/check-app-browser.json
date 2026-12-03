@@ -1,0 +1,17 @@
+{
+  "method": "POST",
+  "path": "/api/device/v1/check",
+  "request": {
+    "subject": {"kind": "app", "bundle_id": "com.duckduckgo.macos.browser", "app_name": "DuckDuckGo", "window_title": "DuckDuckGo", "is_browser": true},
+    "sent_at": "2026-12-03T18:04:05.123Z"
+  },
+  "response": {"status": 200, "body": {
+    "check_id": "0193a6c3-0000-7000-8000-000000000006",
+    "subject_key": "app:com.duckduckgo.macos.browser",
+    "decision": "block",
+    "source": "rule",
+    "reason": "Other browsers: blocked.",
+    "ttl_seconds": 900,
+    "llm_pending": false
+  }}
+}

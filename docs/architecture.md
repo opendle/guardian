@@ -70,6 +70,7 @@ Input: kid, subject (see device protocol), now (in `settings.timezone`). Output:
   - `url_prefix`: canonical URL starts with the value.
   - `url_pattern`: glob on the canonical URL, `*` = any chars.
   - `youtube_channel`: `meta.channel_id` equals the value (display name stored for the UI).
+  - `browser`: app subjects with `is_browser: true` (value `*`).
 - **Policy**: belongs to one group; applies to all kids or to a chosen set. Holds schedule entries and usage limits. Disabled policies are ignored.
 - **Schedule entry**: weekdays + `start`–`end` local time + action `allow|block|challenge|llm`. `end <= start` means the window crosses midnight; the weekday is the day of `start`. `00:00–00:00` = all day.
 - **Usage limit**: period `day|week|month` (week starts Monday, local time), `challenge_after_minutes` and/or `block_after_minutes`. Usage = on-screen minutes of the kid (sum over all devices) on subjects that match the group, in the current period.
@@ -98,7 +99,7 @@ Groups with matchers for common macOS bundle IDs and domains (full list: `server
 | Group | Matchers (examples) | Policy | On |
 |---|---|---|---|
 | System | Finder, System Settings, Preview, Activity Monitor | all day `allow` | yes |
-| Other browsers | Safari, Firefox, Arc, Edge, Brave, Opera, Vivaldi, Chrome beta/dev/canary … | all day `block` | yes |
+| Other browsers | any app with `is_browser`; Safari, Firefox, Arc, Edge, Brave, Opera, Vivaldi, Chrome beta/dev/canary …; web apps `com.google.Chrome.app.*`, `com.apple.Safari.WebApp.*` … | all day `block` | yes |
 | YouTube | `youtube.com`, `youtu.be` | all day `llm` | no |
 | AI chat | ChatGPT, Claude apps; `chatgpt.com`, `claude.ai`, `gemini.google.com` … | day: challenge 45 min, block 90 min | no |
 | Games | Minecraft, Roblox, Steam; `roblox.com`, `poki.com` … | 21:00–07:00 `block`; day: challenge 60, block 120 | no |
@@ -157,6 +158,7 @@ Add one line per architecture decision change: `YYYY-MM-DD: decision (why)`.
 - 2026-12-03: Device status for the parent UI: `pairing|online|asleep|off|stopped|silent|unpaired|revoked` + extension `ok|missing|unknown`. The `unpair` event clears the token and opens an `unpaired` event alert.
 - 2026-12-03: Full-stack e2e (`e2e/`) runs the real image, web UI, dev Mac app and installed extension. Headless Chromium counts as frontmost through the debug-only `PC_DEV_FRONTMOST`, so the test does not take focus on the developer Mac.
 - 2026-12-03: Extension token and port come from `config.json`, written by the Mac app into the installed extension folder. No first-contact handshake.
+- 2026-12-03: Chrome web apps (`com.google.Chrome.app.*`): the Mac app treats them as Chrome (no app check, per-page checks through the extension) only if the extension sees their windows and tabs. Otherwise the Mac app checks them as apps with `is_browser: true`, and the server blocks them through "Other browsers" (seed matchers `com.google.Chrome.app.*` and `browser`). Other web-app shells (`com.apple.Safari.WebApp.*`, Edge and Brave apps) are always checked as apps (unfiltered web access).
 
 ## Open issues
 

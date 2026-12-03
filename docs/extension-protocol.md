@@ -34,14 +34,14 @@ Dev builds: port 47801, `channel: "dev"`.
 |---|---|---|
 | `hello` | `id, token, protocol: 1, extension_version, instance_id, chrome_version` | first message |
 | `heartbeat` | `window_focused: bool` | every 10 s |
-| `state` | `window_focused: bool, tab: {tab_id, window_id, subject, media_playing: bool} \| null` | on every change: tab activated, URL or metadata changed, window focus changed, media started/stopped. `tab` = active tab of the focused window, `null` if no Chrome window is focused or the active tab shows an extension page (block page). `media_playing` = the tab is audible or has a playing `<video>`/`<audio>` |
+| `state` | `window_focused: bool, tab: {tab_id, window_id, subject, media_playing: bool} \| null, media_tabs?: [{tab_id, window_id, subject}]` | on every change: tab activated, URL or metadata changed, window focus changed, media started/stopped. `tab` = active tab of the focused window, `null` if no Chrome window is focused or the active tab shows an extension page (block page). `media_playing` = the tab is audible or has a playing `<video>`/`<audio>`. `media_tabs` = other tabs (any window) that play media; the Mac app records them as `background: true` segments |
 | `check` | `id, tab_id, subject` | request a decision; reply `decision` |
 | `challenge_response` | `id, tab_id, check_id?, subject, choice: "continue"\|"go_back"` | reply `ack` |
-| `access_request` | `id, tab_id, check_id?, subject, message?` | reply `access_request_ack` |
+| `access_request` | `id, tab_id, request_id, check_id?, subject, message?` | reply `access_request_ack`. `request_id`: UUID made once per "Ask a parent" submit, the same on each retry. The Mac app sends it as the device-protocol access request `id`. Absent (old extension): the Mac app makes one |
 
 `subject` = web subject of the device protocol (canonical URL, `meta`). The extension canonicalizes URLs.
 
-When to `check`: when the active tab of the focused window shows a new subject key (navigation, SPA navigation, tab switch, window focus). On YouTube, wait until `meta.channel_id` is known (max 2 s) before the check. Background tabs are checked when they become active. No `check` for `about:blank` and extension pages. Without a decision after `hello_ack.timing.pending_ui_delay_ms`, the extension shows the pending state by itself.
+When to `check`: when the active tab of the focused window shows a new subject key (navigation, SPA navigation, tab switch, window focus). On YouTube, wait until `meta.channel_id` is known (max 2 s) before the check. Background tabs are checked when they become active. Tabs in `media_tabs` are checked when they start to play media, and the extension applies their decisions (pause media, block page). No `check` for `about:blank` and extension pages. Without a decision after `hello_ack.timing.pending_ui_delay_ms`, the extension shows the pending state by itself.
 
 ## Mac app → extension
 
@@ -75,5 +75,6 @@ The Mac app owns the decision cache, server calls, offline queue and usage segme
 ## Changes
 
 - 2026-12-03: v1 first version.
+- 2026-12-03: `access_request.request_id` (stable on retries); `state.media_tabs` (background media) (extension and mac must act).
 - 2026-12-03: set `EXTENSION_ID` (mac: accept this origin).
 - 2026-12-03: clarify `state.tab = null` on extension pages, no `check` for `about:blank`, local pending delay, reload guard (mac: none).
