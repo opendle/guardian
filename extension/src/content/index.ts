@@ -1,0 +1,185 @@
+// Content script (all frames). Top frame: page metadata, media state, guard overlay.
+// Sub frames: only pause media while a guard is shown.
+import type { Guard, ToBackground, ToContent } from "../shared/messages";
+import { extractPage, isYouTubeHost, type YouTubeLive } from "./extract";
+import { Overlay } from "./overlay";
+
+const DISPOSE_EVENT = "pc-content-dispose";
+const isTop = window === window.top;
+
+function send(msg: ToBackground): Promise<unknown> {
+  try {
+    return chrome.runtime.sendMessage(msg).catch(() => undefined);
+  } catch {
+    // Extension context invalidated (extension reloaded): stop this instance.
+    dispose();
+    return Promise.resolve(undefined);
+  }
+}
+
+// A reload or update injects a new instance; the old one must stop (its runtime is gone).
+document.dispatchEvent(new CustomEvent(DISPOSE_EVENT));
+const disposers: (() => void)[] = [];
+function dispose(): void {
+  for (const d of disposers.splice(0)) d();
+}
+document.addEventListener(DISPOSE_EVENT, dispose, { once: true });
+
+if (isTop) startTop();
+else startFrame();
+
+function startFrame(): void {
+  let guarded = false;
+  const onPlay = (e: Event) => {
+    if (guarded && e.target instanceof HTMLMediaElement) e.target.pause();
+  };
+  document.addEventListener("play", onPlay, true);
+  const onMsg = (msg: ToContent) => {
+    if (msg.type !== "guard") return;
+    guarded = msg.guard.mode !== "none";
+    if (guarded) for (const m of Array.from(document.querySelectorAll<HTMLMediaElement>("video, audio"))) m.pause();
+  };
+  chrome.runtime.onMessage.addListener(onMsg);
+  disposers.push(() => {
+    document.removeEventListener("play", onPlay, true);
+    chrome.runtime.onMessage.removeListener(onMsg);
+  });
+}
+
+function startTop(): void {
+  const overlay = new Overlay({
+    onChoice: (choice) => {
+      void send({ type: "challenge_choice", choice });
+      if (choice === "continue") return;
+      // Keep the overlay until the next page has a decision.
+      overlay.show({ mode: "pending" });
+      if (history.length > 1) history.back();
+      else void send({ type: "close_tab" });
+    },
+  });
+  disposers.push(() => overlay.show({ mode: "none" }));
+
+  const applyGuard = (g: Guard) => overlay.show(g);
+
+  // ---- Metadata ----
+  const youtube = isYouTubeHost(location.hostname);
+  let ytLive: YouTubeLive | undefined;
+  let lastJson = "";
+  let lastHref = location.href;
+  let lastTitle = "";
+  let reportTimer: ReturnType<typeof setTimeout> | undefined;
+  let ytPoll: ReturnType<typeof setInterval> | undefined;
+
+  const mediaPlaying = () =>
+    Array.from(document.querySelectorAll<HTMLMediaElement>("video, audio")).some(
+      (m) => !m.paused && !m.ended && m.readyState > 2,
+    );
+
+  function report(force = false): void {
+    if (document.readyState === "loading") return;
+    const info = extractPage(document, location.href, ytLive);
+    const json = JSON.stringify(info);
+    if (!force && json === lastJson) return;
+    lastJson = json;
+    void send({ type: "page", info, media_playing: mediaPlaying() });
+    if (youtube && !info.complete) askYouTube();
+  }
+
+  function schedule(delay = 120): void {
+    clearTimeout(reportTimer);
+    reportTimer = setTimeout(() => report(), delay);
+  }
+
+  /** YouTube fills player data a bit after navigation: ask again for up to 2 s. */
+  function askYouTube(): void {
+    if (ytPoll) return;
+    let n = 0;
+    ytPoll = setInterval(() => {
+      document.dispatchEvent(new CustomEvent("pc-yt-request"));
+      if (++n >= 8) {
+        clearInterval(ytPoll);
+        ytPoll = undefined;
+      }
+    }, 250);
+    document.dispatchEvent(new CustomEvent("pc-yt-request"));
+  }
+
+  const onYtData = (e: Event) => {
+    const detail = (e as CustomEvent<unknown>).detail;
+    if (typeof detail !== "string") return;
+    try {
+      ytLive = JSON.parse(detail) as YouTubeLive;
+    } catch {
+      return;
+    }
+    schedule(0);
+  };
+  if (youtube) document.addEventListener("pc-yt-data", onYtData);
+
+  // Cheap poll: SPA navigations and title changes without a reliable event.
+  const poll = setInterval(() => {
+    if (location.href !== lastHref) {
+      lastHref = location.href;
+      ytLive = undefined;
+      if (youtube) askYouTube();
+      schedule();
+    } else if (document.title !== lastTitle) {
+      lastTitle = document.title;
+      schedule();
+    }
+  }, 500);
+
+  // ---- Media ----
+  let lastPlaying = false;
+  const onMedia = () => {
+    const playing = mediaPlaying();
+    if (playing === lastPlaying) return;
+    lastPlaying = playing;
+    void send({ type: "media", playing });
+  };
+  const mediaEvents = ["playing", "pause", "ended", "emptied"];
+  for (const t of mediaEvents) document.addEventListener(t, onMedia, true);
+
+  const onReady = () => schedule(0);
+  const onPop = () => schedule();
+  document.addEventListener("DOMContentLoaded", onReady);
+  window.addEventListener("load", onReady);
+  window.addEventListener("popstate", onPop);
+  if (document.readyState !== "loading") schedule(0);
+
+  // ---- Background messages ----
+  const onMsg = (msg: ToContent, _sender: chrome.runtime.MessageSender, reply: (r: unknown) => void) => {
+    switch (msg.type) {
+      case "guard":
+        applyGuard(msg.guard);
+        reply(true);
+        return;
+      case "redirect":
+        reply(true);
+        location.replace(msg.url);
+        return;
+      case "refresh":
+        if (youtube) askYouTube();
+        report(true);
+        reply(true);
+        return;
+    }
+  };
+  chrome.runtime.onMessage.addListener(onMsg);
+
+  void send({ type: "guard?" }).then((g) => {
+    if (g && typeof g === "object" && "mode" in g) applyGuard(g as Guard);
+  });
+
+  disposers.push(() => {
+    clearInterval(poll);
+    clearInterval(ytPoll);
+    clearTimeout(reportTimer);
+    chrome.runtime.onMessage.removeListener(onMsg);
+    document.removeEventListener("pc-yt-data", onYtData);
+    for (const t of mediaEvents) document.removeEventListener(t, onMedia, true);
+    document.removeEventListener("DOMContentLoaded", onReady);
+    window.removeEventListener("load", onReady);
+    window.removeEventListener("popstate", onPop);
+  });
+}

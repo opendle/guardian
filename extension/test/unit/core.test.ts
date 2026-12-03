@@ -1,0 +1,362 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Core, READY_WAIT_MS, WINDOW_NONE, type Env, type TabSnapshot } from "../../src/background/core";
+import type { PageInfo } from "../../src/content/extract";
+import type { BlockPayload, Guard } from "../../src/shared/messages";
+import { parseAppMessage, type Decision, type ExtToApp } from "../../src/shared/protocol";
+
+const CONTRACTS = join(import.meta.dirname, "../../../contracts/extension/v1");
+const contract = (name: string) =>
+  JSON.parse(readFileSync(join(CONTRACTS, name), "utf8")) as { direction: string; message: Record<string, unknown> };
+
+const OWN = "chrome-extension://bmelmhjknkcpdfhhpjhdmdpbjmjogcag/";
+
+class FakeEnv implements Env {
+  sent: ExtToApp[] = [];
+  guards: { tabId: number; guard: Guard }[] = [];
+  blocks: { tabId: number; payload: Omit<BlockPayload, "replaced"> }[] = [];
+  refreshes: number[] = [];
+  scriptable = true;
+  connected = true;
+  private n = 0;
+  now = () => Date.now();
+  setTimeout = (fn: () => void, ms: number) => setTimeout(fn, ms);
+  clearTimeout = (h: unknown) => clearTimeout(h as ReturnType<typeof setTimeout>);
+  send = (m: ExtToApp) => {
+    if (!this.connected) return false;
+    this.sent.push(m);
+    return true;
+  };
+  nextId = () => String(++this.n);
+  showGuard = (tabId: number, guard: Guard) => {
+    this.guards.push({ tabId, guard });
+    return Promise.resolve(this.scriptable);
+  };
+  openBlockPage = (tabId: number, payload: Omit<BlockPayload, "replaced">) => {
+    this.blocks.push({ tabId, payload });
+  };
+  requestRefresh = (tabId: number) => {
+    this.refreshes.push(tabId);
+  };
+  saveAccepted = () => undefined;
+
+  ofType<T extends ExtToApp["type"]>(type: T): Extract<ExtToApp, { type: T }>[] {
+    return this.sent.filter((m): m is Extract<ExtToApp, { type: T }> => m.type === type);
+  }
+  lastGuard(tabId: number): Guard | undefined {
+    return this.guards.filter((g) => g.tabId === tabId).at(-1)?.guard;
+  }
+}
+
+function page(url: string, title = "Page", extra: Partial<PageInfo> = {}): PageInfo {
+  return { url, title, meta: { site: null }, complete: true, ...extra };
+}
+
+function decision(tabId: number, url: string, verdict: Decision["decision"], extra: Partial<Decision> = {}): Decision {
+  return { type: "decision", tab_id: tabId, subject_key: `web:${url}`, decision: verdict, ...extra };
+}
+
+let env: FakeEnv;
+let core: Core;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  env = new FakeEnv();
+  core = new Core(env, OWN);
+});
+afterEach(() => vi.useRealTimers());
+
+function start(
+  tabs: TabSnapshot[] = [{ id: 1, windowId: 10, url: "https://a.test/", title: "A", active: true }],
+  focused = 10,
+) {
+  core.init(tabs, focused);
+  core.onConnected(true, 400);
+}
+
+describe("checks", () => {
+  it("checks the active tab of the focused window once page info is ready", () => {
+    start();
+    expect(env.ofType("check")).toHaveLength(0);
+    expect(env.refreshes).toEqual([1]);
+    core.onPage(1, 10, page("https://a.test/#x", "A page"), false);
+    const checks = env.ofType("check");
+    expect(checks).toHaveLength(1);
+    expect(checks[0]).toMatchObject({ tab_id: 1, subject: { kind: "web", url: "https://a.test/", title: "A page" } });
+  });
+
+  it("checks without page info after the ready timeout", () => {
+    start();
+    vi.advanceTimersByTime(READY_WAIT_MS);
+    expect(env.ofType("check")).toHaveLength(1);
+    expect(env.ofType("check")[0]?.subject).toEqual({
+      kind: "web",
+      url: "https://a.test/",
+      title: "A",
+      meta: { site: null },
+    });
+  });
+
+  it("checks non-web pages at once", () => {
+    start([{ id: 1, windowId: 10, url: "chrome://newtab/", title: "New Tab", active: true }]);
+    expect(env.ofType("check")[0]?.subject.url).toBe("chrome://newtab/");
+  });
+
+  it("waits for the YouTube channel up to the ready timeout", () => {
+    start([{ id: 1, windowId: 10, url: "https://www.youtube.com/watch?v=abc", title: "YouTube", active: true }]);
+    core.onPage(1, 10, page("https://www.youtube.com/watch?v=abc", "x", { complete: false }), false);
+    expect(env.ofType("check")).toHaveLength(0);
+    vi.advanceTimersByTime(1000);
+    core.onPage(
+      1,
+      10,
+      page("https://www.youtube.com/watch?v=abc", "x", {
+        meta: { site: "youtube", page: "watch", video_id: "abc", channel_id: "UC1" },
+      }),
+      false,
+    );
+    expect(env.ofType("check")).toHaveLength(1);
+    expect(env.ofType("check")[0]?.subject.meta.channel_id).toBe("UC1");
+  });
+
+  it("does not check the same subject twice, but checks again on tab switch and window focus", () => {
+    start([
+      { id: 1, windowId: 10, url: "chrome://newtab/", title: "", active: true },
+      { id: 2, windowId: 10, url: "chrome://settings/", title: "", active: false },
+    ]);
+    core.onUpdated({ id: 1, windowId: 10, title: "New" });
+    expect(env.ofType("check")).toHaveLength(1);
+    core.onActivated(2, 10);
+    core.onActivated(1, 10);
+    expect(env.ofType("check")).toHaveLength(3);
+    core.onFocus(WINDOW_NONE);
+    core.onFocus(10);
+    expect(env.ofType("check")).toHaveLength(4);
+  });
+
+  it("checks on SPA navigation (new subject key)", () => {
+    start([{ id: 1, windowId: 10, url: "chrome://a/", title: "", active: true }]);
+    core.onUpdated({ id: 1, windowId: 10, url: "chrome://b/" });
+    expect(env.ofType("check").map((c) => c.subject.url)).toEqual(["chrome://a/", "chrome://b/"]);
+  });
+
+  it("does not check when no window is focused or when not paired", () => {
+    core.init([{ id: 1, windowId: 10, url: "chrome://a/", active: true }], WINDOW_NONE);
+    core.onConnected(true);
+    expect(env.ofType("check")).toHaveLength(0);
+    core.onConnected(false);
+    core.onFocus(10);
+    expect(env.ofType("check")).toHaveLength(0);
+  });
+
+  it("ignores extension pages", () => {
+    start([{ id: 1, windowId: 10, url: `${OWN}blocked.html#x`, title: "", active: true }]);
+    expect(env.ofType("check")).toHaveLength(0);
+    vi.advanceTimersByTime(100);
+    expect(env.ofType("state").at(-1)).toEqual({ type: "state", window_focused: true, tab: null });
+  });
+
+  it("re-checks on recheck for the active subject", () => {
+    start([{ id: 1, windowId: 10, url: "chrome://a/", active: true }]);
+    core.onRecheck({ type: "recheck", subject_keys: ["web:chrome://other/"] });
+    core.onRecheck({ type: "recheck", subject_keys: ["web:chrome://a/"] });
+    core.onRecheck({ type: "recheck", all: true });
+    expect(env.ofType("check")).toHaveLength(3);
+  });
+});
+
+describe("decisions", () => {
+  const url = "https://a.test/";
+  const ready = () => {
+    start();
+    core.onPage(1, 10, page(url, "A"), false);
+  };
+
+  it("shows pending after the delay, then clears on allow", async () => {
+    ready();
+    vi.advanceTimersByTime(399);
+    expect(env.lastGuard(1)).toBeUndefined();
+    vi.advanceTimersByTime(1);
+    expect(env.lastGuard(1)).toEqual({ mode: "pending" });
+    core.onDecision(decision(1, url, "allow"));
+    expect(env.lastGuard(1)).toEqual({ mode: "none" });
+  });
+
+  it("does not show pending when the decision is fast", () => {
+    ready();
+    core.onDecision(decision(1, url, "allow"));
+    vi.advanceTimersByTime(1000);
+    expect(env.guards.map((g) => g.guard.mode)).toEqual(["none"]);
+  });
+
+  it("shows pending when the app pushes it", () => {
+    ready();
+    core.onDecision(decision(1, url, "pending"));
+    expect(env.lastGuard(1)).toEqual({ mode: "pending" });
+  });
+
+  it("ignores decisions for another subject", () => {
+    ready();
+    core.onDecision(decision(1, "https://other.test/", "block"));
+    expect(env.blocks).toHaveLength(0);
+  });
+
+  it("opens the block page on block", () => {
+    ready();
+    core.onDecision(decision(1, url, "block", { reason: "Not now.", check_id: "c1" }));
+    expect(env.blocks[0]).toEqual({
+      tabId: 1,
+      payload: {
+        mode: "block",
+        url,
+        subject_key: `web:${url}`,
+        reason: "Not now.",
+        check_id: "c1",
+        subject: { kind: "web", url, title: "A", meta: { site: null } },
+      },
+    });
+  });
+
+  it("shows the challenge, sends the choice, and does not repeat it after continue", async () => {
+    ready();
+    core.onDecision(decision(1, url, "challenge", { reason: "Long day.", check_id: "c2" }));
+    expect(env.lastGuard(1)).toEqual({ mode: "challenge", host: "a.test", title: "A", reason: "Long day." });
+    core.onChallengeChoice(1, "continue");
+    expect(env.ofType("challenge_response")[0]).toMatchObject({ tab_id: 1, check_id: "c2", choice: "continue" });
+    expect(env.lastGuard(1)).toEqual({ mode: "none" });
+    core.onDecision(decision(1, url, "challenge", { check_id: "c2" }));
+    expect(env.lastGuard(1)).toEqual({ mode: "none" });
+    core.onDecision(decision(1, url, "challenge", { check_id: "c3" }));
+    expect(env.lastGuard(1)?.mode).toBe("challenge");
+  });
+
+  it("uses the block page for a challenge where no content script runs", async () => {
+    env.scriptable = false;
+    ready();
+    core.onDecision(decision(1, url, "challenge", { check_id: "c4" }));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(env.blocks[0]?.payload.mode).toBe("challenge");
+  });
+
+  it("keeps a challenged tab covered after navigation", () => {
+    ready();
+    core.onDecision(decision(1, url, "challenge"));
+    core.onUpdated({ id: 1, windowId: 10, url: "https://b.test/" });
+    expect(env.lastGuard(1)).toEqual({ mode: "pending" });
+    expect(core.guardFor(1)).toEqual({ mode: "pending" });
+  });
+});
+
+describe("fail-closed", () => {
+  it("shows the offline guard on every web tab and restores state when back", () => {
+    start([
+      { id: 1, windowId: 10, url: "https://a.test/", title: "A", active: true },
+      { id: 2, windowId: 10, url: "chrome://settings/", title: "S", active: false },
+    ]);
+    core.onDisconnected();
+    core.setOffline(true);
+    expect(env.lastGuard(1)).toEqual({ mode: "offline" });
+    expect(env.lastGuard(2)).toBeUndefined();
+    expect(core.guardFor(1)).toEqual({ mode: "offline" });
+    core.onConnected(true);
+    core.setOffline(false);
+    expect(env.lastGuard(1)).toEqual({ mode: "none" });
+  });
+});
+
+describe("state (on-screen time)", () => {
+  it("reports the active tab of the focused window, media, and null when unfocused", () => {
+    start([
+      { id: 1, windowId: 10, url: "https://a.test/", title: "A", active: true },
+      { id: 2, windowId: 11, url: "https://b.test/", title: "B", active: true },
+    ]);
+    vi.advanceTimersByTime(100);
+    expect(env.ofType("state").at(-1)?.tab).toMatchObject({ tab_id: 1, window_id: 10, media_playing: false });
+    core.onMedia(1, true);
+    vi.advanceTimersByTime(100);
+    expect(env.ofType("state").at(-1)?.tab?.media_playing).toBe(true);
+    core.onFocus(11);
+    vi.advanceTimersByTime(100);
+    expect(env.ofType("state").at(-1)?.tab).toMatchObject({ tab_id: 2, window_id: 11 });
+    core.onFocus(WINDOW_NONE);
+    vi.advanceTimersByTime(100);
+    expect(env.ofType("state").at(-1)).toEqual({ type: "state", window_focused: false, tab: null });
+  });
+
+  it("counts an audible tab as media playing", () => {
+    start();
+    core.onUpdated({ id: 1, windowId: 10, audible: true });
+    vi.advanceTimersByTime(100);
+    expect(env.ofType("state").at(-1)?.tab?.media_playing).toBe(true);
+  });
+
+  it("does not send the same state twice", () => {
+    start();
+    vi.advanceTimersByTime(100);
+    const n = env.ofType("state").length;
+    core.onUpdated({ id: 1, windowId: 10, title: "A" });
+    vi.advanceTimersByTime(100);
+    expect(env.ofType("state")).toHaveLength(n);
+  });
+});
+
+describe("contracts", () => {
+  const files = readdirSync(CONTRACTS).filter((f) => f.endsWith(".json"));
+
+  it("parses every app_to_ext example", () => {
+    for (const f of files) {
+      const c = contract(f);
+      if (c.direction !== "app_to_ext") continue;
+      expect(parseAppMessage(JSON.stringify(c.message)), f).not.toBeNull();
+    }
+  });
+
+  it("builds state and check messages with the contract shape", () => {
+    const ex = contract("state.json").message as {
+      tab: { tab_id: number; window_id: number; subject: PageInfo & { meta: PageInfo["meta"] } };
+    };
+    const s = ex.tab.subject;
+    start(
+      [{ id: ex.tab.tab_id, windowId: ex.tab.window_id, url: s.url, title: s.title, active: true }],
+      ex.tab.window_id,
+    );
+    core.onPage(ex.tab.tab_id, ex.tab.window_id, { url: s.url, title: s.title, meta: s.meta, complete: true }, true);
+    vi.advanceTimersByTime(100);
+    expect(env.ofType("state").at(-1)).toEqual(contract("state.json").message);
+    const check = env.ofType("check")[0];
+    const exCheck = contract("check.json").message;
+    expect(Object.keys(check ?? {}).sort()).toEqual(Object.keys(exCheck).sort());
+    expect(check?.subject).toEqual(exCheck.subject);
+  });
+
+  it("builds challenge_response with the contract shape", () => {
+    const ex = contract("challenge_response.json").message as {
+      tab_id: number;
+      check_id: string;
+      subject: { url: string; title: string; meta: PageInfo["meta"] };
+    };
+    start([{ id: ex.tab_id, windowId: 1, url: ex.subject.url, title: ex.subject.title, active: true }], 1);
+    core.onPage(
+      ex.tab_id,
+      1,
+      { url: ex.subject.url, title: ex.subject.title, meta: ex.subject.meta, complete: true },
+      false,
+    );
+    core.onDecision(decision(ex.tab_id, ex.subject.url, "challenge", { check_id: ex.check_id }));
+    core.onChallengeChoice(ex.tab_id, "go_back");
+    const msg = env.ofType("challenge_response")[0];
+    expect({ ...msg, id: "3" }).toEqual(ex);
+  });
+
+  it("keeps heartbeat and unfocused state in the contract shape", () => {
+    core.init([], WINDOW_NONE);
+    core.onConnected(true);
+    expect(core.currentState()).toEqual(contract("state-unfocused.json").message);
+    expect({ type: "heartbeat", window_focused: core.windowFocused() }).toEqual({
+      ...contract("heartbeat.json").message,
+      window_focused: false,
+    });
+  });
+});

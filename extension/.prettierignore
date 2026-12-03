@@ -1,0 +1,8 @@
+dist/
+out/
+node_modules/
+pnpm-lock.yaml
+test/fixtures/
+test-results/
+playwright-report/
+public/manifest.json
