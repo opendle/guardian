@@ -145,10 +145,10 @@ def chrome_mobileconfig(public_url: str) -> bytes:
     "/chrome-policy.mobileconfig",
     response_class=Response,
     tags=["settings"],
-    dependencies=[Depends(current_adult)],
     responses={200: {"content": {"application/x-apple-aspen-config": {}}}},
 )
 def chrome_policy(st: AppState = Depends(get_state)) -> Response:
+    """Public: the kid Mac install page links to it. It holds no secret."""
     return Response(
         chrome_mobileconfig(st.config.public_url),
         media_type="application/x-apple-aspen-config",

@@ -56,6 +56,7 @@ test("all screens", async ({ browser, request }) => {
     timeZone: "Europe/Paris",
   })
   await shoot(browser, "signin", "/", false)
+  await shoot(browser, "install", "/install", false)
   await shoot(browser, "live", "/")
   await shoot(browser, "requests", pending[0] ? `/requests/${pending[0].id}` : "/requests")
   await shoot(browser, "kid-timeline", `/kids/${kid}?date=${yesterday}`)

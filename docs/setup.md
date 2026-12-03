@@ -168,8 +168,10 @@ Do these steps once per kid Mac. The kid account can be an admin account: the ap
 
 ### App
 
-1. In the web app: Settings > Install on a kid Mac > **Mac app**. Copy the zip to the kid Mac.
-2. On the kid Mac, unzip it. Move **Parental Control** to Applications. Open it.
+1. On the kid Mac, open `https://pc.example.org/install` (or the sign-in page > **Install on a Mac**). No sign-in is necessary.
+2. Copy the command, paste it in Terminal and press Return. It downloads the latest release, puts **Parental Control** in Applications and opens it. It also works before Apple notarizes the release.
+
+   Or select **Download**, unzip, and move **Parental Control** to Applications. A release that is not notarized then needs this command once: `xattr -dr com.apple.quarantine "/Applications/Parental Control.app"`.
 3. If macOS asks, approve **Parental Control** in System Settings > General > Login Items & Extensions. The app then starts by itself at each login and restarts if it stops.
 4. In the **Pair This Mac** window, enter the server address (`https://pc.example.org`) and the pairing code. Select **Pair**.
 5. Optional: in the menu bar icon, select **Allow Window Titles…** and allow Parental Control in System Settings > Privacy & Security > Accessibility. The timeline then shows window titles of apps.
@@ -187,8 +189,8 @@ Do these steps once per kid Mac. The kid account can be an admin account: the ap
 
 The profile turns off Incognito, Guest mode and new Chrome profiles. Without it, a kid can open Chrome without the extension.
 
-1. In the web app: Settings > Install on a kid Mac > **Chrome profile**. Copy the `.mobileconfig` file to the kid Mac.
-2. Open the file on the kid Mac.
+1. On the kid Mac, on the install page, select **Chrome profile**.
+2. Open the downloaded file.
 3. Open System Settings > General > Device Management. Open **Parental Control: Chrome**, then select **Install**.
 4. Restart Chrome.
 

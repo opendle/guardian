@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { KeyRound } from "lucide-react"
+import { KeyRound, Laptop } from "lucide-react"
 import { useState } from "react"
-import { useNavigate, useParams } from "react-router"
+import { Link, useNavigate, useParams } from "react-router"
 import { api, data } from "../api/client"
 import { keys } from "../api/queries"
 import { isCancel, register, signIn } from "../lib/webauthn"
@@ -38,6 +38,10 @@ export function SignIn() {
         Sign in with passkey
       </button>
       {a.error && <p className="error-line">{a.error}</p>}
+      <Link className="btn ghost auth-install" to="/install">
+        <Laptop size={18} />
+        Install on a Mac
+      </Link>
     </div>
   )
 }

@@ -978,7 +978,10 @@ export interface paths {
       path?: never
       cookie?: never
     }
-    /** Chrome Policy */
+    /**
+     * Chrome Policy
+     * @description Public: the kid Mac install page links to it. It holds no secret.
+     */
     get: operations["chrome_policy_api_chrome_policy_mobileconfig_get"]
     put?: never
     post?: never

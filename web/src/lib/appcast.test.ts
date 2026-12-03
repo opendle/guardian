@@ -15,4 +15,8 @@ it("picks the highest build", () => {
     date: "Wed, 02 Dec 2026 10:00:00 +0000",
   })
   expect(latestRelease("<rss><channel></channel></rss>")).toBeNull()
+  const rel = `<rss><channel><item><enclosure url="A-3.zip"/></item></channel></rss>`
+  expect(latestRelease(rel, "https://h/updates/macos/appcast.xml")?.url).toBe(
+    "https://h/updates/macos/A-3.zip",
+  )
 })

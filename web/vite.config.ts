@@ -4,7 +4,7 @@ import react from "@vitejs/plugin-react"
 // PC_API lets a second dev server or e2e run point at another backend port.
 const api = process.env.PC_API ?? "http://127.0.0.1:8787"
 const proxy = Object.fromEntries(
-  ["/api", "/updates", "/healthz"].map((p) => [p, { target: api, changeOrigin: false }]),
+  ["/api", "/updates", "/healthz", "/install.sh"].map((p) => [p, { target: api, changeOrigin: false }]),
 )
 
 export default defineConfig({

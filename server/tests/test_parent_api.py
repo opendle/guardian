@@ -399,6 +399,20 @@ def test_static_spa_and_updates(client: TestClient, st: AppState) -> None:
     (up / "appcast.xml").write_text("<rss/>")
     r = client.get("/updates/macos/appcast.xml")
     assert r.text == "<rss/>" and r.headers["content-type"].startswith("application/xml")
+    assert client.get("/updates/macos/latest.zip", follow_redirects=False).status_code == 404
+    (up / "appcast.xml").write_text(
+        '<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel>'
+        '<item><sparkle:version>9</sparkle:version><enclosure url="A-9.zip"/></item>'
+        '<item><sparkle:version>12</sparkle:version><enclosure url="A-12.zip"/></item>'
+        '<item><enclosure url="A-10.zip" sparkle:version="10"/></item>'
+        "</channel></rss>"
+    )
+    r = client.get("/updates/macos/latest.zip", follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == "/updates/macos/A-12.zip"
+    r = client.get("/install.sh")
+    assert r.status_code == 200 and r.text.startswith("#!/bin/bash")
+    assert f"BASE={st.config.public_url}" in r.text
+    assert client.get("/api/chrome-policy.mobileconfig").status_code == 200
     assert client.get("/updates/../app.db").status_code == 404
     assert client.get("/updates/macos/%2e%2e/%2e%2e/app.db").status_code == 404
     assert client.get("/healthz").json() == {"ok": True}

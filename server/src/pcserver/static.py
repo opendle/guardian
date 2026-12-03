@@ -1,12 +1,61 @@
-"""Web app (SPA fallback) and Sparkle updates."""
+"""Web app (SPA fallback), Sparkle updates and the Mac install script."""
 
 from __future__ import annotations
 
+import shlex
+import xml.etree.ElementTree as ET
 from pathlib import Path
+from urllib.parse import urljoin
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.exceptions import HTTPException
+
+SPARKLE = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
+
+# Served at /install.sh. curl sets no quarantine flag, so this works before notarization too.
+INSTALL_SH = """#!/bin/bash
+# Installs the Parental Control Mac app from __BASE__.
+set -euo pipefail
+BASE=__BASE_Q__
+APP="/Applications/Parental Control.app"
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+
+echo "Downloading Parental Control…"
+curl -fL --progress-bar "$BASE/updates/macos/latest.zip" -o "$TMP/app.zip"
+ditto -x -k "$TMP/app.zip" "$TMP"
+codesign --verify --deep --strict "$TMP/Parental Control.app"
+
+osascript -e 'tell application id "io.github.tubededentifrice.ParentalControl" to quit' >/dev/null 2>&1 || true
+SUDO=""
+[ -w /Applications ] && { [ ! -e "$APP" ] || [ -w "$APP" ]; } || SUDO=sudo
+$SUDO rm -rf "$APP"
+$SUDO ditto "$TMP/Parental Control.app" "$APP"
+$SUDO xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
+open "$APP"
+echo "Installed. Pair this Mac in the window that opens."
+"""
+
+
+def latest_zip(appcast: Path) -> str | None:
+    """Enclosure URL of the highest build in a Sparkle appcast, as written there."""
+    try:
+        root = ET.parse(appcast).getroot()
+    except (OSError, ET.ParseError):
+        return None
+    best: tuple[int, str] | None = None
+    for item in root.iter("item"):
+        enc = item.find("enclosure")
+        url = enc.get("url") if enc is not None else None
+        if enc is None or not url:
+            continue
+        raw = item.findtext(f"{SPARKLE}version") or enc.get(f"{SPARKLE}version") or "0"
+        build = int(raw) if raw.isdigit() else 0
+        if best is None or build > best[0]:
+            best = (build, url)
+    return best[1] if best else None
+
 
 PLACEHOLDER = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Parental Control</title></head>
@@ -23,7 +72,24 @@ def _safe(base: Path, rel: str) -> Path | None:
     return p if p.is_file() else None
 
 
-def install_static(app: FastAPI, web_dist: Path | None, updates_dir: Path) -> None:
+def install_static(app: FastAPI, web_dist: Path | None, updates_dir: Path, public_url: str) -> None:
+    script = INSTALL_SH.replace("__BASE_Q__", shlex.quote(public_url)).replace("__BASE__", public_url)
+
+    @app.get("/install.sh", include_in_schema=False)
+    def install_sh() -> Response:
+        return PlainTextResponse(
+            script, media_type="text/x-shellscript", headers={"Cache-Control": "no-cache"}
+        )
+
+    @app.get("/updates/macos/latest.zip", include_in_schema=False)
+    def latest() -> Response:
+        url = latest_zip(updates_dir / "macos" / "appcast.xml")
+        if url is None:
+            raise HTTPException(404, "No release.")
+        return RedirectResponse(
+            urljoin("/updates/macos/appcast.xml", url), 302, headers={"Cache-Control": "no-cache"}
+        )
+
     @app.get("/updates/{path:path}", include_in_schema=False)
     def updates(path: str) -> Response:
         p = _safe(updates_dir, path)

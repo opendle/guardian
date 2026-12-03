@@ -22,6 +22,7 @@ React 19, React Router, TanStack Query, `openapi-fetch`, Vite, TypeScript (stric
 - Live page: SSE `/api/live` (server/AGENTS.md > Live stream). Push payload: `PushPayload` (server/AGENTS.md > Push payload).
 - Auth: passkeys (WebAuthn) + session cookie `pc_session`; invite link `/invite/<token>`.
 - Deep links: `/requests/{id}`, `/kids/{id}`, `/devices/{id}` (redirects to the kid devices tab).
+- Public routes (no sign-in): `/invite/<token>`, `/install` (kid Mac setup steps; linked from the sign-in screen).
 
 ## Commands (keep `Makefile` in sync)
 

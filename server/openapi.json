@@ -4065,6 +4065,7 @@
           "settings"
         ],
         "summary": "Chrome Policy",
+        "description": "Public: the kid Mac install page links to it. It holds no secret.",
         "operationId": "chrome_policy_api_chrome_policy_mobileconfig_get",
         "responses": {
           "200": {

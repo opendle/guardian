@@ -31,7 +31,7 @@ self.addEventListener("fetch", (e) => {
   if (req.method !== "GET") return
   const url = new URL(req.url)
   if (url.origin !== location.origin) return
-  if (/^\/(api|updates|healthz)(\/|$)/.test(url.pathname)) return
+  if (/^\/(api|updates|healthz|install\.sh)(\/|$)/.test(url.pathname)) return
   if (req.mode === "navigate") {
     // Network first: deploys show at once; the cached shell opens offline.
     e.respondWith(

@@ -27,4 +27,4 @@ Developer ID present but Apple has not accepted the first submission yet: releas
 
 ## First install on a kid Mac
 
-Copy `Parental Control.app` to `/Applications`, open it once. It registers the LaunchAgent (approve it in System Settings > General > Login Items if asked) and exits; launchd starts it. Pair, then follow the Chrome step for each Chrome profile.
+On the kid Mac: `curl -fsSL <server>/install.sh | bash` (page `<server>/install`). Or copy `Parental Control.app` to `/Applications` and open it once. It registers the LaunchAgent (approve it in System Settings > General > Login Items if asked) and exits; launchd starts it. Pair, then follow the Chrome step for each Chrome profile.

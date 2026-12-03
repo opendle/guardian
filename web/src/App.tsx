@@ -7,6 +7,7 @@ import { setZone } from "./lib/format"
 import { LiveProvider } from "./lib/live"
 import { Shell } from "./screens/Shell"
 import { SignIn, Invite } from "./screens/Auth"
+import { InstallPage } from "./screens/Install"
 import { LivePage } from "./screens/Live"
 import { RequestsPage } from "./screens/Requests"
 import { KidPage } from "./screens/Kid"
@@ -78,6 +79,7 @@ const router = createBrowserRouter([
     element: <Root />,
     children: [
       { path: "/invite/:token", element: <Invite /> },
+      { path: "/install", element: <InstallPage /> },
       {
         element: <Authed />,
         children: [

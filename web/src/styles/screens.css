@@ -31,6 +31,104 @@
   min-width: 280px;
 }
 
+.auth-install {
+  margin-top: 16px;
+}
+
+/* ---------- Install (public) ---------- */
+
+.install {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: calc(40px + var(--safe-t)) var(--gutter) calc(64px + var(--safe-b));
+}
+
+.install-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 28px;
+}
+
+.install-mark {
+  display: block;
+  width: 52px;
+  height: 52px;
+  border-radius: 15px;
+  box-shadow: var(--shadow-pop);
+}
+
+.install-head h1 {
+  margin: 0;
+  font-size: 2rem;
+}
+
+.steps {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 16px;
+  padding: 20px 20px 22px;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.step-n {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--surface);
+  font: 700 1rem/1 var(--display);
+}
+
+.step-body {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.step-body h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.step-body p {
+  margin: 0;
+}
+
+.step-body .copyable {
+  justify-self: stretch;
+}
+
+.step-body > .btn.ghost {
+  margin-left: -12px;
+}
+
+/* The step text names the value; the label stays for screen readers (button name). */
+.step-body .pc-label {
+  display: none;
+}
+
+.step-body .cp-value {
+  font:
+    500 0.875rem/1.5 ui-monospace,
+    "SF Mono",
+    Menlo,
+    monospace;
+}
+
 /* ---------- Live ---------- */
 
 .conn {

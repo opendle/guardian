@@ -6,8 +6,8 @@ export interface Release {
 
 const SPARKLE = "http://www.andymatuschak.org/xml-namespaces/sparkle"
 
-/** Latest release in a Sparkle appcast (highest build number). */
-export function latestRelease(xml: string): Release | null {
+/** Latest release in a Sparkle appcast (highest build number). Relative URLs resolve against `base`. */
+export function latestRelease(xml: string, base?: string): Release | null {
   const doc = new DOMParser().parseFromString(xml, "application/xml")
   let best: (Release & { build: number }) | null = null
   for (const item of Array.from(doc.getElementsByTagName("item"))) {
@@ -21,5 +21,7 @@ export function latestRelease(xml: string): Release | null {
     const date = item.getElementsByTagName("pubDate")[0]?.textContent ?? null
     if (!best || build > best.build) best = { version, url, date, build }
   }
-  return best && { version: best.version, url: best.url, date: best.date }
+  return (
+    best && { version: best.version, url: base ? new URL(best.url, base).href : best.url, date: best.date }
+  )
 }

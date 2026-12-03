@@ -1,10 +1,11 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQueryClient } from "@tanstack/react-query"
 import {
   Apple,
   ChevronRight,
   FileCog,
   Download,
   KeyRound,
+  Laptop,
   LogOut,
   Plus,
   Send,
@@ -17,7 +18,7 @@ import { Link } from "react-router"
 import { api, data } from "../api/client"
 import { keys, useAdults, useKids, useMe, useSettings, useSettingsMutation } from "../api/queries"
 import { age, ago, localDate } from "../lib/format"
-import { latestRelease } from "../lib/appcast"
+import { useLatestRelease } from "./Install"
 import { disablePush, enablePush, needsInstall, pushState, type PushState } from "../lib/push"
 import { addPasskey, isCancel } from "../lib/webauthn"
 import { Switch } from "../ui/controls"
@@ -254,19 +255,21 @@ function Instructions() {
 }
 
 function Downloads() {
-  const rel = useQuery({
-    queryKey: ["appcast"],
-    queryFn: async () => {
-      const res = await fetch("/updates/macos/appcast.xml", { cache: "no-cache" })
-      if (!res.ok) return null
-      return latestRelease(await res.text())
-    },
-    staleTime: 10 * 60_000,
-  })
+  const rel = useLatestRelease()
   return (
     <section className="section">
       <h2>Install on a kid Mac</h2>
       <div className="list">
+        <Link className="row" to="/install">
+          <span className="dl-icon">
+            <Laptop size={20} />
+          </span>
+          <span className="grow">
+            <span className="title">Install page</span>
+            <span className="sub">{location.host}/install</span>
+          </span>
+          <ChevronRight size={18} className="faint" />
+        </Link>
         {rel.data ? (
           <a className="row" href={rel.data.url} download>
             <span className="dl-icon">
