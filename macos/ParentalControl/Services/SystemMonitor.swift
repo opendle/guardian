@@ -55,7 +55,24 @@ final class SystemMonitor {
         }
     }
 
-    var frontmost: NSRunningApplication? { NSWorkspace.shared.frontmostApplication }
+    var frontmost: NSRunningApplication? {
+        #if DEBUG
+            if let id = Self.devFrontmost,
+                let app = NSRunningApplication.runningApplications(withBundleIdentifier: id).first(where: {
+                    !$0.isTerminated
+                })
+            {
+                return app
+            }
+        #endif
+        return NSWorkspace.shared.frontmostApplication
+    }
+
+    #if DEBUG
+        /// Dev only: while an app with this bundle ID runs, it counts as frontmost. The full-stack e2e test
+        /// uses it with headless Chrome for Testing, so on-screen time does not depend on the developer's focus.
+        private static let devFrontmost = ProcessInfo.processInfo.environment["PC_DEV_FRONTMOST"]
+    #endif
 
     var screen: ScreenState {
         if systemAsleep || displaysAsleep || CGDisplayIsAsleep(CGMainDisplayID()) != 0 { return .asleep }

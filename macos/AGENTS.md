@@ -59,4 +59,4 @@ Signing: Debug signs ad hoc. Optional overrides: copy `Config/Local.xcconfig.exa
 - Releases need a Developer ID Application certificate and a `notarytool` profile (see skill `macos-release`). Without them, `ALLOW_DEV_SIGNING=1` makes an unnotarized release.
 - Overlays are `NSPanel`s with `.nonactivatingPanel` above the menu bar: they take keyboard focus but the covered app stays frontmost, so tracking keeps working. Do not activate the app for overlays.
 - Kid-facing text: short, calm, English, no helper text. Check UI changes with `make snapshots`.
-- Debug-only env: `PC_PAIR_SERVER` + `PC_PAIR_CODE` pair at launch; `PC_SNAPSHOT_DIR` renders snapshots and exits; `PC_DEV_ENFORCE` sets enforced bundle IDs.
+- Debug-only env: `PC_PAIR_SERVER` + `PC_PAIR_CODE` pair at launch; `PC_SNAPSHOT_DIR` renders snapshots and exits; `PC_DEV_ENFORCE` sets enforced bundle IDs; `PC_DEV_FRONTMOST` (bundle ID) counts that app as frontmost while it runs (full-stack e2e with headless Chrome for Testing).
