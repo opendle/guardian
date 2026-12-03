@@ -19,7 +19,7 @@ let kid: BrowserContext
 let tab: Page
 const ids = { alice: "", leo: "", device: "" }
 
-type Entry = { type: string; seconds?: number; subject?: { key: string } }
+type Entry = { type: string; seconds?: number; background?: boolean; subject?: { key: string } }
 
 async function api<T>(path: string): Promise<T> {
   const r = await parent.request.get(path)
@@ -308,9 +308,10 @@ test("on-screen time: background tab does not count; usage limit blocks", async 
   const limit = L.lastCheck("web:http://videos.test/watch?media=1")
   expect(limit).toMatchObject({ decision: "block", source: "rule" })
 
+  // On-screen time only: background media segments are recorded but do not count.
   const sum = async (key: string) =>
     (await timeline(ids.alice))
-      .filter((x) => x.type === "activity" && x.subject?.key === key)
+      .filter((x) => x.type === "activity" && !x.background && x.subject?.key === key)
       .reduce((n, x) => n + (x.seconds ?? 0), 0)
   // The last segment upload follows the block within a few seconds.
   await expect.poll(() => sum("web:http://videos.test/watch?media=1"), { timeout: 30_000 }).toBeGreaterThanOrEqual(55)
@@ -397,9 +398,13 @@ test("Mac app quits: parent sees 'App stopped' and gets a push", async () => {
 test("kill -9: silent, then killed on restart", async () => {
   test.setTimeout(300_000)
   await mac.stop("SIGKILL")
-  // silent_after_minutes = 2, maintenance runs every 30 s.
+  // silent_after_minutes = 2. Maintenance runs every 30 s.
   await expect.poll(async () => (await device()).status, { timeout: 200_000, intervals: [5_000] }).toBe("silent")
-  await push.waitFor((m) => m.type === "device_alert" && m.device_id === ids.device && m.body.includes("No contact"))
+  // The status turns silent at once; the alert and its push wait for the next maintenance run.
+  await push.waitFor(
+    (m) => m.type === "device_alert" && m.device_id === ids.device && m.body.includes("No contact"),
+    45_000,
+  )
   await openKid("Alice", "Devices")
   await expect(parent.getByText("Silent").first()).toBeVisible()
   await L.shot(parent, "15-silent")
