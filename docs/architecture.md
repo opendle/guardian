@@ -71,6 +71,7 @@ Input: kid, subject (see device protocol), now (in `settings.timezone`). Output:
   - `url_pattern`: glob on the canonical URL, `*` = any chars.
   - `youtube_channel`: `meta.channel_id` equals the value (display name stored for the UI).
   - `browser`: app subjects with `is_browser: true` (value `*`).
+  - `process`: app subjects whose `process` (a terminal command, device protocol > Terminal commands) equals the value (`claude`). These matchers also make the device config `processes`.
 - **Policy**: belongs to one group; applies to all kids or to a chosen set. Holds schedule entries and usage limits. Disabled policies are ignored.
 - **Schedule entry**: weekdays + `start`–`end` local time + action `allow|block|challenge|llm`. `end <= start` means the window crosses midnight; the weekday is the day of `start`. `00:00–00:00` = all day.
 - **Usage limit**: period `day|week|month` (week starts Monday, local time), `challenge_after_minutes` and/or `block_after_minutes`. Usage = on-screen minutes of the kid (sum over all devices) on subjects that match the group, in the current period.
@@ -101,14 +102,18 @@ Groups with matchers for common macOS bundle IDs and domains (full list: `server
 | System | Finder, System Settings, Preview, Activity Monitor | all day `allow` | yes |
 | Other browsers | any app with `is_browser`; Safari, Firefox, Arc, Edge, Brave, Opera, Vivaldi, Chrome beta/dev/canary …; web apps `com.google.Chrome.app.*`, `com.apple.Safari.WebApp.*` … | all day `block` | yes |
 | YouTube | `youtube.com`, `youtu.be` | all day `llm` | no |
-| AI chat | ChatGPT, Claude apps; `chatgpt.com`, `claude.ai`, `gemini.google.com` … | day: challenge 45 min, block 90 min | no |
+| AI chat | ChatGPT (also `com.openai.codex`), Claude, OpenCode, T3 Code apps; terminal commands `claude`, `codex`, `opencode`; `chatgpt.com`, `claude.ai`, `gemini.google.com` … | day: challenge 45 min, block 90 min | no |
 | Games | Minecraft, Roblox, Steam; `roblox.com`, `poki.com` … | 21:00–07:00 `block`; day: challenge 60, block 120 | no |
 | Social networks | Discord, WhatsApp; `tiktok.com`, `instagram.com` … | all day `challenge` | no |
-| Video streaming | Apple TV; `netflix.com`, `twitch.tv` … | day: challenge 60, block 120 | no |
+| Video streaming | Apple TV; `netflix.com`, `twitch.tv`, the YouTube domains … | day: challenge 60, block 120 | no |
 | Education | Pages, Numbers, Keynote; `khanacademy.org`, `wikipedia.org` … | all day `allow` | no |
 | Dev tools | VS Code, Xcode, Terminal; `github.com` … | all day `allow` | no |
 
 Only Chrome is watched at page level, so other browsers are blocked by default.
+
+Groups overlap: YouTube is in "YouTube" (AI decides per video) and in "Video streaming" (time limits). A terminal command is in its group and in the group of its terminal app ("Dev tools").
+
+Seed changes for existing databases go in a data migration (`0002`: browsers; `0003`: AI chat apps and terminal commands, YouTube in "Video streaming"). The migration bumps `config_version` when device config changes.
 
 ## LLM
 
@@ -162,6 +167,7 @@ Add one line per architecture decision change: `YYYY-MM-DD: decision (why)`.
 - 2026-12-03: Extension token and port come from `config.json`, written by the Mac app into the installed extension folder. No first-contact handshake.
 - 2026-12-03: Chrome web apps (`com.google.Chrome.app.*`): the Mac app treats them as Chrome (no app check, per-page checks through the extension) only if the extension sees their windows and tabs. Otherwise the Mac app checks them as apps with `is_browser: true`, and the server blocks them through "Other browsers" (seed matchers `com.google.Chrome.app.*` and `browser`). Other web-app shells (`com.apple.Safari.WebApp.*`, Edge and Brave apps) are always checked as apps (unfiltered web access).
 - 2026-12-03: The extension sees Chrome web-app windows: `chrome.windows` type `app`, their tabs in `chrome.tabs`, content scripts run, overlays and block pages work (tested in Chromium with `--app` windows). It tracks `normal`, `popup` and `app` windows the same way. So the Mac app treats `com.google.Chrome.app.*` as Chrome. Not tested on a real Mac: focus events of web-app windows (headless Chromium keeps window focus). If the extension reports no focused window while a web app is frontmost, `extension_missing` shows the native overlay.
+- 2026-12-03: Terminal commands (`claude`, `codex`, `opencode` …): the Mac app reports them as `process` of the terminal app subject (key `app:<bundle_id>/<process>`), so timeline, stats, limits and the LLM see "Claude Code in iTerm2". The server sends the watched names in config `processes` (from `process` matchers), so parents add other commands in the web UI and the Mac app needs no update. Detection: descendant processes of the frontmost terminal app (`sysctl KERN_PROC_ALL` + `KERN_PROCARGS2`, no permission), matched on the basenames of the executable, `argv[0]` and the interpreter script (`claude` runs as `node` or as a versioned binary). Any tab counts (most restrictive: a kid cannot hide the tool in another tab); with several tools, the one on the tty with the latest input wins. Only for a fixed list of terminal apps: app shells (ChatGPT, T3 Code, Claude) run these tools as children all the time and have their own app matchers.
 - 2026-12-03: The Mac app version is the only version source. The app build stamps `<MARKETING_VERSION>.<build number>` into the bundled extension manifest (a fixed manifest version never updated installed extensions).
 
 ## Open issues
@@ -170,3 +176,4 @@ Add one line per architecture decision change: `YYYY-MM-DD: decision (why)`.
 - Offline use: a kid can turn off Wi-Fi to use apps. The client then uses stale decisions or `offline_default_action`; the server sees `silent`. No stronger rule for now.
 - The parent must load the unpacked extension once per Chrome profile by hand. Existing profiles without the extension are caught by `extension_missing`.
 - No Developer ID Application certificate yet: no notarization (see Updates).
+- Terminal commands in `tmux` or `screen` run under the multiplexer server (a child of `launchd`), not under the terminal app, so the Mac app does not see them. Terminals inside editors (VS Code, Zed) are not checked.
