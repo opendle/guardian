@@ -66,3 +66,7 @@ Self-hosted smart parental control for two kids. Main goal: stop abuse (too much
 ## Decisions
 
 Architecture decisions live in `docs/architecture.md`. Add short product-level clarifications here.
+
+- 2026-12-03: AI tools in a terminal (Claude Code, Codex, OpenCode) count as "AI chat", not as the terminal app. Parents add other terminal commands to any group.
+- 2026-12-03: YouTube is in "YouTube" (AI decides per video) and in "Video streaming" (time limits). "Video streaming" stays off until a parent turns it on.
+- 2026-12-03: The parent web app uses the full screen width on large screens.
