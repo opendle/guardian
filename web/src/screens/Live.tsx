@@ -6,6 +6,7 @@ import { ago, dur, timer } from "../lib/format"
 import { useLive, useNow } from "../lib/live"
 import { subjectTitle, subjectWhere } from "../lib/subject"
 import { Empty } from "../ui/controls"
+import { ActionPill, DECISION_PAST } from "../ui/actions"
 import { Entry, entryKey } from "../ui/Entry"
 import { KidAvatar } from "../ui/Kid"
 import { SubjectIcon } from "../ui/SubjectIcon"
@@ -97,9 +98,11 @@ function KidPanel({ k }: { k: KidLive }) {
     .filter(Boolean)
     .sort()
     .at(-1)
-  const recent = k.recent.filter(
-    (e) => !(cur && e.type === "activity" && e.open && e.subject.key === cur.subject.key),
-  )
+  const isCur = (e: KidLive["recent"][number]) =>
+    !!cur && e.type === "activity" && e.open && e.subject.key === cur.subject.key
+  const recent = k.recent.filter((e) => !isCur(e))
+  const curEntry = k.recent.find(isCur)
+  const curDecision = curEntry?.type === "activity" ? curEntry.decision?.decision : undefined
 
   return (
     <article className="kpanel" style={{ "--c": k.kid.color } as React.CSSProperties}>
@@ -130,9 +133,14 @@ function KidPanel({ k }: { k: KidLive }) {
               </p>
             )}
           </div>
-          <span className="now-timer num" aria-label={`For ${dur(elapsed)}`}>
-            {timer(elapsed)}
-          </span>
+          <div className="now-foot">
+            <span className="now-timer num" aria-label={`For ${dur(elapsed)}`}>
+              {timer(elapsed)}
+            </span>
+            {curDecision && curDecision !== "allow" && (
+              <ActionPill action={curDecision} label={DECISION_PAST[curDecision]} />
+            )}
+          </div>
         </div>
       ) : (
         <div className="now idle">

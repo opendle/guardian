@@ -186,10 +186,16 @@
   font-weight: 600;
 }
 
-.now-timer {
+.now-foot {
   grid-area: timer;
-  justify-self: start;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   margin-top: 6px;
+}
+
+.now-timer {
   font-family: var(--display);
   font-size: 2.75rem;
   font-weight: 650;
@@ -583,6 +589,7 @@ label.daynav-label:hover {
 
 .rb-hours span {
   position: absolute;
+  font-family: var(--display);
   transform: translateX(-50%);
   font-size: 0.6875rem;
   font-weight: 600;
@@ -712,6 +719,7 @@ a.esheet-url:hover {
 
 .db-grid span {
   position: absolute;
+  font-family: var(--display);
   right: calc(100% + 6px);
   transform: translateY(-50%);
   font-size: 0.6875rem;
@@ -806,6 +814,7 @@ a.esheet-url:hover {
 
 .db-x span {
   flex: 1;
+  font-family: var(--display);
   text-align: center;
   font-size: 0.6875rem;
   font-weight: 600;

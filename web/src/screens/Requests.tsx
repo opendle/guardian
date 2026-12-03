@@ -1,14 +1,14 @@
 import { useQueries, useQueryClient } from "@tanstack/react-query"
-import { Bell, Inbox, X } from "lucide-react"
+import { Bell, CirclePlay, Globe, Inbox, X } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Link, useParams } from "react-router"
 import { api, data } from "../api/client"
-import { keys, useKids, useRequests } from "../api/queries"
-import type { ChallengeEntry, Kid, RequestItem } from "../api/types"
+import { keys, useGroups, useKids, useRequests } from "../api/queries"
+import type { ChallengeEntry, GrantScope, Kid, RequestItem } from "../api/types"
 import { ago, localDate, minutesLabel, until, getZone } from "../lib/format"
 import { useNow } from "../lib/live"
 import { enablePush, pushState, type PushState } from "../lib/push"
-import { subjectTitle, subjectWhere } from "../lib/subject"
+import { isYouTubeVideo, subjectTitle, subjectWhere } from "../lib/subject"
 import { Empty } from "../ui/controls"
 import { KidAvatar } from "../ui/Kid"
 import { SubjectIcon } from "../ui/SubjectIcon"
@@ -167,7 +167,7 @@ function RequestCard({ r, focused }: { r: RequestItem; focused: boolean }) {
             const k = o.kind + ":" + o.value
             return (
               <button key={k} className="chip sm" aria-pressed={k === scope} onClick={() => setScope(k)}>
-                <span className="chip-text">{o.label}</span>
+                <ScopeLabel o={o} r={r} />
               </button>
             )
           })}
@@ -190,6 +190,26 @@ function RequestCard({ r, focused }: { r: RequestItem; focused: boolean }) {
         </div>
       </div>
     </article>
+  )
+}
+
+/** Scope chip: "This video" for the subject itself, icons for channel, site and group. */
+function ScopeLabel({ o, r }: { o: GrantScope; r: RequestItem }) {
+  const groups = useGroups()
+  if (o.kind === "subject" || (o.kind === "app" && r.subject.kind === "app"))
+    return (
+      <span className="chip-text">
+        {isYouTubeVideo(r.subject) ? "This video" : r.subject.kind === "app" ? "This app" : "This page"}
+      </span>
+    )
+  const color = o.kind === "group" ? groups.data?.find((g) => g.id === o.value)?.color : undefined
+  return (
+    <>
+      {o.kind === "youtube_channel" && <CirclePlay size={14} />}
+      {o.kind === "domain" && <Globe size={14} />}
+      {o.kind === "group" && <span className="dot" style={{ "--c": color } as React.CSSProperties} />}
+      <span className="chip-text">{o.label}</span>
+    </>
   )
 }
 

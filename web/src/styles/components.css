@@ -765,6 +765,7 @@ button.entry:hover {
 }
 
 .week-hours span {
+  font-family: var(--display);
   font-size: 0.6875rem;
   font-weight: 600;
   color: var(--ink-3);

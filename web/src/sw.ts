@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 import type { PushPayload } from "./api/types"
+import { planClick } from "./lib/pushAction"
 
 declare const self: ServiceWorkerGlobalScope
 
@@ -108,14 +109,10 @@ self.addEventListener("notificationclick", (e) => {
   if (!p) return
   e.waitUntil(
     (async () => {
-      const id = p.request_id
-      if (id && e.action.startsWith("approve:")) {
-        const minutes = Number(e.action.slice("approve:".length))
-        if (await call(`/api/requests/${id}/approve`, { minutes })) return
-      } else if (id && e.action === "deny") {
-        if (await call(`/api/requests/${id}/deny`)) return
-      }
-      await open(p.url || "/")
+      const plan = planClick(p, e.action)
+      if ("open" in plan) return open(plan.open)
+      // Action button: no window. If the call fails (signed out, expired), open the page instead.
+      if (!(await call(plan.call.path, plan.call.body))) await open(plan.fallback)
     })(),
   )
 })

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { ChevronLeft, ChevronRight, ExternalLink } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useSearchParams } from "react-router"
 import { api, data } from "../api/client"
 import { keys, useGroups } from "../api/queries"
@@ -23,6 +23,17 @@ export function KidTimeline({ kidId }: { kidId: string }) {
   const setDate = (d: string) => setParams(d === today ? {} : { date: d }, { replace: true })
   const [filter, setFilter] = useState<Filter>("all")
   const [open, setOpen] = useState<TimelineEntry | null>(null)
+
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (open || e.metaKey || e.ctrlKey || e.altKey) return
+      if ((e.target as HTMLElement).closest("input, textarea, select")) return
+      if (e.key === "ArrowLeft") setDate(addDays(date, -1))
+      if (e.key === "ArrowRight" && date < today) setDate(addDays(date, 1))
+    }
+    addEventListener("keydown", on)
+    return () => removeEventListener("keydown", on)
+  })
 
   const tl = useQuery({
     queryKey: keys.timeline(kidId, date),

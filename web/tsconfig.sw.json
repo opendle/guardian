@@ -4,6 +4,6 @@
     "lib": ["ES2023", "WebWorker"],
     "types": []
   },
-  "include": ["src/sw.ts", "src/api/schema.d.ts", "src/api/types.ts"],
+  "include": ["src/sw.ts", "src/api/schema.d.ts", "src/api/types.ts", "src/lib/pushAction.ts"],
   "exclude": []
 }

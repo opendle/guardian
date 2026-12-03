@@ -41,3 +41,17 @@ test("live view shows kids and updates in real time", async ({ page, request }) 
   await page.getByRole("button", { name: "Everyone" }).click()
   await expect(alice).toBeVisible()
 })
+
+test("PWA: manifest, icons and service worker", async ({ page, request }) => {
+  await page.goto("/")
+  const manifest = await (await request.get("/manifest.webmanifest")).json()
+  expect(manifest.display).toBe("standalone")
+  for (const icon of manifest.icons) expect((await request.get(icon.src)).ok()).toBeTruthy()
+  expect((await request.get("/apple-touch-icon.png")).ok()).toBeTruthy()
+  await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute("href", "/apple-touch-icon.png")
+  const active = await page.evaluate(() => navigator.serviceWorker.ready.then((r) => !!r.active))
+  expect(active).toBe(true)
+  // SPA fallback for deep links.
+  const deep = await request.get("/kids/unknown/stats")
+  expect(await deep.text()).toContain('id="root"')
+})
