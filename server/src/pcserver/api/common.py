@@ -305,16 +305,24 @@ def scope_options(ctx: Ctx, s: Subject) -> list[GrantScopeOut]:
                 )
             )
         if info.host:
-            host = info.host.removeprefix("www.")
-            out.append(GrantScopeOut(kind="domain", value=host, label=host))
+            # Exact host first: approving www.google.com/search must not open gemini.google.com.
+            out.append(GrantScopeOut(kind="domain", value=info.host, label=info.host))
+            bare = info.host.removeprefix("www.")
+            if bare != info.host:
+                out.append(GrantScopeOut(kind="domain", value=bare, label=bare))
     for g in ctx.groups_of(info):
         out.append(GrantScopeOut(kind="group", value=g.id, label=g.name))
     return out
 
 
-def default_scope(options: list[GrantScopeOut], s: Subject) -> GrantScopeOut:
+def default_scope(options: list[GrantScopeOut], s: Subject, source: str | None) -> GrantScopeOut:
+    """Push "Allow" actions and the approve screen both use this.
+
+    Web: the exact host when a rule or the default action blocked the site; the page itself
+    when the LLM judged the page, for videos, or when the cause is unknown.
+    """
     info = info_from_row(s)
-    if info.kind == "web" and not info.meta.get("video_id"):
+    if info.kind == "web" and not info.meta.get("video_id") and source in ("rule", "default"):
         for o in options:
             if o.kind == "domain":
                 return o

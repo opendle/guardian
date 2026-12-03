@@ -200,13 +200,39 @@ def test_access_request_flow(
     assert parent.get("/api/device/v1/access-requests/r3", headers=bearer(tok)).json()["status"] == "expired"
 
 
-def test_web_request_default_scope_is_domain(parent: TestClient) -> None:
+def test_web_request_default_scope(parent: TestClient, llm: Any) -> None:
+    """Rule block: exact host (keeps www). LLM block or unknown cause: the page only."""
+    set_policy(
+        parent, "Games", schedule=[{"weekdays": 127, "start": "00:00", "end": "00:00", "action": "block"}]
+    )
     kid = add_kid(parent)
     _did, tok = pair_device(parent, kid["id"])
     subj = {"kind": "web", "url": "https://www.poki.com/en/g/x", "title": "Poki"}
-    parent.post("/api/device/v1/access-requests", json={"id": "w1", "subject": subj}, headers=bearer(tok))
+    c = check(parent, tok, subj)
+    body = {"id": "w1", "check_id": c["check_id"], "subject": subj}
+    parent.post("/api/device/v1/access-requests", json=body, headers=bearer(tok))
     r = parent.get("/api/requests/w1").json()
-    assert r["default_scope"] == {"kind": "domain", "value": "poki.com", "label": "poki.com"}
+    assert r["default_scope"] == {"kind": "domain", "value": "www.poki.com", "label": "www.poki.com"}
+    # Approve without scope (push action) = the default scope of the screen.
+    a = parent.post("/api/requests/w1/approve", json={"minutes": 30}).json()
+    assert a["grant"]["scope"]["value"] == "www.poki.com"
+
+    parent.patch("/api/settings", json={"default_web_action": "llm"})
+    llm.answer = ("block", "Search later.", "n")
+    search = {"kind": "web", "url": "https://www.google.com/search?q=x", "title": "x - Google Search"}
+    c = check(parent, tok, search)
+    assert c["source"] == "llm"
+    body = {"id": "w3", "check_id": c["check_id"], "subject": search}
+    parent.post("/api/device/v1/access-requests", json=body, headers=bearer(tok))
+    r = parent.get("/api/requests/w3").json()
+    assert r["default_scope"]["kind"] == "subject"
+    assert [(o["kind"], o["value"]) for o in r["scope_options"]][1:] == [
+        ("domain", "www.google.com"),
+        ("domain", "google.com"),
+    ]
+    parent.post("/api/requests/w3/approve", json={"minutes": 30})
+    gemini = {"kind": "web", "url": "https://gemini.google.com/app", "title": "Gemini"}
+    assert check(parent, tok, gemini)["source"] != "grant"
     yt = {
         "kind": "web",
         "url": "https://www.youtube.com/watch?v=1",
@@ -216,7 +242,13 @@ def test_web_request_default_scope_is_domain(parent: TestClient) -> None:
     parent.post("/api/device/v1/access-requests", json={"id": "w2", "subject": yt}, headers=bearer(tok))
     r = parent.get("/api/requests/w2").json()
     assert r["default_scope"]["kind"] == "subject"
-    assert [o["kind"] for o in r["scope_options"]] == ["subject", "youtube_channel", "domain", "group"]
+    assert [o["kind"] for o in r["scope_options"]] == [
+        "subject",
+        "youtube_channel",
+        "domain",
+        "domain",
+        "group",
+    ]
     a = parent.post(
         "/api/requests/w2/approve", json={"minutes": 5, "scope": {"kind": "youtube_channel", "value": "UC1"}}
     )

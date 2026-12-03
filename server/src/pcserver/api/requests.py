@@ -15,7 +15,7 @@ from ..clock import fmt_ts
 from ..device.routes import expire_if_due
 from ..device.routes import grant_out as device_grant_out
 from ..errors import ApiError, ErrorResponse, bad_request, not_found
-from ..models import AccessRequest, Adult, Device, Grant, Kid
+from ..models import AccessRequest, Adult, Check, Device, Grant, Kid
 from ..state import AppState, get_db, get_state
 from .common import (
     Ctx,
@@ -59,6 +59,11 @@ class RequestOut(BaseModel):
     default_scope: GrantScopeOut
 
 
+def check_source(db: Session, r: AccessRequest) -> str | None:
+    c = db.get(Check, r.check_id) if r.check_id else None
+    return c.source if c else None
+
+
 def request_out(ctx: Ctx, r: AccessRequest) -> RequestOut:
     db = ctx.db
     kid = db.get(Kid, r.kid_id)
@@ -81,7 +86,7 @@ def request_out(ctx: Ctx, r: AccessRequest) -> RequestOut:
         resolved_by=adult.name if adult else None,
         grant=grant_out(g) if g else None,
         scope_options=opts,
-        default_scope=default_scope(opts, r.subject),
+        default_scope=default_scope(opts, r.subject, check_source(db, r)),
     )
 
 
@@ -184,7 +189,7 @@ def approve(
     ctx = Ctx(st, db)
     opts = scope_options(ctx, r.subject)
     chosen = (
-        default_scope(opts, r.subject)
+        default_scope(opts, r.subject, check_source(db, r))
         if body.scope is None
         else next((o for o in opts if o.kind == body.scope.kind and o.value == body.scope.value), None)
     )

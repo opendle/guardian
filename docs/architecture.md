@@ -75,7 +75,7 @@ Input: kid, subject (see device protocol), now (in `settings.timezone`). Output:
 - **Schedule entry**: weekdays + `start`–`end` local time + action `allow|block|challenge|llm`. `end <= start` means the window crosses midnight; the weekday is the day of `start`. `00:00–00:00` = all day.
 - **Usage limit**: period `day|week|month` (week starts Monday, local time), `challenge_after_minutes` and/or `block_after_minutes`. Usage = on-screen minutes of the kid (sum over all devices) on subjects that match the group, in the current period.
 - **Default actions** (settings): `default_app_action`, `default_web_action`. Values `allow|block|challenge|llm`. Seed: `allow`, `allow`.
-- **Grant**: created when a parent approves an access request. Allows the subject (or a wider scope) until `ends_at`.
+- **Grant**: created when a parent approves an access request. Allows the subject (or a wider scope) until `ends_at`. Default scope (approve screen and push "Allow" action): app → the app; web page blocked by a rule or the default action → the exact host (`www.` kept); YouTube video, LLM decision or unknown cause → the page only.
 
 ### Evaluation
 
