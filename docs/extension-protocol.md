@@ -26,6 +26,7 @@ Dev builds: port 47801, `channel: "dev"`.
 - The service worker opens the socket at start and on `chrome.alarms` (every 30 s) if closed. It sends `heartbeat` every 10 s; this traffic also keeps the MV3 service worker alive.
 - Messages: JSON text frames `{"type": "...", ...}`. Requests carry `id` (string); the reply carries the same `id` as `reply_to`.
 - First message must be `hello` with the right token, else the Mac app closes the socket (code 4401).
+- The extension tracks tabs in `normal`, `popup` and `app` windows. `app` = installed web apps ("Install page as app", macOS bundle `com.google.Chrome.app.<id>`) and `--app` windows. `window_focused` is true when one of them has focus.
 - Many Chrome profiles = many extension instances = many sockets. Each has an `instance_id` (UUID kept in `chrome.storage.local`).
 
 ## Extension → Mac app
@@ -34,14 +35,14 @@ Dev builds: port 47801, `channel: "dev"`.
 |---|---|---|
 | `hello` | `id, token, protocol: 1, extension_version, instance_id, chrome_version` | first message |
 | `heartbeat` | `window_focused: bool` | every 10 s |
-| `state` | `window_focused: bool, tab: {tab_id, window_id, subject, media_playing: bool} \| null, media_tabs?: [{tab_id, window_id, subject}]` | on every change: tab activated, URL or metadata changed, window focus changed, media started/stopped. `tab` = active tab of the focused window, `null` if no Chrome window is focused or the active tab shows an extension page (block page). `media_playing` = the tab is audible or has a playing `<video>`/`<audio>`. `media_tabs` = other tabs (any window) that play media; the Mac app records them as `background: true` segments |
+| `state` | `window_focused: bool, tab: {tab_id, window_id, subject, media_playing: bool} \| null, media_tabs?: [{tab_id, window_id, subject}]` | on every change: tab activated, URL or metadata changed, window focus changed, media started/stopped. `tab` = active tab of the focused window, `null` if no Chrome window is focused or the active tab shows an extension page (block page). `media_playing` = the tab is audible or has a playing `<video>`/`<audio>`. `media_tabs` = other http(s) tabs (any window) that play media: audible and not muted, or a playing `<video>`/`<audio>` while the page is visible (`document.visibilityState`). Never the tab in `tab`; never a tab with an overlay or a block page (its media is paused). Omitted when empty. The Mac app records each subject key in `media_tabs` as one `background: true` segment. When Chrome is not frontmost, the Mac app treats `tab` with `media_playing: true` as a media tab too |
 | `check` | `id, tab_id, subject` | request a decision; reply `decision` |
 | `challenge_response` | `id, tab_id, check_id?, subject, choice: "continue"\|"go_back"` | reply `ack` |
 | `access_request` | `id, tab_id, request_id, check_id?, subject, message?` | reply `access_request_ack`. `request_id`: UUID made once per "Ask a parent" submit, the same on each retry. The Mac app sends it as the device-protocol access request `id`. Absent (old extension): the Mac app makes one |
 
 `subject` = web subject of the device protocol (canonical URL, `meta`). The extension canonicalizes URLs.
 
-When to `check`: when the active tab of the focused window shows a new subject key (navigation, SPA navigation, tab switch, window focus). On YouTube, wait until `meta.channel_id` is known (max 2 s) before the check. Background tabs are checked when they become active. Tabs in `media_tabs` are checked when they start to play media, and the extension applies their decisions (pause media, block page). No `check` for `about:blank` and extension pages. Without a decision after `hello_ack.timing.pending_ui_delay_ms`, the extension shows the pending state by itself.
+When to `check`: when the active tab of the focused window shows a new subject key (navigation, SPA navigation, tab switch, window focus). On YouTube, wait until `meta.channel_id` is known (max 2 s) before the check. Background tabs are checked when they become active. Media tabs are checked when they start to play media and when their subject key changes while they play (YouTube autoplay), and the extension applies their decisions (overlay and pause media, block page). No `check` for `about:blank` and extension pages. Without a decision after `hello_ack.timing.pending_ui_delay_ms`, the extension shows the pending state by itself.
 
 ## Mac app → extension
 
@@ -52,7 +53,7 @@ When to `check`: when the active tab of the focused window shows a new subject k
 | `ack` | `reply_to` | |
 | `access_request_ack` | `reply_to, request_id, status, expires_at` | |
 | `request_resolved` | `request_id, status, grant?` | |
-| `recheck` | `subject_keys?: [..], all?: bool` | the extension sends `check` again for the active tab if it matches |
+| `recheck` | `subject_keys?: [..], all?: bool` | the extension sends `check` again for the active tab and the media tabs that match. The Mac app sends it at TTL expiry for the subject of `tab` and of each `media_tabs` entry |
 | `reload` | `extension_version` | call `chrome.runtime.reload()` |
 | `error` | `reply_to?, code, message` | |
 
@@ -76,5 +77,6 @@ The Mac app owns the decision cache, server calls, offline queue and usage segme
 
 - 2026-12-03: v1 first version.
 - 2026-12-03: `access_request.request_id` (stable on retries); `state.media_tabs` (background media) (extension and mac must act).
+- 2026-12-03: precise `media_tabs` rules; `recheck` also at TTL expiry of media tabs; `app` windows tracked like normal windows (mac: send `recheck` for media tab keys, treat `com.google.Chrome.app.*` as Chrome).
 - 2026-12-03: set `EXTENSION_ID` (mac: accept this origin).
 - 2026-12-03: clarify `state.tab = null` on extension pages, no `check` for `about:blank`, local pending delay, reload guard (mac: none).

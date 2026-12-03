@@ -159,6 +159,7 @@ Add one line per architecture decision change: `YYYY-MM-DD: decision (why)`.
 - 2026-12-03: Full-stack e2e (`e2e/`) runs the real image, web UI, dev Mac app and installed extension. Headless Chromium counts as frontmost through the debug-only `PC_DEV_FRONTMOST`, so the test does not take focus on the developer Mac.
 - 2026-12-03: Extension token and port come from `config.json`, written by the Mac app into the installed extension folder. No first-contact handshake.
 - 2026-12-03: Chrome web apps (`com.google.Chrome.app.*`): the Mac app treats them as Chrome (no app check, per-page checks through the extension) only if the extension sees their windows and tabs. Otherwise the Mac app checks them as apps with `is_browser: true`, and the server blocks them through "Other browsers" (seed matchers `com.google.Chrome.app.*` and `browser`). Other web-app shells (`com.apple.Safari.WebApp.*`, Edge and Brave apps) are always checked as apps (unfiltered web access).
+- 2026-12-03: The extension sees Chrome web-app windows: `chrome.windows` type `app`, their tabs in `chrome.tabs`, content scripts run, overlays and block pages work (tested in Chromium with `--app` windows). It tracks `normal`, `popup` and `app` windows the same way. So the Mac app treats `com.google.Chrome.app.*` as Chrome. Not tested on a real Mac: focus events of web-app windows (headless Chromium keeps window focus). If the extension reports no focused window while a web app is frontmost, `extension_missing` shows the native overlay.
 
 ## Open issues
 
