@@ -87,6 +87,9 @@ function onAppMessage(msg: AppToExt): void {
     case "decision":
       core.onDecision(msg);
       break;
+    case "error":
+      if (msg.reply_to) core.onCheckError(msg.reply_to);
+      break;
     case "recheck":
       core.onRecheck(msg);
       break;
@@ -228,9 +231,14 @@ chrome.runtime.onMessage.addListener((msg: ToBackground, sender, sendResponse) =
   return true;
 });
 
+const OWN_PAGES = chrome.runtime.getURL("");
+
 async function handle(msg: ToBackground, sender: chrome.runtime.MessageSender): Promise<unknown> {
   const tab = sender.tab;
   if (!tab?.id) return undefined;
+  // Block page messages come only from the extension's own pages, not from content scripts.
+  const fromOwnPage = sender.url?.startsWith(OWN_PAGES) ?? false;
+  if ((msg.type === "access_request" || msg.type === "block_choice") && !fromOwnPage) return undefined;
   switch (msg.type) {
     case "page":
       if (sender.frameId === 0) core.onPage(tab.id, tab.windowId, msg.info, msg.media_playing);

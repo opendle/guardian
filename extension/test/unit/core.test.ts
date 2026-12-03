@@ -196,6 +196,14 @@ describe("decisions", () => {
     expect(env.lastGuard(1)).toEqual({ mode: "pending" });
   });
 
+  it("removes pending when the app answers the check with an error", () => {
+    ready();
+    vi.advanceTimersByTime(500);
+    expect(env.lastGuard(1)).toEqual({ mode: "pending" });
+    core.onCheckError(env.ofType("check")[0]!.id);
+    expect(env.lastGuard(1)).toEqual({ mode: "none" });
+  });
+
   it("ignores decisions for another subject", () => {
     ready();
     core.onDecision(decision(1, "https://other.test/", "block"));

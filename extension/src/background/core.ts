@@ -47,7 +47,7 @@ interface Tab {
   guard: Guard;
   guardKey?: string;
   decision?: Decision;
-  checkKey?: string;
+  checkMsgId?: string;
   readyWaitKey?: string;
   readyForcedKey?: string;
   pendingTimer?: unknown;
@@ -194,6 +194,15 @@ export class Core {
     }
   }
 
+  /** The Mac app answered a check with `error`: it cannot decide, so do not keep the page covered. */
+  onCheckError(msgId: string): void {
+    for (const t of this.tabs.values()) {
+      if (t.checkMsgId !== msgId) continue;
+      this.env.clearTimeout(t.pendingTimer);
+      if (t.guard.mode === "pending") this.applyGuard(t, { mode: "none" });
+    }
+  }
+
   onRecheck(r: Recheck): void {
     const id = this.activeTabId();
     const t = id === undefined ? undefined : this.tabs.get(id);
@@ -335,7 +344,7 @@ export class Core {
     const msgId = this.env.nextId();
     if (!this.env.send({ type: "check", id: msgId, tab_id: t.id, subject: this.subjectOf(t) })) return;
     this.lastChecked = { tabId: t.id, key };
-    t.checkKey = key;
+    t.checkMsgId = msgId;
     this.env.clearTimeout(t.pendingTimer);
     t.pendingTimer = this.env.setTimeout(() => {
       if (this.keyOf(t) === key && t.decision?.subject_key !== key) this.applyGuard(t, { mode: "pending" });
