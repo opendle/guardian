@@ -2,7 +2,7 @@
 # Build from the repo root: docker build -f deploy/Dockerfile .
 
 # The web build is platform-independent: build it once, on the build host.
-FROM --platform=$BUILDPLATFORM node:24-slim AS web
+FROM --platform=$BUILDPLATFORM node:25-slim AS web
 RUN corepack enable
 WORKDIR /src/web
 COPY web/package.json web/pnpm-lock.yaml ./
