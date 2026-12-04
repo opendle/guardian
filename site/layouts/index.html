@@ -16,7 +16,7 @@
   (dict "icon" "wifi-off" "title" "Works offline" "text" "With no network, the Mac uses its last answers. New pages get a challenge.")
   (dict "icon" "lock-open" "title" "Unlock codes" "text" "A one-time code turns off the limits for up to two hours, for you.")
   (dict "icon" "key" "title" "Passkeys only" "text" "Parents sign in with a passkey. There is no password to steal.")
-  (dict "icon" "refresh" "title" "Silent updates" "text" "Kid Macs update from your server. The kid has nothing to do.")
+  (dict "icon" "refresh" "title" "Silent updates" "text" "A signed, notarized app. Kid Macs update by themselves.")
 -}}
 
 <section class="hero" aria-labelledby="hero-title">
@@ -113,9 +113,9 @@
 
 <section class="start" aria-labelledby="start-title">
   <div class="container">
-    <h2 id="start-title" class="section-title">Set it up in an afternoon.</h2>
+    <h2 id="start-title" class="section-title">Set it up in half an hour.</h2>
     <ol class="steps">
-      {{- range $i, $name := first 4 site.Params.guide }}
+      {{- range $i, $name := first 3 site.Params.guide }}
       {{- with site.GetPage (printf "/docs/%s" $name) }}
       <li>
         <a href="{{ .RelPermalink }}">

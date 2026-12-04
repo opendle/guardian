@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import logging
 import shlex
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import urljoin
 
+import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.exceptions import HTTPException
 
 SPARKLE = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
+UPSTREAM_TTL = 300.0
+log = logging.getLogger(__name__)
 
 # Served at /install.sh. curl sets no quarantine flag, so this works before notarization too.
 INSTALL_SH = """#!/bin/bash
@@ -58,10 +63,10 @@ echo "Done."
 """
 
 
-def latest_zip(appcast: Path) -> str | None:
-    """Enclosure URL of the highest build in a Sparkle appcast, as written there."""
+def latest_zip(appcast: Path | bytes) -> str | None:
+    """Enclosure URL of the highest build in a Sparkle appcast (file or content), as written there."""
     try:
-        root = ET.parse(appcast).getroot()
+        root = ET.fromstring(appcast) if isinstance(appcast, bytes) else ET.parse(appcast).getroot()
     except (OSError, ET.ParseError):
         return None
     best: tuple[int, str] | None = None
@@ -75,6 +80,36 @@ def latest_zip(appcast: Path) -> str | None:
         if best is None or build > best[0]:
             best = (build, url)
     return best[1] if best else None
+
+
+async def fetch_upstream(url: str) -> bytes:
+    """The official appcast. Tests replace this function."""
+    async with httpx.AsyncClient(follow_redirects=True, timeout=10) as client:
+        r = await client.get(url, headers={"User-Agent": "Guardian server"})
+        r.raise_for_status()
+        return r.content
+
+
+class UpstreamAppcast:
+    """Cached copy of the official appcast. On a fetch error, the last good copy stays in use."""
+
+    def __init__(self, url: str) -> None:
+        self.url = url
+        self.body: bytes | None = None
+        self.at = 0.0
+
+    async def get(self) -> bytes | None:
+        if not self.url:
+            return None
+        if self.body is not None and time.monotonic() - self.at < UPSTREAM_TTL:
+            return self.body
+        try:
+            body = await fetch_upstream(self.url)
+            ET.fromstring(body)
+            self.body, self.at = body, time.monotonic()
+        except (httpx.HTTPError, ET.ParseError) as e:
+            log.warning("Mac app feed %s: %s", self.url, e)
+        return self.body
 
 
 PLACEHOLDER = """<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -92,8 +127,13 @@ def _safe(base: Path, rel: str) -> Path | None:
     return p if p.is_file() else None
 
 
-def install_static(app: FastAPI, web_dist: Path | None, updates_dir: Path, public_url: str) -> None:
+def install_static(
+    app: FastAPI, web_dist: Path | None, updates_dir: Path, public_url: str, mac_appcast_url: str = ""
+) -> None:
     script = INSTALL_SH.replace("__BASE_Q__", shlex.quote(public_url)).replace("__BASE__", public_url)
+    local_appcast = updates_dir / "macos" / "appcast.xml"
+    upstream = UpstreamAppcast(mac_appcast_url)
+    no_cache = {"Cache-Control": "no-cache"}
 
     @app.get("/install.sh", include_in_schema=False)
     def install_sh() -> Response:
@@ -101,14 +141,26 @@ def install_static(app: FastAPI, web_dist: Path | None, updates_dir: Path, publi
             script, media_type="text/x-shellscript", headers={"Cache-Control": "no-cache"}
         )
 
+    # A local appcast (own builds) wins. Else the official feed, proxied: the web app reads it same-origin.
+    @app.get("/updates/macos/appcast.xml", include_in_schema=False)
+    async def appcast() -> Response:
+        if local_appcast.is_file():
+            return FileResponse(local_appcast, media_type="application/xml", headers=no_cache)
+        body = await upstream.get()
+        if body is None:
+            raise HTTPException(404, "No release.")
+        return Response(body, media_type="application/xml", headers=no_cache)
+
     @app.get("/updates/macos/latest.zip", include_in_schema=False)
-    def latest() -> Response:
-        url = latest_zip(updates_dir / "macos" / "appcast.xml")
+    async def latest() -> Response:
+        if local_appcast.is_file():
+            url, base = latest_zip(local_appcast), "/updates/macos/appcast.xml"
+        else:
+            body = await upstream.get()
+            url, base = (latest_zip(body) if body else None), upstream.url
         if url is None:
             raise HTTPException(404, "No release.")
-        return RedirectResponse(
-            urljoin("/updates/macos/appcast.xml", url), 302, headers={"Cache-Control": "no-cache"}
-        )
+        return RedirectResponse(urljoin(base, url), 302, headers=no_cache)
 
     @app.get("/updates/{path:path}", include_in_schema=False)
     def updates(path: str) -> Response:

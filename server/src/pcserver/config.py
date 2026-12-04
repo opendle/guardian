@@ -18,6 +18,10 @@ def load_env_files() -> None:
         load_dotenv(env, override=False)
 
 
+# The signed Mac app of the Guardian project (GitHub Releases). Servers proxy this feed.
+OFFICIAL_APPCAST = "https://github.com/tubededentifrice/guardian/releases/latest/download/appcast.xml"
+
+
 @dataclass
 class Config:
     public_url: str = "http://localhost:5173"
@@ -31,6 +35,8 @@ class Config:
     tz: str = "UTC"
     log_level: str = "info"
     dev: bool = False
+    # Mac app feed when $DATA_DIR/updates/macos/appcast.xml is missing. Empty: local releases only.
+    mac_appcast_url: str = ""
 
     @property
     def rp_id(self) -> str:
@@ -69,4 +75,5 @@ class Config:
             tz=e.get("TZ", "") or "UTC",
             log_level=e.get("LOG_LEVEL", "info").lower(),
             dev=e.get("PC_DEV") == "1",
+            mac_appcast_url=e.get("MAC_APPCAST_URL", OFFICIAL_APPCAST),
         )

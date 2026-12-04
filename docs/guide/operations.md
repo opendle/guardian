@@ -14,9 +14,9 @@ The server updates the database when it starts. The data stays in `data/`. To go
 
 On Unraid: go to **Docker** > **Check for Updates**, then **apply update**.
 
-## Update the Mac app
+## Mac app updates
 
-Publish a new version from your Mac. See [Publish the Mac app](mac-app.md#publish-a-new-version). Kid Macs install it in the next hour.
+Kid Macs check your server for a new version every hour and install it by themselves. Your server gets the versions from the Guardian project on GitHub.
 
 ## Back up
 
@@ -32,10 +32,7 @@ Then copy these files to your backup:
 |---|---|
 | `data/backup.db` | Rules, kids and history. |
 | `data/vapid_private.pem`, `data/vapid_public.txt` | Push keys. Without them, each parent must turn on notifications again. |
-| `data/updates/` | Mac app versions. |
 | `.env` | Settings. |
-
-On your Mac, keep the backup of the update key. See [Publish the Mac app](mac-app.md).
 
 ## Restore
 

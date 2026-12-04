@@ -37,7 +37,7 @@ Owner: site agent. Public website at https://guardian.opendle.com: home page, se
 
 ## Screenshots
 
-Refresh them when a shown screen changes: `make screenshots`, then look at the home page with `make dev`. To show another screen, edit the `scenes` list in `scripts/showcase.sh` and the matching `shot.html` call in `layouts/index.html`. Demo data comes from the server (`pc-admin demo-seed`).
+The root `README.md` shows the same files: keep the scene names. Refresh them when a shown screen changes: `make screenshots`, then look at the home page with `make dev`. To show another screen, edit the `scenes` list in `scripts/showcase.sh` and the matching `shot.html` call in `layouts/index.html`. Demo data comes from the server (`pc-admin demo-seed`).
 
 ## Rules
 

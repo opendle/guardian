@@ -512,6 +512,40 @@ def test_static_spa_and_updates(client: TestClient, st: AppState) -> None:
     assert client.get("/healthz").json() == {"ok": True}
 
 
+def test_official_mac_feed(tmp_path: Path, clock: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from pcserver import static
+    from pcserver.app import create_app
+
+    feed = (
+        b'<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel>'
+        b'<item><sparkle:version>70</sparkle:version><enclosure url="https://gh.test/d/mac-70/G-70.zip"/></item>'
+        b"</channel></rss>"
+    )
+    calls: list[str] = []
+
+    async def fake_fetch(url: str) -> bytes:
+        calls.append(url)
+        if len(calls) > 1:
+            raise httpx.ConnectError("down")
+        return feed
+
+    monkeypatch.setattr(static, "fetch_upstream", fake_fetch)
+    monkeypatch.setattr(static, "UPSTREAM_TTL", 0.0)
+    cfg = Config(
+        data_dir=tmp_path / "data", web_dist=tmp_path / "web", mac_appcast_url="https://gh.test/appcast.xml"
+    )
+    with TestClient(create_app(cfg, clock, background=False)) as c:
+        r = c.get("/updates/macos/appcast.xml")
+        assert r.status_code == 200 and r.content == feed
+        r = c.get("/updates/macos/latest.zip", follow_redirects=False)  # fetch fails: the last copy stays
+        assert r.status_code == 302 and r.headers["location"] == "https://gh.test/d/mac-70/G-70.zip"
+        up = cfg.data_dir / "updates" / "macos"
+        up.mkdir(parents=True, exist_ok=True)
+        (up / "appcast.xml").write_text("<rss/>")  # own builds win
+        assert c.get("/updates/macos/appcast.xml").text == "<rss/>"
+    assert calls == ["https://gh.test/appcast.xml"] * 2
+
+
 def test_openapi_is_current(app: Any) -> None:
     """server/openapi.json must match the code: run `make openapi`."""
     import json

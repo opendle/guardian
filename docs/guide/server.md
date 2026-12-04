@@ -1,6 +1,6 @@
 # Deploy the server
 
-The server is one Docker container. It serves the parent web app, the API for the kid Macs and the Mac app updates. It keeps all data in one folder.
+The server is one Docker container. It serves the parent web app, the API for the kid Macs and the Mac app downloads. It keeps all data in one folder.
 
 ## 1. Create the files
 
@@ -15,7 +15,7 @@ Create `compose.yaml`:
 ```yaml
 services:
   guardian:
-    image: ghcr.io/tubededentifrice/parental-control:latest
+    image: ghcr.io/tubededentifrice/guardian:latest
     restart: unless-stopped
     env_file: .env
     ports:
@@ -45,6 +45,7 @@ LLM_MODEL=gpt-6-luna
 | `LLM_MODEL` | Optional. The model name. |
 | `LLM_REASONING_EFFORT` | Optional. `low` makes decisions faster with reasoning models. |
 | `LOG_LEVEL` | Optional. `info` (default) or `debug`. |
+| `MAC_APPCAST_URL` | Optional. The Mac app update feed. Default: the signed app of the Guardian project. |
 
 > [!WARNING]
 > Passkeys and push notifications are bound to the host name of `PUBLIC_URL`. If you change it later, each parent must add a new passkey and turn on notifications again.
@@ -115,6 +116,6 @@ cp deploy/.env.example deploy/.env   # then edit it
 docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
-The data is then in `deploy/data/`, and the service name is `parental-control`.
+The data is then in `deploy/data/`.
 
 Next: [add the parents](parents.md).

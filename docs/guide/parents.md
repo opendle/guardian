@@ -30,4 +30,4 @@ Run these commands in the server folder:
 | `docker compose exec guardian pc-admin revoke "Sam"` | Removes a parent. |
 | `docker compose exec guardian pc-admin devices` | The kid Macs and their status. |
 
-Next: [publish the Mac app](mac-app.md).
+Next: [set up a kid Mac](kid-mac.md).

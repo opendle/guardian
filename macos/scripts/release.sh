@@ -2,7 +2,10 @@
 # Builds, signs, notarizes and publishes a Mac app release with a Sparkle appcast.
 #
 # Env:
-#   RELEASE_DEST       required. Local dir or rsync target, e.g. server:/srv/pc/data/updates/macos
+#   RELEASE_DEST       optional. Own feed: local dir or rsync target, e.g. server:/srv/pc/data/updates/macos.
+#                      Default: a GitHub release (tag mac-<version>-<build>) with the zip and appcast.xml.
+#                      Every Guardian server proxies the appcast of the latest release (MAC_APPCAST_URL).
+#   GITHUB_REPO        repository for the release (default: tubededentifrice/guardian)
 #   VERSION            marketing version (default: MARKETING_VERSION in Config/Base.xcconfig)
 #   SIGN_IDENTITY      codesign identity (default: the first "Developer ID Application")
 #   ALLOW_DEV_SIGNING  1 = use "Apple Development" when there is no Developer ID (no notarization)
@@ -29,8 +32,17 @@ NOTARY_PROFILE=${NOTARY_PROFILE:-parental-control-notary}
 fail() { echo "release: $*" >&2; exit 1; }
 step() { echo "==> $*"; }
 
-[ -n "${RELEASE_DEST:-}" ] || fail "set RELEASE_DEST (local dir or rsync target)."
 command -v xcodegen >/dev/null || fail "xcodegen missing: brew install xcodegen"
+GITHUB_REPO=${GITHUB_REPO:-tubededentifrice/guardian}
+if [ -z "${RELEASE_DEST:-}" ]; then
+  command -v gh >/dev/null || fail "gh missing: brew install gh, then gh auth login"
+  gh auth status >/dev/null 2>&1 || fail "gh is not signed in: gh auth login"
+  if [ "${RESUME:-0}" != 1 ]; then
+    # The release points to a commit on GitHub: build only pushed, committed code.
+    [ -z "$(git status --porcelain -- . ../extension)" ] || fail "macos/ or extension/ has uncommitted changes."
+    { git fetch --quiet origin main && git merge-base --is-ancestor HEAD origin/main; } || fail "HEAD is not pushed to origin/main."
+  fi
+fi
 
 # 1. Signing identity.
 identities=$(security find-identity -v -p codesigning)
@@ -80,6 +92,7 @@ if [ "${RESUME:-0}" = 1 ]; then
   [ -f "$PENDING" ] || fail "nothing to resume: $PENDING is missing."
   # shellcheck disable=SC1090
   . "$PENDING"
+  COMMIT=${COMMIT:-$(git rev-parse HEAD)}
   APP="$DERIVED/Build/Products/Release/Guardian.app"
   ZIP="$OUT/Guardian-$VERSION-$BUILD_NUMBER.zip"
   [ -d "$APP" ] && [ -f "$ZIP" ] || fail "kept build is missing. Run a full release."
@@ -92,6 +105,7 @@ make -C "$ROOT/../extension" build || echo "release: WARNING: extension build fa
 # 4. Build.
 VERSION=${VERSION:-$(sed -n 's/^MARKETING_VERSION = //p' Config/Base.xcconfig)}
 BUILD_NUMBER=$(git rev-list --count HEAD)
+COMMIT=$(git rev-parse HEAD)
 step "build $VERSION ($BUILD_NUMBER)"
 rm -rf "$DERIVED" "$OUT"
 mkdir -p "$OUT"
@@ -134,10 +148,10 @@ if [ $NOTARIZE = 1 ]; then
     step "notarize"
     SUBMISSION_ID=$(xcrun notarytool submit "$ZIP" --keychain-profile "$NOTARY_PROFILE" --output-format json |
       python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])') || fail "notarytool submit failed."
-    printf 'VERSION=%s\nBUILD_NUMBER=%s\nSUBMISSION_ID=%s\n' "$VERSION" "$BUILD_NUMBER" "$SUBMISSION_ID" >"$PENDING"
+    printf 'VERSION=%s\nBUILD_NUMBER=%s\nCOMMIT=%s\nSUBMISSION_ID=%s\n' "$VERSION" "$BUILD_NUMBER" "$COMMIT" "$SUBMISSION_ID" >"$PENDING"
   fi
   if ! xcrun notarytool wait "$SUBMISSION_ID" --keychain-profile "$NOTARY_PROFILE" --timeout "${NOTARY_TIMEOUT:-1h}"; then
-    fail "notarization of $SUBMISSION_ID is not complete. The build is kept. Later, run: RELEASE_DEST=... RESUME=1 make -C macos release"
+    fail "notarization of $SUBMISSION_ID is not complete. The build is kept. Later, run: RESUME=1 make -C macos release (with the same RELEASE_DEST, if any)"
   fi
   status=$(xcrun notarytool info "$SUBMISSION_ID" --keychain-profile "$NOTARY_PROFILE" --output-format json |
     python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])')
@@ -152,11 +166,16 @@ if [ $NOTARIZE = 1 ]; then
   ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
 fi
 
-# 7. Appcast: keep older entries from the destination when it is a local dir.
+# 7. Appcast: keep older entries from the destination (or the latest GitHub release).
 step "appcast"
 STAGE="$OUT/updates"
+rm -rf "$STAGE"
 mkdir -p "$STAGE"
-case $RELEASE_DEST in
+TAG="mac-$VERSION-$BUILD_NUMBER"
+case ${RELEASE_DEST:-} in
+  "")
+    gh release download --repo "$GITHUB_REPO" --pattern appcast.xml --dir "$STAGE" 2>/dev/null || true
+    DOWNLOAD_PREFIX="https://github.com/$GITHUB_REPO/releases/download/$TAG/" ;;
   *:*) rsync -a "$RELEASE_DEST/appcast.xml" "$STAGE/" 2>/dev/null || true ;;
   *) [ -f "$RELEASE_DEST/appcast.xml" ] && cp "$RELEASE_DEST/appcast.xml" "$STAGE/" ;;
 esac
@@ -167,10 +186,15 @@ PREFIX_ARGS=()
   --maximum-versions 5 "$STAGE"
 
 # 8. Publish.
-step "publish to $RELEASE_DEST"
-case $RELEASE_DEST in
-  *:*) rsync -a "$STAGE/appcast.xml" "$ZIP" "$RELEASE_DEST/" ;;
-  *) mkdir -p "$RELEASE_DEST" && cp "$STAGE/appcast.xml" "$ZIP" "$RELEASE_DEST/" ;;
+case ${RELEASE_DEST:-} in
+  "")
+    step "publish GitHub release $TAG"
+    gh release create "$TAG" --repo "$GITHUB_REPO" --target "$COMMIT" --latest \
+      --title "Guardian for Mac $VERSION ($BUILD_NUMBER)" \
+      --notes "Signed$([ $NOTARIZE = 1 ] && echo " and notarized"). Kid Macs install it from the /install page of their Guardian server and update by themselves." \
+      "$ZIP" "$STAGE/appcast.xml" ;;
+  *:*) step "publish to $RELEASE_DEST"; rsync -a "$STAGE/appcast.xml" "$ZIP" "$RELEASE_DEST/" ;;
+  *) step "publish to $RELEASE_DEST"; mkdir -p "$RELEASE_DEST" && cp "$STAGE/appcast.xml" "$ZIP" "$RELEASE_DEST/" ;;
 esac
 STORE_ZIP="$OUT/guardian-store-$VERSION.$BUILD_NUMBER.zip"
 if [ -f "$STORE_ZIP" ] && security find-generic-password -s guardian.cws-service-account >/dev/null 2>&1; then

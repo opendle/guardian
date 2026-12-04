@@ -6,7 +6,7 @@ Owner: server agent. Also owns `deploy/`. Contracts to implement: [device protoc
 
 - `pyproject.toml` (project `pc-server`, Python 3.13, uv), `uv.lock`, `alembic.ini`, `migrations/versions/`.
 - `src/pcserver/`
-  - `app.py` (factory, OpenAPI), `main.py` (`pc-server`), `cli.py` (`pc-admin`), `config.py` (env), `clock.py` (injected clock), `models.py`, `db.py`, `migrate.py`, `seed.py`, `demo.py`, `tasks.py` (maintenance loop), `hub.py` (in-process SSE pub/sub), `enrich.py` (page details for a pasted URL in `/api/kids/{id}/preview`: YouTube title, channel ID and name, length; other pages: title, description; tests never fetch: `no_page_fetch` fixture), `static.py` (SPA, `/updates`, `/updates/macos/latest.zip` redirect to the newest appcast zip, `/install.sh`). Public without sign-in: `/updates`, `/install.sh`, `/api/chrome-policy.mobileconfig`.
+  - `app.py` (factory, OpenAPI), `main.py` (`pc-server`), `cli.py` (`pc-admin`), `config.py` (env), `clock.py` (injected clock), `models.py`, `db.py`, `migrate.py`, `seed.py`, `demo.py`, `tasks.py` (maintenance loop), `hub.py` (in-process SSE pub/sub), `enrich.py` (page details for a pasted URL in `/api/kids/{id}/preview`: YouTube title, channel ID and name, length; other pages: title, description; tests never fetch: `no_page_fetch` fixture), `static.py` (SPA, `/updates`, `/updates/macos/appcast.xml` (local file, else proxied `MAC_APPCAST_URL`), `/updates/macos/latest.zip` redirect to the newest appcast zip, `/install.sh`; tests never fetch: monkeypatch `fetch_upstream`). Public without sign-in: `/updates`, `/install.sh`, `/api/chrome-policy.mobileconfig`.
   - `rules/`: `engine.py` (pure engine, no DB, no clock), `timeutil.py` (schedules, periods, DST), `matching.py`, `service.py` (DB → engine, usage), `check.py` (one `/check`: engine + LLM + decision log).
   - `llm/`: `prompt.py` (system prompt, `PROMPT_VERSION` is part of the cache key), `context.py` (input JSON, today summary), `client.py`, `service.py` (cache, shared calls, wait budget, late answer → `invalidate_cache`).
   - `device/`: device protocol routes, `alerts.py` (lifecycle → alerts, device status).
@@ -30,11 +30,11 @@ Owner: server agent. Also owns `deploy/`. Contracts to implement: [device protoc
 
 Start fresh in dev: stop the server, delete `server/.data/`.
 
-Admin (`pc-admin`, also in the container: `docker compose exec parental-control pc-admin …`): `invite --name`, `adults`, `revoke <adult>`, `logout <adult>`, `kids`, `devices`, `revoke-device <id>`, `seed`, `vapid-key`, `demo-seed` (needs `PC_DEV=1` or `--yes`).
+Admin (`pc-admin`, also in the container: `docker compose exec guardian pc-admin …`): `invite --name`, `adults`, `revoke <adult>`, `logout <adult>`, `kids`, `devices`, `revoke-device <id>`, `seed`, `vapid-key`, `demo-seed` (needs `PC_DEV=1` or `--yes`).
 
 ## Config
 
-Env: `PUBLIC_URL`, `DATA_DIR`, `PORT`, `WEB_DIST`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_REASONING_EFFORT` (optional, for reasoning models), `TZ` (first-start default of `settings.timezone`), `LOG_LEVEL`. `PC_NO_DOTENV=1` skips `../.env`.
+Env: `PUBLIC_URL`, `DATA_DIR`, `PORT`, `WEB_DIST`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_REASONING_EFFORT` (optional, for reasoning models), `TZ` (first-start default of `settings.timezone`), `LOG_LEVEL`, `MAC_APPCAST_URL` (Mac app feed when `$DATA_DIR/updates/macos/appcast.xml` is missing; default: latest GitHub release; empty: local only). `PC_NO_DOTENV=1` skips `../.env`.
 
 ## Rules
 

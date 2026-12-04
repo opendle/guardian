@@ -34,7 +34,7 @@ disableKinds = ["taxonomy", "term", "RSS"]
   description = "Self-hosted parental control for Mac and Chrome. Rules, time limits and an AI that judges each video with your instructions."
   repoURL = "https://github.com/tubededentifrice/guardian"
   # Guide pages in reading order: docs/guide/<name>.md. docs/guide/README.md is /docs/.
-  guide = ["server", "parents", "mac-app", "kid-mac", "operations", "agents"]
+  guide = ["server", "parents", "kid-mac", "operations", "agents"]
 
 [markup.goldmark.parser.attribute]
   block = true

@@ -10,16 +10,10 @@ Do these steps once for each kid Mac. The kid account can be an admin account. G
 ## 2. Install the app
 
 1. On the kid Mac, sign in to the kid account. Open `https://guardian.example.org/install`. No sign-in is necessary.
-2. Copy the command, paste it in Terminal and press Return. The command downloads the latest version, puts **Guardian** in Applications and opens it.
+2. Copy the command, paste it in Terminal and press Return. The command downloads the latest signed version, puts **Guardian** in Applications and opens it.
 3. If macOS asks, approve **Guardian** in **System Settings** > **General** > **Login Items & Extensions**. The app then starts at each login and starts again if it stops.
 4. In the **Pair This Mac** window, enter the server address and the pairing code. Select **Pair**.
 5. Optional: in the menu bar icon, select **Allow Window Titles…**. Then allow Guardian in **System Settings** > **Privacy & Security** > **Accessibility**. The timeline then shows the window titles of apps.
-
-If you published the app with a free Apple ID, run this command once after the install:
-
-```sh
-xattr -dr com.apple.quarantine "/Applications/Guardian.app"
-```
 
 ## 3. Install the Chrome profile
 

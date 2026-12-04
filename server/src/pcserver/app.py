@@ -115,7 +115,9 @@ def create_app(
         push.router,
     ):
         app.include_router(r)
-    install_static(app, config.web_dist, config.data_dir / "updates", config.public_url)
+    install_static(
+        app, config.web_dist, config.data_dir / "updates", config.public_url, config.mac_appcast_url
+    )
     app.openapi = lambda: build_openapi(app)  # type: ignore[method-assign]
     return app
 
