@@ -29,7 +29,7 @@ Stop and tell me exactly what to do when a step needs me.
 
 - Give the LLM key, if you use one.
 - Create your passkey from the invite link, and turn on notifications.
-- On each kid Mac: run the install command, approve the login item, enter the pairing code, and install the Chrome profile.
+- On each kid Mac, follow the [kid Mac setup guide](kid-mac.md).
 
 ## Pages for agents
 

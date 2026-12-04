@@ -9,11 +9,24 @@ Do these steps once for each kid Mac. The kid account can be an admin account. G
 
 ## 2. Install the app
 
-1. On the kid Mac, sign in to the kid account. Open `https://guardian.example.org/install`. No sign-in is necessary.
-2. Copy the command, paste it in Terminal and press Return. The command downloads the latest signed version, puts **Guardian** in Applications and opens it.
-3. If macOS asks, approve **Guardian** in **System Settings** > **General** > **Login Items & Extensions**. The app then starts at each login and starts again if it stops.
-4. In the **Pair This Mac** window, enter the server address and the pairing code. Select **Pair**.
-5. Optional: in the menu bar icon, select **Allow Window Titles…**. Then allow Guardian in **System Settings** > **Privacy & Security** > **Accessibility**. The timeline then shows the window titles of apps.
+On the kid Mac, sign in to the kid account. Open `/install` on your Guardian server, for example `https://guardian.example.org/install`. Choose one of these options.
+
+### Option 1. Install with Finder
+
+1. Select **Download version** on the install page to get the signed Guardian app.
+2. In Finder, open **Downloads**. If the file is a ZIP archive, double-click it to extract **Guardian**.
+3. Drag **Guardian** to **Applications**.
+4. Open **Guardian** from **Applications**.
+
+### Option 2. Install with Terminal
+
+Copy the command from the install page. Paste it in Terminal and press Return. The command downloads the signed app, moves it to **Applications** and opens it.
+
+### Approve and pair the app
+
+1. If macOS asks, approve **Guardian** in **System Settings** > **General** > **Login Items & Extensions**. The app then starts at each login and starts again if it stops.
+2. In the **Pair This Mac** window, enter the server address and the pairing code. Select **Pair**.
+3. Optional: in the menu bar icon, select **Allow Window Titles…**. Then allow Guardian in **System Settings** > **Privacy & Security** > **Accessibility**. The timeline then shows the window titles of apps.
 
 ## 3. Install the Chrome profile
 
