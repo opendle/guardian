@@ -40,7 +40,7 @@ openapi:
 	$(MAKE) -C web api-types
 
 docker:
-	docker build -f deploy/Dockerfile -t parental-control:dev .
+	docker build -f deploy/Dockerfile -t guardian:dev .
 
 docker-up:
 	docker compose -f deploy/docker-compose.yml up --build -d

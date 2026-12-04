@@ -12,4 +12,4 @@ description: Run the backend locally with demo data and a signed-in session, or 
 5. Pair a test device: `POST /api/kids/{id}/devices {"name": "..."}` gives a code. On the Mac app, enter `http://localhost:8787` (or the Vite origin) and the code.
 6. Checks: `curl -s localhost:8787/healthz`; API docs at http://127.0.0.1:8787/api/docs; `uv run pc-admin devices` (from `server/`).
 
-Docker: `make docker`, then `cp deploy/.env.example deploy/.env`, fill it, `make docker-up`. Invite: `docker compose -f deploy/docker-compose.yml exec parental-control pc-admin invite --name Vincent`.
+Docker: `make docker`, then `cp deploy/.env.example deploy/.env`, fill it, `make docker-up`. Invite: `docker compose -f deploy/docker-compose.yml exec guardian pc-admin invite --name Vincent`.

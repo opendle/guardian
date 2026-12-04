@@ -47,7 +47,7 @@ swiftc -O -o "$TMP/ax" "$ROOT/e2e/mac/ax.swift"
 mkdir "$TMP/data"
 if [ "${E2E_LLM:-}" = 1 ]; then ENV_FILE="$ROOT/.env"; else ENV_FILE=/dev/null; fi
 docker run -d --name "$NAME" -p "127.0.0.1:$PORT:8787" -v "$TMP/data:/data" \
-  -e "PUBLIC_URL=http://localhost:$PORT" -e TZ=Europe/Paris --env-file "$ENV_FILE" parental-control:dev >/dev/null
+  -e "PUBLIC_URL=http://localhost:$PORT" -e TZ=Europe/Paris --env-file "$ENV_FILE" guardian:dev >/dev/null
 i=0
 until curl -sf "localhost:$PORT/healthz" >/dev/null; do
   i=$((i + 1))

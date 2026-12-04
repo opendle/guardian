@@ -20,7 +20,7 @@ permissions:
   packages: write
 
 env:
-  IMAGE: ghcr.io/tubededentifrice/parental-control
+  IMAGE: ghcr.io/tubededentifrice/guardian
 
 jobs:
   build:
@@ -42,9 +42,9 @@ jobs:
             type=raw,value=latest
             type=sha,prefix=sha-,format=short
           labels: |
-            org.opencontainers.image.title=parental-control
-            org.opencontainers.image.description=Parental control server and parent web app
-            org.opencontainers.image.source=https://github.com/tubededentifrice/parental-control
+            org.opencontainers.image.title=guardian
+            org.opencontainers.image.description=Guardian server and parent web app
+            org.opencontainers.image.source=https://github.com/tubededentifrice/guardian
       - uses: docker/build-push-action@v7
         with:
           context: .

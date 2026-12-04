@@ -1,9 +1,9 @@
 services:
-  parental-control:
+  guardian:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
-    image: parental-control:latest
+    image: guardian:latest
     restart: unless-stopped
     env_file: .env
     ports:
