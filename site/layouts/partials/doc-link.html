@@ -1,0 +1,20 @@
+{{- /*
+  Resolve a link of a repository doc. Argument: dict "page" "dest".
+  Published docs map to their site URL, other relative paths to GitHub, the rest stays.
+*/ -}}
+{{- $dest := .dest }}
+{{- $source := .page.Params.source }}
+{{- $u := urls.Parse $dest }}
+{{- if and $source (not $u.Scheme) (not (hasPrefix $dest "/")) (not (hasPrefix $dest "#")) }}
+  {{- $file := path.Join (path.Dir $source) $u.Path }}
+  {{- $routes := dict "docs/guide/README.md" "/docs/" "docs/privacy.md" "/privacy/" }}
+  {{- range site.Params.guide }}{{ $routes = merge $routes (dict (printf "docs/guide/%s.md" .) (printf "/docs/%s/" .)) }}{{ end }}
+  {{- $frag := cond (ne $u.Fragment "") (printf "#%s" $u.Fragment) "" }}
+  {{- with index $routes $file }}
+    {{- $dest = printf "%s%s" . $frag }}
+  {{- else }}
+    {{- $kind := cond (strings.Contains (path.Base $file) ".") "blob" "tree" }}
+    {{- $dest = printf "%s/%s/main/%s%s" site.Params.repoURL $kind $file $frag }}
+  {{- end }}
+{{- end }}
+{{- return $dest }}

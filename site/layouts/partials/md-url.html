@@ -1,0 +1,3 @@
+{{- /* The Markdown URL of a page: /docs/index.md, /docs/<name>.md or /privacy.md. */ -}}
+{{- $p := strings.TrimSuffix "/" .RelPermalink }}
+{{- return cond .IsSection (printf "%s/index.md" $p) (printf "%s.md" $p) }}

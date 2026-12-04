@@ -1,0 +1,45 @@
+{{- /* A guide page: the sidebar, the article and the table of contents. */ -}}
+{{- $page := .page }}
+{{- $section := site.GetPage "/docs" }}
+{{- $pages := slice $section }}
+{{- range site.Params.guide }}{{ $pages = $pages | append (site.GetPage (printf "/docs/%s" .)) }}{{ end }}
+{{- $index := 0 }}
+{{- range $i, $p := $pages }}{{ if eq $p $page }}{{ $index = $i }}{{ end }}{{ end }}
+{{- $hasToc := in .toc "<li" }}
+<div class="docs{{ if not $hasToc }} docs-no-toc{{ end }}">
+  <nav class="docs-nav" aria-label="Guide">
+    <ol>
+      {{- range $i, $p := $pages }}
+      <li><a href="{{ $p.RelPermalink }}"{{ if eq $p $page }} aria-current="page"{{ end }}>{{ if $i }}<span class="docs-nav-number">{{ $i }}</span>{{ end }}{{ cond (eq $i 0) "Overview" $p.Title }}</a></li>
+      {{- end }}
+    </ol>
+  </nav>
+
+  <article class="docs-main">
+    <header class="docs-header">
+      <h1>{{ .title }}</h1>
+      {{- with .lead }}
+      <p class="docs-lead">{{ . | $page.RenderString }}</p>
+      {{- end }}
+    </header>
+    <div class="prose">
+      {{ .body }}
+    </div>
+    {{- $prev := cond (gt $index 0) (index $pages (sub $index 1)) false }}
+    {{- $next := cond (lt $index (sub (len $pages) 1)) (index $pages (add $index 1)) false }}
+    <nav class="pager" aria-label="Previous and next pages">
+      {{- with $prev }}
+      <a class="pager-prev" href="{{ .RelPermalink }}" rel="prev">{{ partial "icon.html" "arrow-left" }}<span>{{ cond .IsSection "Overview" .Title }}</span></a>
+      {{- end }}
+      {{- with $next }}
+      <a class="pager-next" href="{{ .RelPermalink }}" rel="next"><span>{{ .Title }}</span>{{ partial "icon.html" "arrow-right" }}</a>
+      {{- end }}
+    </nav>
+  </article>
+
+  {{- if $hasToc }}
+  <aside class="docs-toc" aria-label="On this page">
+    {{ .toc }}
+  </aside>
+  {{- end }}
+</div>

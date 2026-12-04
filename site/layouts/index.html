@@ -1,0 +1,138 @@
+{{ define "main" }}
+{{- $actions := slice
+  (dict "id" "allow" "icon" "check" "name" "Allow" "text" "The app or page opens as usual.")
+  (dict "id" "challenge" "icon" "hand" "name" "Challenge" "text" "A short pause asks the kid to think. They can continue, and you get a note.")
+  (dict "id" "llm" "icon" "sparkles" "name" "AI decides" "text" "The AI reads the page, the age of the kid and your instructions, then picks one of the other three.")
+  (dict "id" "block" "icon" "ban" "name" "Block" "text" "The page stays closed. The kid can ask you, and you answer from your phone.")
+-}}
+{{- $features := slice
+  (dict "id" "timeline" "shot" "timeline-desktop" "title" "Know where the time went." "text" "A timeline of each day, app by app and video by video. Only time on screen counts: a hidden tab or a covered window does not." "alt" "Timeline of one day for a kid: a bar of the day, each app and video with its duration, and time per group.")
+  (dict "id" "rules" "shot" "schedule-desktop" "title" "Rules that fit your week." "text" "Put apps and sites in groups. Give each group a weekly schedule and limits per day, week or month. When rules overlap, the strictest wins." "alt" "The Games group: a week grid that blocks games at night, and a limit that challenges after 60 minutes and blocks after 120.")
+  (dict "id" "ai" "shot" "explain-desktop" "title" "An AI that follows your rules." "text" "Write what you like and what you do not, in your own words. The AI applies it to each new video or page, and tells you why." "alt" "A challenged video with the reason from the AI, and buttons to add the channel or the site to a group.")
+-}}
+{{- $details := slice
+  (dict "icon" "alert" "title" "Tamper alerts" "text" "A push when the app is quit, goes silent or the Chrome extension is missing.")
+  (dict "icon" "chrome" "title" "Locked Chrome" "text" "A Chrome profile installs the extension and turns off Incognito and Guest mode.")
+  (dict "icon" "wifi-off" "title" "Works offline" "text" "With no network, the Mac uses its last answers. New pages get a challenge.")
+  (dict "icon" "lock-open" "title" "Unlock codes" "text" "A one-time code turns off the limits for up to two hours, for you.")
+  (dict "icon" "key" "title" "Passkeys only" "text" "Parents sign in with a passkey. There is no password to steal.")
+  (dict "icon" "refresh" "title" "Silent updates" "text" "Kid Macs update from your server. The kid has nothing to do.")
+-}}
+
+<section class="hero" aria-labelledby="hero-title">
+  <div class="hero-copy">
+    <h1 id="hero-title">Screen time,<br>with judgment.</h1>
+    <p class="hero-lede">Guardian is a self-hosted parental control for Mac and Chrome. Set rules for groups of apps and sites, and let an AI judge each video with your instructions.</p>
+    <div class="hero-actions">
+      <a class="button" href="/docs/">Self-host Guardian {{ partial "icon.html" "arrow-right" }}</a>
+      <a class="button button-quiet" href="{{ site.Params.repoURL }}">{{ partial "icon.html" "github" }} Source code</a>
+    </div>
+  </div>
+  <div class="hero-stage">
+    <figure class="frame frame-browser">
+      {{ partial "shot.html" (dict "name" "live-desktop" "alt" "The Live page: what each kid has on screen now, with the device status and the latest requests." "eager" true) }}
+    </figure>
+    <figure class="frame frame-phone">
+      {{ partial "shot.html" (dict "name" "requests-phone" "alt" "An access request on a phone, with buttons to approve for 15 minutes to the end of the day, or deny." "eager" true) }}
+    </figure>
+  </div>
+</section>
+
+<section class="actions" aria-labelledby="actions-title">
+  <div class="container">
+    <h2 id="actions-title" class="section-title">Four answers. You pick when.</h2>
+    <ul class="action-grid">
+      {{- range $actions }}
+      <li class="action action-{{ .id }}">
+        <span class="action-icon">{{ partial "icon.html" .icon }}</span>
+        <h3>{{ .name }}</h3>
+        <p>{{ .text }}</p>
+      </li>
+      {{- end }}
+    </ul>
+  </div>
+</section>
+
+<section class="features" id="features" aria-label="Features">
+  {{- range $i, $f := $features }}
+  <article class="feature{{ if modBool $i 2 }}{{ else }} feature-flip{{ end }}" id="{{ .id }}">
+    <div class="feature-copy">
+      <h2>{{ .title }}</h2>
+      <p>{{ .text }}</p>
+    </div>
+    <figure class="frame frame-browser">
+      {{ partial "shot.html" (dict "name" .shot "alt" .alt) }}
+    </figure>
+  </article>
+  {{- end }}
+
+  <article class="feature feature-kids" id="kids">
+    <div class="feature-copy">
+      <h2>Calm screens for kids.</h2>
+      <p>No alarms and no lectures. One short sentence, one clear choice, and a way to ask you.</p>
+    </div>
+    <div class="kid-shots">
+      <figure class="frame frame-plain">
+        {{ partial "shot.html" (dict "name" "challenge" "alt" "A challenge over a video: Do you really want to open this? With Continue and Go back.") }}
+      </figure>
+      <figure class="frame frame-plain">
+        {{ partial "shot.html" (dict "name" "block" "alt" "A blocked page: Games are blocked until 18:00. Waiting for a parent.") }}
+      </figure>
+    </div>
+  </article>
+</section>
+
+<section class="details" aria-labelledby="details-title">
+  <div class="container">
+    <h2 id="details-title" class="section-title">Made for a real family.</h2>
+    <ul class="detail-grid">
+      {{- range $details }}
+      <li class="detail">
+        {{ partial "icon.html" .icon }}
+        <h3>{{ .title }}</h3>
+        <p>{{ .text }}</p>
+      </li>
+      {{- end }}
+    </ul>
+  </div>
+</section>
+
+<section class="own" aria-labelledby="own-title">
+  <div class="container own-inner">
+    <div class="own-copy">
+      <h2 id="own-title">Your server.<br>Your data.</h2>
+      <p>Guardian runs as one Docker container in your home or on your server. The history of your kids stays there. Only the LLM endpoint that you choose sees the pages it must judge.</p>
+    </div>
+    <dl class="own-facts">
+      <div><dt>{{ partial "icon.html" "server" }}One container</dt><dd>Docker, SQLite, no other service.</dd></div>
+      <div><dt>{{ partial "icon.html" "sparkles" }}Your LLM</dt><dd>Any OpenAI-compatible endpoint, or none.</dd></div>
+      <div><dt>{{ partial "icon.html" "code" }}Open source</dt><dd>Apache 2.0. No account with us.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="start" aria-labelledby="start-title">
+  <div class="container">
+    <h2 id="start-title" class="section-title">Set it up in an afternoon.</h2>
+    <ol class="steps">
+      {{- range $i, $name := first 4 site.Params.guide }}
+      {{- with site.GetPage (printf "/docs/%s" $name) }}
+      <li>
+        <a href="{{ .RelPermalink }}">
+          <span class="step-number">{{ add $i 1 }}</span>
+          <span>{{ .Title }}</span>
+        </a>
+      </li>
+      {{- end }}
+      {{- end }}
+    </ol>
+    {{- with site.GetPage "/docs/agents" }}
+    <a class="agent-card" href="{{ .RelPermalink }}">
+      {{ partial "icon.html" "bot" }}
+      <span>{{ .Title }}</span>
+      {{ partial "icon.html" "arrow-right" }}
+    </a>
+    {{- end }}
+  </div>
+</section>
+{{ end }}

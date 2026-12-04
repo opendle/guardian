@@ -1,0 +1,13 @@
+{{ define "main" }}
+<article class="doc">
+  <header class="docs-header">
+    <h1>{{ .Title }}</h1>
+    {{- with .Params.description }}
+    <p class="docs-lead">{{ . | $.RenderString }}</p>
+    {{- end }}
+  </header>
+  <div class="prose">
+    {{ .Content }}
+  </div>
+</article>
+{{ end }}

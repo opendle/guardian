@@ -35,8 +35,8 @@ If a version still waits for review, the release skips the upload (the next rele
 | Visibility | **Unlisted** |
 | Icon | `extension/public/icons/icon-128.png` |
 | Screenshots | `extension/out/store/*.png` (1280×800, from `make -C extension screenshots store`) |
-| Privacy policy | https://github.com/tubededentifrice/parental-control/blob/main/docs/privacy.md |
-| Homepage | https://github.com/tubededentifrice/parental-control |
+| Privacy policy | https://guardian.opendle.com/privacy/ |
+| Homepage | https://guardian.opendle.com |
 
 Description:
 

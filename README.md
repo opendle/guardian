@@ -19,7 +19,7 @@ Self-hosted parental control for kids on macOS with Chrome. Rules per group of a
 
 ## Docs
 
-- [Setup guide](docs/setup.md): deploy, first adult, kid Mac, releases, backups, alerts.
+- [Self-hosting guide](docs/guide/README.md), also at https://guardian.opendle.com/docs/: server, parents, Mac app, kid Mac, maintenance, install with an AI agent.
 - [Specification](docs/spec.md) and [architecture](docs/architecture.md).
 - Protocols: [device](docs/device-protocol.md), [extension](docs/extension-protocol.md). [Data model](docs/data-model.md).
 - Contributors and agents: [AGENTS.md](AGENTS.md).

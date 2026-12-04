@@ -1,0 +1,20 @@
+{{- /*
+  Pages built from the repository docs (mounted at assets/repo-docs):
+  docs/guide/<name>.md -> /docs/<name>/ (order: params.guide), docs/privacy.md -> /privacy/.
+  Each file starts with "# Title" and a lead paragraph. docs/guide/README.md feeds /docs/ (layouts/docs/list.html).
+*/ -}}
+{{- $files := slice }}
+{{- range $i, $name := site.Params.guide }}
+  {{- $files = $files | append (dict "src" (printf "guide/%s.md" $name) "path" (printf "docs/%s" $name) "weight" (add $i 1)) }}
+{{- end }}
+{{- $files = $files | append (dict "src" "privacy.md" "path" "privacy" "weight" 0) }}
+{{- range $files }}
+  {{- $doc := partial "repo-doc.html" .src }}
+  {{- $.AddPage (dict
+    "path" .path
+    "title" $doc.title
+    "weight" .weight
+    "params" (dict "description" $doc.lead "source" (printf "docs/%s" .src))
+    "content" (dict "mediaType" "text/markdown" "value" $doc.body)
+  ) }}
+{{- end }}

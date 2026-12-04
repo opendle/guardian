@@ -12,7 +12,8 @@ Self-hosted parental control: server + parent PWA (Docker), macOS menu-bar agent
 | `macos/` | Mac menu-bar agent (SwiftUI, XcodeGen, Sparkle) | mac | [macos/AGENTS.md](macos/AGENTS.md) |
 | `extension/` | Chrome MV3 extension | extension | [extension/AGENTS.md](extension/AGENTS.md) |
 | `e2e/` | Full-stack test: Docker image, web UI, dev Mac app, extension | shared | [e2e/AGENTS.md](e2e/AGENTS.md) |
-| `docs/` | Spec, architecture, protocols, data model, [setup guide](docs/setup.md) | shared | |
+| `site/` | Public website guardian.opendle.com (Hugo, nginx image) | site | [site/AGENTS.md](site/AGENTS.md) |
+| `docs/` | Spec, architecture, protocols, data model, [self-hosting guide](docs/guide/README.md) (published on the site) | shared | |
 | `contracts/` | Canonical protocol examples, used by tests on both sides | shared | [contracts/README.md](contracts/README.md) |
 | `.claude/skills/` | Repeatable workflows | shared | |
 | `scripts/commit` | Path-limited commit + push | shared | |
@@ -31,10 +32,11 @@ Root `Makefile` delegates to `<component>/Makefile`. Targets every component kee
 make setup            # git hooks + all deps
 make dev              # server :8787 + web :5173
 make test | lint | fmt | build
-make server-test      # one component: <server|web|extension|macos>-<setup|test|lint|build>
+make server-test      # one component: <server|web|extension|macos|site>-<setup|test|lint|build>
 make openapi          # export server/openapi.json, regenerate web types
 make docker           # build the image; make docker-up / docker-down
 make e2e-stack        # full stack: image + web UI + dev Mac app + extension (skill full-stack-e2e)
+make site-test        # public site image + route checks; make -C site deploy (skill public-site)
 ```
 
 | Port | Use |
@@ -45,6 +47,7 @@ make e2e-stack        # full stack: image + web UI + dev Mac app + extension (sk
 | 47801 | Mac app localhost WebSocket (dev build) |
 | 8799 | web e2e server (`make -C web e2e`) |
 | 18790 | full-stack e2e container (`make e2e-stack`, `E2E_PORT`) |
+| 1313 | public site preview (`make -C site dev`) |
 
 Dev `PUBLIC_URL=http://localhost:5173`. Dev data: `server/.data/`.
 

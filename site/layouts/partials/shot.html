@@ -1,0 +1,14 @@
+{{- /*
+  A theme-aware, fingerprinted screenshot from assets/showcase (scripts/showcase.sh).
+  name: scene. alt: text. eager: load at once. Sizes come from data/showcase.json.
+*/ -}}
+{{- $size := index hugo.Data.showcase .name }}
+{{- if not $size }}{{ errorf "showcase scene %q missing from data/showcase.json" .name }}{{ end }}
+{{- $scale := int $size.scale }}
+{{- $light := resources.Get (printf "showcase/%s-light.webp" .name) | fingerprint }}
+{{- $dark := resources.Get (printf "showcase/%s-dark.webp" .name) | fingerprint }}
+{{- $d := cond (gt $scale 1) (printf " %dx" $scale) "" }}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="{{ $dark.RelPermalink }}{{ $d }}" type="image/webp">
+  <img src="{{ $light.RelPermalink }}"{{ with $d }} srcset="{{ $light.RelPermalink }}{{ . }}"{{ end }} alt="{{ .alt }}" width="{{ div (int $size.width) $scale }}" height="{{ div (int $size.height) $scale }}"{{ if .eager }} fetchpriority="high"{{ else }} loading="lazy" decoding="async"{{ end }}>
+</picture>

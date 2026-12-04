@@ -1,0 +1,42 @@
+{
+  "live-desktop": {
+    "width": 2880,
+    "height": 1800,
+    "scale": 2
+  },
+  "requests-phone": {
+    "width": 780,
+    "height": 1688,
+    "scale": 2
+  },
+  "timeline-desktop": {
+    "width": 2880,
+    "height": 1800,
+    "scale": 2
+  },
+  "schedule-desktop": {
+    "width": 2880,
+    "height": 1800,
+    "scale": 2
+  },
+  "explain-desktop": {
+    "width": 2880,
+    "height": 1800,
+    "scale": 2
+  },
+  "devices-desktop": {
+    "width": 2880,
+    "height": 1800,
+    "scale": 2
+  },
+  "challenge": {
+    "width": 1100,
+    "height": 720,
+    "scale": 1
+  },
+  "block": {
+    "width": 1100,
+    "height": 720,
+    "scale": 1
+  }
+}

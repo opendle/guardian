@@ -1,0 +1,4 @@
+{{ define "main" }}
+{{- $doc := partial "repo-doc.html" "guide/README.md" }}
+{{ partial "docs/page.html" (dict "page" . "title" $doc.title "lead" $doc.lead "body" (.RenderString (dict "display" "block") $doc.body) "toc" "") }}
+{{ end }}

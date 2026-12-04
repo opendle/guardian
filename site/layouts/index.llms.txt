@@ -1,0 +1,19 @@
+{{- $doc := partial "repo-doc.html" "guide/README.md" -}}
+# Guardian
+
+> {{ site.Params.description }}
+
+Guardian is self-hosted. Each family runs its own server. Follow the guide pages in order. Each page has commands and checks.
+
+- Source code: {{ site.Params.repoURL }}
+- [{{ $doc.title }}]({{ "docs/index.md" | absURL }}): {{ $doc.lead }}
+
+## Guide
+{{ range site.Params.guide }}
+{{- with site.GetPage (printf "/docs/%s" .) }}
+- [{{ .Title }}]({{ printf "docs/%s.md" (path.Base .RelPermalink) | absURL }}): {{ .Params.description }}
+{{- end }}
+{{- end }}
+
+## Other
+- [Privacy policy]({{ "privacy.md" | absURL }})

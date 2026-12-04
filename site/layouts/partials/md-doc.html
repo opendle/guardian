@@ -1,0 +1,15 @@
+{{- /* Markdown of a repository doc for agents: absolute links, site pages as .md. Argument: dict "page" "title" "lead" "body". */ -}}
+{{- $page := .page }}
+{{- $base := strings.TrimSuffix "/" site.BaseURL }}
+{{- $text := printf "# %s\n\n%s\n\n%s" .title .lead .body }}
+{{- range findRESubmatch `\]\(([^)\s]+)\)` $text }}
+  {{- $dest := partial "doc-link.html" (dict "page" $page "dest" (index . 1)) }}
+  {{- if hasPrefix $dest "/" }}
+    {{- $u := urls.Parse $dest }}
+    {{- $p := strings.TrimSuffix "/" $u.Path }}
+    {{- $p = cond (eq $p "/docs") "/docs/index.md" (printf "%s.md" $p) }}
+    {{- $dest = printf "%s%s%s" $base $p (cond (ne $u.Fragment "") (printf "#%s" $u.Fragment) "") }}
+  {{- end }}
+  {{- $text = replace $text (index . 0) (printf "](%s)" $dest) }}
+{{- end }}
+{{- return $text }}

@@ -1,0 +1,8 @@
+{{- /* Split a repository doc (path under docs/) into title, lead paragraph and body. */ -}}
+{{- $r := resources.Get (printf "repo-docs/%s" .) }}
+{{- if not $r }}{{ errorf "repo doc docs/%s not found" . }}{{ end }}
+{{- $raw := replace $r.Content "\r\n" "\n" }}
+{{- $m := findRESubmatch `^# ([^\n]+)\n+([^\n#>|\x60-][^\n]*(?:\n[^\n]+)*)\n*` $raw 1 }}
+{{- if not $m }}{{ errorf "docs/%s must start with '# Title' and a lead paragraph" . }}{{ end }}
+{{- $m = index $m 0 }}
+{{- return dict "title" (index $m 1) "lead" (index $m 2) "body" (strings.TrimPrefix (index $m 0) $raw) }}

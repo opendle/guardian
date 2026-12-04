@@ -1,0 +1,52 @@
+baseURL = "https://guardian.opendle.com/"
+title = "Guardian"
+disableKinds = ["taxonomy", "term", "RSS"]
+
+# The guide pages come from the repository docs/ (single source, also read on GitHub).
+[[module.mounts]]
+  source = "../docs"
+  target = "assets/repo-docs"
+[[module.mounts]]
+  source = "assets"
+  target = "assets"
+
+[mediaTypes."text/markdown"]
+  suffixes = ["md"]
+
+[outputFormats.Markdown]
+  mediaType = "text/markdown"
+  baseName = "index"
+  isPlainText = true
+  notAlternative = false
+
+[outputFormats.LLMS]
+  mediaType = "text/plain"
+  baseName = "llms"
+  isPlainText = true
+  notAlternative = true
+
+[outputs]
+  home = ["HTML", "LLMS"]
+  section = ["HTML", "Markdown"]
+  page = ["HTML", "Markdown"]
+
+[params]
+  description = "Self-hosted parental control for Mac and Chrome. Rules, time limits and an AI that judges each video with your instructions."
+  repoURL = "https://github.com/tubededentifrice/guardian"
+  # Guide pages in reading order: docs/guide/<name>.md. docs/guide/README.md is /docs/.
+  guide = ["server", "parents", "mac-app", "kid-mac", "operations", "agents"]
+
+[markup.goldmark.parser.attribute]
+  block = true
+
+# The CSP blocks inline styles: the highlighter uses the classes in site.css.
+[markup.highlight]
+  noClasses = false
+
+[markup.tableOfContents]
+  startLevel = 2
+  endLevel = 2
+  ordered = false
+
+[minify]
+  minifyOutput = true

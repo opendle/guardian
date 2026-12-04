@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {{- $title := cond .IsHome "Guardian: self-hosted parental control for Mac" (printf "%s | Guardian" .Title) }}
+  {{- $description := .Params.description | default site.Params.description | plainify }}
+  <title>{{ $title }}</title>
+  <meta name="description" content="{{ $description }}">
+  <link rel="canonical" href="{{ .Permalink }}">
+  {{- with .OutputFormats.Get "Markdown" }}
+  <link rel="alternate" type="text/markdown" href="{{ partial "md-url.html" $ | absURL }}">
+  {{- end }}
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="theme-color" content="#f2f4f3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1412" media="(prefers-color-scheme: dark)">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Guardian">
+  <meta property="og:title" content="{{ $title }}">
+  <meta property="og:description" content="{{ $description }}">
+  <meta property="og:url" content="{{ .Permalink }}">
+  <meta property="og:image" content="{{ "og-image.png" | absURL }}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="preload" href="/fonts/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/atkinson-hyperlegible-next.woff2" as="font" type="font/woff2" crossorigin>
+  {{- with resources.Get "css/site.css" | minify | fingerprint }}
+  <link rel="stylesheet" href="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}">
+  {{- end }}
+</head>
+<body class="{{ if .IsHome }}page-home{{ else if eq .Section "docs" }}page-docs{{ else }}page-doc{{ end }}">
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a class="brand" href="/" aria-label="Guardian home">{{ partial "mark.html" "brand-mark" }}<span>Guardian</span></a>
+      <nav class="site-nav" aria-label="Sections">
+        <a href="/#features">Features</a>
+        <a href="/docs/"{{ if eq .Section "docs" }} aria-current="page"{{ end }}>Docs</a>
+        <a class="site-nav-github" href="{{ site.Params.repoURL }}" aria-label="GitHub">{{ partial "icon.html" "github" }}</a>
+      </nav>
+    </div>
+  </header>
+  <main id="content">
+    {{ block "main" . }}{{ end }}
+  </main>
+  <footer class="site-footer">
+    <div class="site-footer-inner">
+      <a class="brand" href="/" aria-label="Guardian home">{{ partial "mark.html" "brand-mark" }}<span>Guardian</span></a>
+      <nav class="site-footer-nav" aria-label="Footer">
+        <a href="/docs/">Docs</a>
+        <a href="/llms.txt">llms.txt</a>
+        <a href="{{ site.Params.repoURL }}">GitHub</a>
+        <a href="/privacy/">Privacy</a>
+        <a href="{{ site.Params.repoURL }}/blob/main/LICENSE">Apache 2.0</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

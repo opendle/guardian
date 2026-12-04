@@ -1,0 +1,3 @@
+{{ define "main" }}
+{{ partial "docs/page.html" (dict "page" . "title" .Title "lead" .Params.description "body" .Content "toc" .TableOfContents) }}
+{{ end }}
