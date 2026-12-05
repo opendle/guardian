@@ -28,23 +28,26 @@ If a version still waits for review, the release skips the upload (the next rele
 
 | Field | Value |
 |---|---|
-| Name | Guardian |
-| Summary | Companion of the Guardian Mac app for self-hosted family screen time rules. |
+| Name | Opendle Guardian Open Source |
+| Summary | Applies family screen-time rules in Chrome with block pages and reminders, connected to the local Guardian Mac app. |
 | Category | Productivity > Tools (or Family) |
 | Language | English |
 | Visibility | **Unlisted** |
-| Icon | `extension/public/icons/icon-128.png` |
+| Icon | `extension/out/store/icon-128.png` |
+| Promo tile | `extension/out/store/promo-440x280.png` |
 | Screenshots | `extension/out/store/*.png` (1280×800, from `make -C extension screenshots store`) |
 | Privacy policy | https://guardian.opendle.com/privacy/ |
 | Homepage | https://guardian.opendle.com |
 
 Description:
 
-> Guardian is a self-hosted parental control for Mac and Chrome. This extension works only with the Guardian Mac app on the same computer. It reports the page on screen to the app, and shows the decision of the family rules: a block page with "Ask a parent", or a short reminder before the page opens. All data goes to the server of the family. Nothing goes to the developer or to third parties.
+> Opendle Guardian Open Source applies self-hosted family screen-time rules to web pages in Chrome. When a page hits a family rule, it shows a block page with an "Ask a parent" option or a short reminder before the page opens.
+>
+> This extension connects only to the open-source Guardian Mac app on the same computer (127.0.0.1) when installed by Chrome policy on a family Mac. Installed on its own without Chrome policy, it stays idle and does not change or block web pages. All data goes to the family's own server. Nothing goes to the developer or to third parties.
 
 Single purpose:
 
-> Apply the family screen time rules of the Guardian Mac app to web pages in Chrome.
+> Apply the family screen-time rules of the local Guardian Mac app to web pages in Chrome.
 
 Permission justifications:
 

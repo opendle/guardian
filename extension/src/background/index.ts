@@ -21,6 +21,20 @@ const RELOAD_GUARD_MS = 60_000;
 
 let instanceId = "";
 let chromeVersion = "";
+let managed = false;
+
+const POLICY_CONFIG: AppConfig = { port: 47800, token: "", channel: "prod" };
+
+async function loadConfig(): Promise<AppConfig | null> {
+  const self = await chrome.management.getSelf().catch(() => null);
+  // Store install (forced by policy): the Mac app cannot write config.json. Use the prod port, no token.
+  if (self?.installType === "admin") return POLICY_CONFIG;
+  if (self?.installType !== "development") return null;
+  const res = await fetch(chrome.runtime.getURL("config.json"), { cache: "no-store" }).catch(() => null);
+  if (!res?.ok) return null;
+  const c = (await res.json()) as AppConfig;
+  return typeof c.port === "number" && typeof c.token === "string" ? c : null;
+}
 
 function sendToTab(tabId: number, msg: ToContent, frameId?: number): Promise<unknown> {
   const opts = frameId === undefined ? {} : { frameId };
@@ -33,15 +47,7 @@ function blockedUrl(payload: BlockPayload): string {
 
 const conn = new Connection(
   {
-    loadConfig: async () => {
-      const res = await fetch(chrome.runtime.getURL("config.json"), { cache: "no-store" }).catch(() => null);
-      if (res?.ok) {
-        const c = (await res.json()) as AppConfig;
-        return typeof c.port === "number" && typeof c.token === "string" ? c : null;
-      }
-      // Store install (forced by policy): the Mac app cannot write config.json. Use the prod port, no token.
-      return (await isPolicyInstall()) ? POLICY_CONFIG : null;
-    },
+    loadConfig,
     hello: (id, token) => ({
       type: "hello",
       id,
@@ -121,12 +127,6 @@ async function reload(target: string): Promise<void> {
   else void chrome.runtime.requestUpdateCheck().catch(() => undefined);
 }
 
-const POLICY_CONFIG: AppConfig = { port: 47800, token: "", channel: "prod" };
-
-async function isPolicyInstall(): Promise<boolean> {
-  return (await chrome.management.getSelf().catch(() => null))?.installType === "admin";
-}
-
 // Apply a downloaded update at once (default: on the next idle restart).
 chrome.runtime.onUpdateAvailable.addListener(() => chrome.runtime.reload());
 
@@ -192,6 +192,14 @@ async function loadChromeVersion(): Promise<string> {
 }
 
 const initialized = (async () => {
+  const config = await loadConfig();
+  // Standalone store install (not forced by policy, no dev config.json): stay idle so pages stay usable.
+  if (!config) {
+    await chrome.alarms.clear("keepalive").catch(() => undefined);
+    return;
+  }
+  managed = true;
+  chrome.alarms.create("keepalive", { periodInMinutes: 0.5 });
   const [tabs, win, stored] = await Promise.all([
     chrome.tabs.query({}),
     chrome.windows.getLastFocused({ windowTypes: WINDOW_TYPES }).catch(() => null),
@@ -210,32 +218,46 @@ const initialized = (async () => {
 
 // ---- Chrome events (registered synchronously, as MV3 requires) ----
 
-chrome.windows.onFocusChanged.addListener((windowId) => void initialized.then(() => core.onFocus(windowId)), {
-  windowTypes: WINDOW_TYPES,
-});
+chrome.windows.onFocusChanged.addListener(
+  (windowId) => void initialized.then(() => managed && core.onFocus(windowId)),
+  {
+    windowTypes: WINDOW_TYPES,
+  },
+);
 chrome.tabs.onActivated.addListener(
-  ({ tabId, windowId }) => void initialized.then(() => core.onActivated(tabId, windowId)),
+  ({ tabId, windowId }) => void initialized.then(() => managed && core.onActivated(tabId, windowId)),
 );
 chrome.tabs.onUpdated.addListener((_id, change, tab) => {
   void initialized.then(() => {
+    if (!managed) return;
     const s = snapshot(tab);
     if (s) core.onUpdated(s);
     if (change.url && isWebUrl(change.url) && tab.id !== undefined) void sendToTab(tab.id, { type: "refresh" }, 0);
   });
 });
-chrome.tabs.onRemoved.addListener((tabId) => void initialized.then(() => core.onRemoved(tabId)));
+chrome.tabs.onRemoved.addListener((tabId) => void initialized.then(() => managed && core.onRemoved(tabId)));
 chrome.tabs.onReplaced.addListener((added, removed) => {
   void initialized.then(async () => {
+    if (!managed) return;
     core.onRemoved(removed);
     const s = snapshot(await chrome.tabs.get(added));
     if (s) core.onUpdated(s);
   });
 });
 
-chrome.alarms.create("keepalive", { periodInMinutes: 0.5 });
-chrome.alarms.onAlarm.addListener(() => void initialized.then(() => conn.start()));
+chrome.alarms.onAlarm.addListener(
+  () =>
+    void initialized.then(() => {
+      if (managed) void conn.start();
+    }),
+);
 
-chrome.runtime.onInstalled.addListener(() => void injectIntoOpenTabs());
+chrome.runtime.onInstalled.addListener(
+  () =>
+    void initialized.then(() => {
+      if (managed) void injectIntoOpenTabs();
+    }),
+);
 
 /** Open tabs do not get content scripts after install or reload. */
 async function injectIntoOpenTabs(): Promise<void> {
@@ -261,6 +283,7 @@ const OWN_PAGES = chrome.runtime.getURL("");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 async function handle(msg: ToBackground, sender: chrome.runtime.MessageSender): Promise<unknown> {
+  if (!managed) return msg.type === "guard?" ? { mode: "none" } : undefined;
   const tab = sender.tab;
   if (!tab?.id) return undefined;
   // Block page messages come only from the extension's own pages, not from content scripts.

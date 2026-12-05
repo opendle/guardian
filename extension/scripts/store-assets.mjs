@@ -24,9 +24,13 @@ await page.screenshot({ path: join(out, "icon-128.png"), omitBackground: true })
 
 await page.setViewportSize({ width: 440, height: 280 });
 await page.setContent(`<html><body style="margin:0">
-  <div style="width:440px;height:280px;display:flex;align-items:center;justify-content:center;gap:22px;
+  <div style="width:440px;height:280px;display:flex;align-items:center;justify-content:center;gap:20px;
+    padding:0 28px;box-sizing:border-box;
     background:linear-gradient(135deg,#fdf1e6 0%,#f7d9e6 50%,#dcd6fb 100%);
-    font:700 46px/1 -apple-system,'SF Pro Rounded',system-ui,sans-serif;color:#18211f;letter-spacing:-0.5px">
-    ${orb(92)}<span>Guardian</span></div></body></html>`);
+    font-family:-apple-system,'SF Pro Rounded',system-ui,sans-serif;color:#18211f">
+    ${orb(84)}<div style="display:flex;flex-direction:column;gap:4px">
+      <span style="font-size:30px;font-weight:700;line-height:1.08;letter-spacing:-0.4px">Opendle Guardian</span>
+      <span style="font-size:20px;font-weight:600;line-height:1.1;letter-spacing:-0.2px;color:#3d4957">Open Source</span>
+    </div></div></body></html>`);
 await page.screenshot({ path: join(out, "promo-440x280.png") });
 await browser.close();
