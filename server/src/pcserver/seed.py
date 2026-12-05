@@ -58,6 +58,13 @@ YOUTUBE_DOMAINS = ["youtube.com", "youtu.be", "youtube-nocookie.com"]
 
 SEED: list[SeedGroup] = [
     SeedGroup(
+        "all",
+        "Everything",
+        "#636366",
+        extra=[("all", "*", "All apps and sites")],
+        schedule=[("21:00", "07:00", "block")],
+    ),
+    SeedGroup(
         "system",
         "System",
         "#8e8e93",

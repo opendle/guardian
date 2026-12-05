@@ -63,8 +63,18 @@ class GroupSpec:
     matchers: tuple[MatcherSpec, ...] = ()
     policies: tuple[PolicySpec, ...] = ()
 
+    @property
+    def is_global(self) -> bool:
+        return any(m.kind == "all" for m in self.matchers)
+
     def matches(self, s: SubjectInfo) -> bool:
         return any(matches(m.kind, m.value, s) for m in self.matchers)
+
+    def matches_app_explicitly(self, s: SubjectInfo) -> bool:
+        return s.kind == "app" and any(m.kind == "app" and matches("app", m.value, s) for m in self.matchers)
+
+    def matches_without_browser_fallback(self, s: SubjectInfo) -> bool:
+        return any(m.kind != "browser" and matches(m.kind, m.value, s) for m in self.matchers)
 
 
 @dataclass(frozen=True)
@@ -88,8 +98,23 @@ class RuleSet:
     def tz(self) -> ZoneInfo:
         return ZoneInfo(self.timezone)
 
-    def matching_groups(self, s: SubjectInfo) -> list[GroupSpec]:
-        return [g for g in self.groups if g.matches(s)]
+    def matching_groups(self, s: SubjectInfo, *, include_global: bool = False) -> list[GroupSpec]:
+        explicit_app = s.kind == "app" and any(
+            g.matches_app_explicitly(s) for g in self.groups if not g.is_global
+        )
+        out: list[GroupSpec] = []
+        for g in self.groups:
+            if g.is_global:
+                if include_global:
+                    out.append(g)
+                continue
+            if not g.matches(s):
+                continue
+            # Catch-all `browser` matchers must not pull in apps explicitly categorized elsewhere (e.g. T3 Code, iTerm2).
+            if explicit_app and not g.matches_without_browser_fallback(s):
+                continue
+            out.append(g)
+        return out
 
 
 # (group_id, period, period_start) → on-screen seconds
@@ -237,19 +262,20 @@ def evaluate(
 ) -> Evaluation:
     tz = rules.tz
     groups = rules.matching_groups(subject)
+    eval_groups = rules.matching_groups(subject, include_global=True)
     ttl_until: list[tuple[str, float]] = []
 
     # 1. Grants.
     for g in grants:
-        if g.starts_at <= now < g.ends_at and grant_matches(g, subject, groups):
+        if g.starts_at <= now < g.ends_at and grant_matches(g, subject, eval_groups):
             return Evaluation(
                 groups, [], g, False, "grant", [("grant_end", (g.ends_at - now).total_seconds())]
             )
 
-    # 2–3. Actions from active schedules and usage limits of matching groups.
+    # 2–3. Actions from active schedules and usage limits of matching groups (including global "all" groups).
     actions: list[RuleAction] = []
     usage_seen: dict[str, dict[str, float]] = {}
-    for group in groups:
+    for group in eval_groups:
         for p in group.policies:
             if not p.applies_to(kid_id):
                 continue

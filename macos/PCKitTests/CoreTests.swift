@@ -180,6 +180,10 @@ final class BrowserTests: XCTestCase {
         XCTAssertTrue(Browsers.isBrowser("com.microsoft.edgemac.app.abc", httpsHandlers: handlers))
         XCTAssertFalse(Browsers.isBrowser("com.apple.TextEdit", httpsHandlers: handlers))
         XCTAssertFalse(Browsers.isBrowser("com.apple.SafariX", httpsHandlers: handlers))
+        let withDevApps = handlers.union(["com.t3tools.t3code", "com.openai.codex", "com.googlecode.iterm2"])
+        XCTAssertFalse(Browsers.isBrowser("com.t3tools.t3code", httpsHandlers: withDevApps))
+        XCTAssertFalse(Browsers.isBrowser("com.openai.codex", httpsHandlers: withDevApps))
+        XCTAssertFalse(Browsers.isBrowser("com.googlecode.iterm2", httpsHandlers: withDevApps))
     }
 
     func testMediaAssertionPIDs() {

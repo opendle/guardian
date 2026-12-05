@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import IOKit.pwr_mgt
 import PCKit
+import UniformTypeIdentifiers
 
 /// Reads the Mac state: frontmost app, screen, input idle time, media assertions, windows.
 @MainActor
@@ -174,8 +175,11 @@ final class SystemMonitor {
         if age > 300 || (age > 10 && !knownBundleIDs.contains(bundleID)) {
             handlersAt = now
             let probe = URL(string: "https://example.com")!
-            httpsHandlers = Set(
+            let https = Set(
                 NSWorkspace.shared.urlsForApplications(toOpen: probe).compactMap { Bundle(url: $0)?.bundleIdentifier })
+            let html = Set(
+                NSWorkspace.shared.urlsForApplications(toOpen: .html).compactMap { Bundle(url: $0)?.bundleIdentifier })
+            httpsHandlers = https.intersection(html)
         }
         knownBundleIDs.insert(bundleID)
         return Browsers.isBrowser(bundleID, httpsHandlers: httpsHandlers)

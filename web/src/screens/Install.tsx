@@ -1,11 +1,13 @@
 import { useQuery } from "@tanstack/react-query"
-import { Download } from "lucide-react"
+import { Download, ExternalLink } from "lucide-react"
 import type { ReactNode } from "react"
 import { Link } from "react-router"
 import { latestRelease } from "../lib/appcast"
 import { Copyable } from "./KidDevices"
 
 const APPCAST = "/updates/macos/appcast.xml"
+export const CHROME_WEB_STORE_URL =
+  "https://chromewebstore.google.com/detail/guardian/pdpmlknfdjomcnfcjofgmcblfipjiado"
 
 export function useLatestRelease() {
   return useQuery({
@@ -52,9 +54,17 @@ export function InstallPage() {
             <Download size={16} /> Chrome profile
           </a>
           <p>
-            Open the file. Then select Install in System Settings &gt; General &gt; Device Management. Restart
-            Chrome. The extension installs by itself.
+            Open the file, then select Install in System Settings &gt; General &gt; Device Management. Restart
+            Chrome so the extension installs.
           </p>
+          <div className="step-alt">
+            <a className="btn ghost sm" href={CHROME_WEB_STORE_URL} target="_blank" rel="noreferrer">
+              <ExternalLink size={16} /> Chrome Web Store
+            </a>
+            <p className="muted">
+              Without a managed profile: install the extension from the store, then restart Chrome.
+            </p>
+          </div>
         </Step>
       </ol>
     </div>

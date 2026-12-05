@@ -899,6 +899,22 @@ button.entry:hover {
   text-shadow: 0 1px 1px rgb(0 0 0 / 15%);
 }
 
+.wk-sel-tip {
+  position: absolute;
+  z-index: 3;
+  transform: translate(-50%, -50%);
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: var(--shadow-pop);
+  pointer-events: none;
+}
+
 .wk-now {
   position: absolute;
   z-index: 1;

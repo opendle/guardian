@@ -132,6 +132,23 @@ export function WeekEditor({
           height: `${((sel.e - sel.s) / SLOTS) * 100}%`,
         })
 
+  const selLabel =
+    sel &&
+    `${sel.dn > 1 ? `${WEEKDAYS[sel.d]}–${WEEKDAYS[sel.d + sel.dn - 1]} · ` : ""}${slotTime(sel.s)}–${sel.e === SLOTS ? "24:00" : slotTime(sel.e)}`
+  const selTipStyle =
+    sel &&
+    (wide
+      ? {
+          left: `${Math.min(88, Math.max(12, ((sel.s + sel.e) / 2 / SLOTS) * 100))}%`,
+          top: `${((sel.d + sel.dn / 2) / 7) * 100}%`,
+        }
+      : {
+          left: `${Math.min(80, Math.max(20, ((sel.d + sel.dn / 2) / 7) * 100))}%`,
+          top: `${(sel.s / SLOTS) * 100 > 12 ? (sel.s / SLOTS) * 100 : (sel.e / SLOTS) * 100}%`,
+          transform:
+            (sel.s / SLOTS) * 100 > 12 ? "translate(-50%, calc(-100% - 8px))" : "translate(-50%, 8px)",
+        })
+
   const hours = [0, 3, 6, 9, 12, 15, 18, 21, 24]
 
   return (
@@ -240,6 +257,11 @@ export function WeekEditor({
             />
           )}
           {selBox && <span className={`wk-sel ${brush}`} style={selBox} />}
+          {selLabel && selTipStyle && (
+            <span className="wk-sel-tip num" data-testid="wk-drag-time" style={selTipStyle}>
+              {selLabel}
+            </span>
+          )}
         </div>
       </div>
     </div>

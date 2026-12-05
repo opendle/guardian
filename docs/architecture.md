@@ -71,8 +71,9 @@ Input: kid, subject (see device protocol), now (in `settings.timezone`). Output:
   - `url_prefix`: canonical URL starts with the value.
   - `url_pattern`: glob on the canonical URL, `*` = any chars.
   - `youtube_channel`: `meta.channel_id` equals the value (display name stored for the UI).
-  - `browser`: app subjects with `is_browser: true` (value `*`).
+  - `browser`: app subjects with `is_browser: true` (value `*`). Skipped when another group matches the app explicitly by `app` matcher.
   - `process`: app subjects whose `process` (a terminal command, device protocol > Terminal commands) equals the value (`claude`). These matchers also make the device config `processes`.
+  - `all`: matches every app and website (value `*`), used by the seeded "Everything" group for global schedules and limits. Excluded from category tags on Live, Timeline, Stats and "Not in any group".
 - **Policy**: belongs to one group; applies to all kids or to a chosen set. Holds schedule entries and usage limits. Disabled policies are ignored.
 - **Schedule entry**: weekdays + `start`–`end` local time + action `allow|block|challenge|llm`. `end <= start` means the window crosses midnight; the weekday is the day of `start`. `00:00–00:00` = all day.
 - **Usage limit**: period `day|week|month` (week starts Monday, local time), `challenge_after_minutes` and/or `block_after_minutes`. Usage = on-screen minutes of the kid (sum over all devices) on subjects that match the group, in the current period.
@@ -100,6 +101,7 @@ Groups with matchers for common macOS bundle IDs and domains (full list: `server
 
 | Group | Matchers (examples) | Policy | On |
 |---|---|---|---|
+| Everything | all apps and sites (`all: *`) | 21:00–07:00 `block` | no |
 | System | Finder, System Settings, Preview, Activity Monitor | all day `allow` | yes |
 | Other browsers | any app with `is_browser`; Safari, Firefox, Arc, Edge, Brave, Opera, Vivaldi, Chrome beta/dev/canary …; web apps `com.google.Chrome.app.*`, `com.apple.Safari.WebApp.*` … | all day `block` | yes |
 | YouTube | `youtube.com`, `youtu.be` | all day `llm` | no |
@@ -114,7 +116,7 @@ Only Chrome is watched at page level, so other browsers are blocked by default.
 
 Groups overlap: YouTube is in "YouTube" (AI decides per video) and in "Video streaming" (time limits). A terminal command is in its group and in the group of its terminal app ("Dev tools").
 
-Seed changes for existing databases go in a data migration (`0002`: browsers; `0003`: AI chat apps and terminal commands, YouTube in "Video streaming"). The migration bumps `config_version` when device config changes.
+Seed changes for existing databases go in a data migration (`0002`: browsers; `0003`: AI chat apps and terminal commands, YouTube in "Video streaming"; `0005`: Everything group). The migration bumps `config_version` when device config changes.
 
 ## LLM
 

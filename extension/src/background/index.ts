@@ -12,6 +12,7 @@ import {
 import { isNewerVersion, type AppToExt, type ExtToApp } from "../shared/protocol";
 import { Connection, type AppConfig } from "./connection";
 import { Core, WINDOW_NONE, type TabSnapshot } from "./core";
+import { resolveInstallMode, type InstallMode } from "./install";
 
 const VERSION = chrome.runtime.getManifest().version;
 const OFFLINE_AFTER_MS = 15_000;
@@ -22,18 +23,21 @@ const RELOAD_GUARD_MS = 60_000;
 let instanceId = "";
 let chromeVersion = "";
 let managed = false;
+let failClosed = false;
+let needsInject = false;
 
-const POLICY_CONFIG: AppConfig = { port: 47800, token: "", channel: "prod" };
-
-async function loadConfig(): Promise<AppConfig | null> {
+async function loadInstallMode(): Promise<InstallMode | null> {
   const self = await chrome.management.getSelf().catch(() => null);
-  // Store install (forced by policy): the Mac app cannot write config.json. Use the prod port, no token.
-  if (self?.installType === "admin") return POLICY_CONFIG;
-  if (self?.installType !== "development") return null;
-  const res = await fetch(chrome.runtime.getURL("config.json"), { cache: "no-store" }).catch(() => null);
-  if (!res?.ok) return null;
-  const c = (await res.json()) as AppConfig;
-  return typeof c.port === "number" && typeof c.token === "string" ? c : null;
+  let devConfig: AppConfig | null = null;
+  if (self?.installType === "development") {
+    const res = await fetch(chrome.runtime.getURL("config.json"), { cache: "no-store" }).catch(() => null);
+    if (res?.ok) {
+      const c = (await res.json()) as AppConfig;
+      if (typeof c.port === "number" && typeof c.token === "string") devConfig = c;
+    }
+  }
+  const { everPaired } = (await chrome.storage.local.get("everPaired")) as { everPaired?: boolean };
+  return resolveInstallMode(self?.installType, devConfig, !!everPaired);
 }
 
 function sendToTab(tabId: number, msg: ToContent, frameId?: number): Promise<unknown> {
@@ -47,7 +51,7 @@ function blockedUrl(payload: BlockPayload): string {
 
 const conn = new Connection(
   {
-    loadConfig,
+    loadConfig: async () => (await loadInstallMode())?.config ?? null,
     hello: (id, token) => ({
       type: "hello",
       id,
@@ -58,13 +62,21 @@ const conn = new Connection(
       chrome_version: chromeVersion,
     }),
     onReady: (ack) => {
+      if (ack.paired && !failClosed) {
+        failClosed = true;
+        void chrome.storage.local.set({ everPaired: true });
+      }
+      if (needsInject) {
+        needsInject = false;
+        void injectIntoOpenTabs();
+      }
       markConnected();
       core.onConnected(ack.paired, ack.timing?.pending_ui_delay_ms);
       if (isNewerVersion(ack.extension_version, VERSION)) void reload(ack.extension_version);
     },
     onClosed: () => {
       core.onDisconnected();
-      void markDisconnected();
+      if (failClosed) void markDisconnected();
     },
     onMessage: (msg) => onAppMessage(msg),
   },
@@ -192,13 +204,14 @@ async function loadChromeVersion(): Promise<string> {
 }
 
 const initialized = (async () => {
-  const config = await loadConfig();
-  // Standalone store install (not forced by policy, no dev config.json): stay idle so pages stay usable.
-  if (!config) {
+  const mode = await loadInstallMode();
+  // Unpacked install without config.json: stay idle.
+  if (!mode) {
     await chrome.alarms.clear("keepalive").catch(() => undefined);
     return;
   }
   managed = true;
+  failClosed = mode.failClosed;
   chrome.alarms.create("keepalive", { periodInMinutes: 0.5 });
   const [tabs, win, stored] = await Promise.all([
     chrome.tabs.query({}),
@@ -212,7 +225,7 @@ const initialized = (async () => {
     focused,
     stored.accepted ?? [],
   );
-  await markDisconnected();
+  if (failClosed) await markDisconnected();
   void conn.start();
 })();
 
@@ -255,7 +268,9 @@ chrome.alarms.onAlarm.addListener(
 chrome.runtime.onInstalled.addListener(
   () =>
     void initialized.then(() => {
-      if (managed) void injectIntoOpenTabs();
+      if (!managed) return;
+      if (failClosed) void injectIntoOpenTabs();
+      else needsInject = true;
     }),
 );
 

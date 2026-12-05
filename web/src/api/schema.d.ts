@@ -1681,7 +1681,8 @@ export interface components {
        * Kind
        * @enum {string}
        */
-      kind: "app" | "domain" | "url_prefix" | "url_pattern" | "youtube_channel" | "browser" | "process"
+      kind:
+        "app" | "domain" | "url_prefix" | "url_pattern" | "youtube_channel" | "browser" | "process" | "all"
       /** Value */
       value: string
       /** Label */
@@ -1693,7 +1694,8 @@ export interface components {
        * Kind
        * @enum {string}
        */
-      kind: "app" | "domain" | "url_prefix" | "url_pattern" | "youtube_channel" | "browser" | "process"
+      kind:
+        "app" | "domain" | "url_prefix" | "url_pattern" | "youtube_channel" | "browser" | "process" | "all"
       /** Value */
       value: string
       /** Label */

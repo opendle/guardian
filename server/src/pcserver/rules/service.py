@@ -146,14 +146,16 @@ class UsageCalculator:
     def __init__(self, db: Session, kid_id: str) -> None:
         self.db = db
         self.kid_id = kid_id
-        self._per_subject: dict[tuple[datetime, datetime], dict[str, float]] = {}
+        self._per_subject: dict[tuple[datetime, datetime, bool], dict[str, float]] = {}
         self._infos: dict[str, SubjectInfo] = {}
         self._group_match: dict[tuple[str, str], bool] = {}
 
     def __call__(self, group: GroupSpec, _period: str, start: datetime, now: datetime) -> float:
-        key = (start, now)
+        # Global "Everything" limits count total on-screen time without double-counting background media.
+        include_bg = not group.is_global
+        key = (start, now, include_bg)
         if key not in self._per_subject:
-            self._per_subject[key] = subject_seconds(self.db, self.kid_id, start, now)
+            self._per_subject[key] = subject_seconds(self.db, self.kid_id, start, now, background=include_bg)
             missing = [s for s in self._per_subject[key] if s not in self._infos]
             self._infos.update(subject_infos(self.db, missing))
         total = 0.0

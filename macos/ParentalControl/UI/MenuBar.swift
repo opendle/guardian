@@ -46,15 +46,15 @@ final class MenuBar: NSObject, NSMenuDelegate {
             }
             menu.addItem(.separator())
             add("Chrome Extension…") { $0.showChromeSetup() }
-            add("Show Extension Folder") { $0.revealExtensionFolder() }
+            let showFolder = add("Show Extension Folder") { $0.revealExtensionFolder() }
+            showFolder.isAlternate = true
+            showFolder.keyEquivalentModifierMask = .option
             if !app.agent.monitor.accessibilityTrusted {
                 add("Allow Window Titles…") { $0.agent.monitor.requestAccessibility() }
             }
             menu.addItem(.separator())
             add("Unpair…") { $0.confirmUnpair() }
         } else {
-            add("Show Extension Folder") { $0.revealExtensionFolder() }
-            menu.addItem(.separator())
             add("Pair This Mac…") { $0.showPairing() }
         }
         let quit = add("Quit") { _ in NSApp.terminate(nil) }

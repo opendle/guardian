@@ -112,8 +112,18 @@
   justify-self: stretch;
 }
 
-.step-body > .btn.ghost {
+.step-body > .btn.ghost,
+.step-alt > .btn.ghost {
   margin-left: -12px;
+}
+
+.step-alt {
+  justify-self: stretch;
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
 
 /* The step text names the value; the label stays for screen readers (button name). */
@@ -183,10 +193,6 @@
   .live-grid {
     grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
     gap: 20px;
-  }
-
-  .live-grid.n1 {
-    grid-template-columns: minmax(0, 880px);
   }
 }
 
@@ -1202,7 +1208,25 @@ a.esheet-url:hover {
 
 .rules-layout {
   display: grid;
-  gap: 32px;
+  grid-template-areas:
+    "head"
+    "side"
+    "main";
+  gap: 24px;
+}
+
+.rules-head {
+  grid-area: head;
+  margin-bottom: 0;
+}
+
+.rules-main {
+  grid-area: main;
+  container-type: inline-size;
+}
+
+.rules-main > .section:first-child {
+  margin-top: 0;
 }
 
 .rules-layout > *,
@@ -1212,18 +1236,21 @@ a.esheet-url:hover {
 }
 
 .rules-side {
-  order: -1;
+  grid-area: side;
 }
 
 @media (min-width: 1100px) {
   .rules-layout {
     grid-template-columns: minmax(0, 1fr) clamp(400px, 30vw, 540px);
-    gap: 40px;
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      "head side"
+      "main side";
+    gap: 24px 40px;
     align-items: start;
   }
 
   .rules-side {
-    order: 0;
     position: sticky;
     top: 36px;
   }
@@ -1474,21 +1501,42 @@ a.esheet-url:hover {
 
 .group-layout {
   display: grid;
-  gap: 28px;
+  grid-template-areas:
+    "head"
+    "main"
+    "side";
+  gap: 24px;
+}
+
+.group-top {
+  grid-area: head;
+}
+
+.group-top .group-head {
+  margin-bottom: 0;
+}
+
+.group-policies {
+  grid-area: main;
+}
+
+.matchers {
+  grid-area: side;
 }
 
 @media (min-width: 1100px) {
-  .group-layout {
+  .group-layout:not(.global) {
     grid-template-columns: minmax(0, 1fr) clamp(340px, 28vw, 480px);
-    gap: 40px;
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      "head side"
+      "main side";
+    gap: 24px 40px;
     align-items: start;
   }
 }
 
 /* Long lists in two columns (top to bottom) when the column is wide. */
-.rules-main {
-  container-type: inline-size;
-}
 
 @container (min-width: 860px) {
   .list.split {
@@ -1627,7 +1675,6 @@ a.esheet-url:hover {
 
 .matcher-add .select {
   padding-right: 4px;
-  font-size: 0.875rem;
 }
 
 .matcher-add .btn {

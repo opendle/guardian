@@ -5,16 +5,36 @@ public enum Browsers {
     /// Chrome flavors watched per page through the extension. Never checked as apps.
     public static let chromeBundleIDs: Set<String> = ["com.google.Chrome", "com.google.chrome.for.testing"]
 
+    /// Non-browser apps that register `https:` / HTML handlers (dev tools, AI apps, terminals).
+    public static let nonBrowserBundleIDs: Set<String> = [
+        "com.t3tools.t3code",
+        "com.openai.codex",
+        "com.openai.chat",
+        "com.anthropic.claudefordesktop",
+        "ai.opencode.desktop",
+        "com.googlecode.iterm2",
+        "com.apple.Terminal",
+        "dev.warp.Warp-Stable",
+        "com.microsoft.VSCode",
+        "dev.zed.Zed",
+        "com.todesktop.230313mzl4w4u92",
+    ]
+
     /// Chrome, or a Chrome web app (`com.google.Chrome.app.<id>`): the extension sees their tabs.
     public static func isChrome(_ bundleID: String) -> Bool {
         chromeBundleIDs.contains(bundleID) || chromeBundleIDs.contains { bundleID.hasPrefix($0 + ".app.") }
     }
 
-    /// An app that can open `https:` URLs, or a web-app shell of one (`com.apple.Safari.WebApp.*`,
-    /// `com.microsoft.edgemac.app.*`). Never Chrome.
+    /// An app that can open `https:` URLs and HTML files, or a web-app shell of one (`com.apple.Safari.WebApp.*`,
+    /// `com.microsoft.edgemac.app.*`). Never Chrome or known non-browser apps.
     /// - Parameter httpsHandlers: bundle IDs from `NSWorkspace.urlsForApplications(toOpen:)`.
     public static func isBrowser(_ bundleID: String, httpsHandlers: Set<String>) -> Bool {
         guard !isChrome(bundleID) else { return false }
+        if nonBrowserBundleIDs.contains(bundleID)
+            || nonBrowserBundleIDs.contains(where: { bundleID.hasPrefix($0 + ".") })
+        {
+            return false
+        }
         return httpsHandlers.contains(bundleID) || httpsHandlers.contains { bundleID.hasPrefix($0 + ".") }
     }
 }

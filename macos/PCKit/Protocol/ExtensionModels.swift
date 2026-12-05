@@ -7,8 +7,10 @@ public enum ExtensionProtocol {
     public static let version = 1
     /// Unpacked install (ID from the manifest `key`).
     public static let extensionID = "bmelmhjknkcpdfhhpjhdmdpbjmjogcag"
-    /// Chrome Web Store item, installed by the Chrome profile policy.
+    /// Chrome Web Store item, installed by the Chrome profile policy or directly from the store.
     public static let storeExtensionID = "pdpmlknfdjomcnfcjofgmcblfipjiado"
+    public static let storeURL = URL(
+        string: "https://chromewebstore.google.com/detail/guardian/\(storeExtensionID)")!
     public static let origin = "chrome-extension://\(extensionID)"
     public static let origins = [storeExtensionID, extensionID].map { "chrome-extension://\($0)" }
     public static let closeBadToken: UInt16 = 4401

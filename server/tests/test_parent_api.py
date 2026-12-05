@@ -169,10 +169,12 @@ def test_unlock_codes(parent: TestClient, clock: FrozenClock) -> None:
 def test_seed_groups(parent: TestClient) -> None:
     groups = {g["name"]: g for g in parent.get("/api/groups").json()}
     assert set(groups) >= {
-        "System", "Other browsers", "YouTube", "AI chat", "Games", "Social networks", "Video streaming", "Education", "Dev tools",
+        "Everything", "System", "Other browsers", "YouTube", "AI chat", "Games", "Social networks", "Video streaming", "Education", "Dev tools",
     }  # fmt: skip
     enabled = {n for n, g in groups.items() if any(p["enabled"] for p in g["policies"])}
     assert enabled == {"System", "Other browsers"}
+    assert groups["Everything"]["seed_key"] == "all"
+    assert [(m["kind"], m["value"]) for m in groups["Everything"]["matchers"]] == [("all", "*")]
     assert {"kind": "domain", "value": "youtube.com"} in [
         {"kind": m["kind"], "value": m["value"]} for m in groups["YouTube"]["matchers"]
     ]

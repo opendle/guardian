@@ -5,8 +5,10 @@ import SwiftUI
 @MainActor
 final class SetupModel: ObservableObject {
     enum Step { case pair, paired, chrome, unlock }
+    enum ChromeInstallMode: Hashable { case profile, store }
 
     @Published var step: Step = .pair
+    @Published var chromeInstallMode: ChromeInstallMode = .profile
     @Published var server = ""
     @Published var code = ""
     @Published var error: String?
@@ -16,8 +18,9 @@ final class SetupModel: ObservableObject {
     @Published var unlockCode = ""
 
     var onPair: ((URL, String) -> Void)?
-    var onOpenExtensions: (() -> Void)?
-    var onShowFolder: (() -> Void)?
+    var onDownloadProfile: (() -> Void)?
+    var onOpenDeviceManagement: (() -> Void)?
+    var onOpenStore: (() -> Void)?
     var onDone: (() -> Void)?
     var onUnlock: ((String) -> Void)?
 
@@ -54,7 +57,7 @@ struct SetupRoot: View {
             case .unlock: UnlockView(model: model)
             }
         }
-        .frame(width: 420)
+        .frame(width: 450)
         .padding(.top, 8)
         .animation(.spring(response: 0.4, dampingFraction: 0.9), value: model.step)
     }
@@ -188,17 +191,36 @@ private struct ChromeView: View {
     @ObservedObject var model: SetupModel
 
     var body: some View {
-        VStack(spacing: 26) {
+        VStack(spacing: 22) {
             Hero(symbol: "puzzlepiece.extension.fill", tint: Theme.warm, title: "Add the Chrome Extension")
+
+            Picker("", selection: $model.chromeInstallMode) {
+                Text("Chrome profile").tag(SetupModel.ChromeInstallMode.profile)
+                Text("Chrome Web Store").tag(SetupModel.ChromeInstallMode.store)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+
             VStack(spacing: 0) {
-                StepRow(number: 1, text: "Open Chrome extensions") {
-                    Button("Open") { model.onOpenExtensions?() }
-                }
-                Divider().padding(.leading, 52)
-                StepRow(number: 2, text: "Turn on Developer mode") { EmptyView() }
-                Divider().padding(.leading, 52)
-                StepRow(number: 3, text: "Load unpacked") {
-                    Button("Show Folder") { model.onShowFolder?() }
+                switch model.chromeInstallMode {
+                case .profile:
+                    StepRow(number: 1, text: "Install the Chrome profile") {
+                        Button("Install") { model.onDownloadProfile?() }
+                    }
+                    Divider().padding(.leading, 52)
+                    StepRow(number: 2, text: "Allow in Device Management") {
+                        Button("Settings") { model.onOpenDeviceManagement?() }
+                    }
+                    Divider().padding(.leading, 52)
+                    StepRow(number: 3, text: "Restart Chrome") { EmptyView() }
+                case .store:
+                    StepRow(number: 1, text: "Open the Chrome Web Store") {
+                        Button("Open") { model.onOpenStore?() }
+                    }
+                    Divider().padding(.leading, 52)
+                    StepRow(number: 2, text: "Select Add to Chrome") { EmptyView() }
+                    Divider().padding(.leading, 52)
+                    StepRow(number: 3, text: "Restart Chrome") { EmptyView() }
                 }
             }
             .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -238,6 +260,7 @@ private struct StepRow<Accessory: View>: View {
             accessory.controlSize(.regular)
         }
         .padding(.horizontal, 14)
+        .padding(.vertical, 10)
         .frame(minHeight: 50)
     }
 }

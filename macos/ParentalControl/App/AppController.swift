@@ -176,8 +176,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         let m = setup.model
         m.server = PairingStore.lastServerURL ?? ""
         m.onPair = { [weak self] url, code in self?.pair(url: url, code: code) }
-        m.onOpenExtensions = { [weak self] in self?.agent.openChromeExtensions(snooze: false) }
-        m.onShowFolder = { [weak self] in self?.revealExtensionFolder() }
+        m.onDownloadProfile = { [weak self] in self?.downloadChromeProfile() }
+        m.onOpenDeviceManagement = { [weak self] in self?.openDeviceManagement() }
+        m.onOpenStore = { [weak self] in self?.agent.openInChrome(ExtensionProtocol.storeURL) }
         m.onDone = { [weak self] in self?.setup.close() }
         m.onUnlock = { [weak self] code in self?.unlock(code: code) }
     }
@@ -220,6 +221,37 @@ final class AppController: NSObject, NSApplicationDelegate {
     func showChromeSetup() {
         setup.model.extensionConnected = !agent.hub.instances.isEmpty
         setup.show(.chrome)
+    }
+
+    func downloadChromeProfile() {
+        guard let serverURL = agent.pairing?.serverURL else {
+            agent.openInChrome(ExtensionProtocol.storeURL)
+            return
+        }
+        let remote = serverURL.appendingPathComponent("api/chrome-policy.mobileconfig")
+        Task {
+            do {
+                let (data, response) = try await URLSession.shared.data(from: remote)
+                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), !data.isEmpty
+                else {
+                    NSWorkspace.shared.open(remote)
+                    return
+                }
+                let file = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("guardian-chrome.mobileconfig")
+                try data.write(to: file, options: .atomic)
+                NSWorkspace.shared.open(file)
+                try? await Task.sleep(for: .milliseconds(600))
+                openDeviceManagement()
+            } catch {
+                NSWorkspace.shared.open(remote)
+            }
+        }
+    }
+
+    func openDeviceManagement() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.Profiles-Settings.extension") else { return }
+        NSWorkspace.shared.open(url)
     }
 
     func revealExtensionFolder() {

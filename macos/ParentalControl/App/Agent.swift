@@ -695,13 +695,19 @@ final class Agent {
         let url = URL(string: "chrome://extensions")!
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(url.absoluteString, forType: .string)
+        openInChrome(url, fallbackToDefaultBrowser: false)
+    }
+
+    func openInChrome(_ url: URL, fallbackToDefaultBrowser: Bool = true) {
         // Dev builds never open the developer's Chrome: only Chrome for Testing.
         let ids = env.isDev ? ["com.google.chrome.for.testing"] : ["com.google.Chrome"]
-        guard let app = ids.lazy.compactMap({ NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }).first
-        else {
+        if let app = ids.lazy.compactMap({ NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }).first {
+            NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
             return
         }
-        NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+        if fallbackToDefaultBrowser && !env.isDev {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     /// Re-check the focused tab and the media tabs when their cache entries expire.

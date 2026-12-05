@@ -30,8 +30,8 @@ SUN = 64
 PARIS = "Europe/Paris"
 
 
-def app(bundle: str, name: str = "") -> SubjectInfo:
-    return to_info(SubjectIn(kind="app", bundle_id=bundle, app_name=name or bundle))
+def app(bundle: str, name: str = "", *, is_browser: bool = False) -> SubjectInfo:
+    return to_info(SubjectIn(kind="app", bundle_id=bundle, app_name=name or bundle, is_browser=is_browser))
 
 
 def term(bundle: str, process: str, name: str = "") -> SubjectInfo:
@@ -687,3 +687,52 @@ def test_terminal_command_subject() -> None:
     plain = term("com.apple.Terminal", "codex")
     assert plain.process_name == "codex"
     assert app("com.apple.Terminal").key == "app:com.apple.Terminal"
+
+
+def test_everything_schedule_blocks_all_without_polluting_category_groups() -> None:
+    everything = group("Everything", [("all", "*")], [sched("21:00", "07:00", "block")])
+    edu = group("Education", [("domain", "khanacademy.org")], [sched("00:00", "00:00", "allow")])
+    rules = RuleSet((everything, edu), timezone=PARIS)
+    zero = usage_fn({})
+
+    site = web("https://khanacademy.org/math")
+    other = app("com.example.App")
+    assert [g.name for g in rules.matching_groups(site)] == ["Education"]
+    assert rules.matching_groups(other) == []
+
+    # At 21:30: Everything blocks both categorized and uncategorized subjects.
+    ev_site = evaluate(rules, KID, site, local("2026-12-07 21:30", PARIS), zero)
+    assert [g.name for g in ev_site.groups] == ["Education"]
+    assert ev_site.outcome().decision == "block"
+    assert ev_site.outcome().reason == "Everything: blocked until 07:00."
+
+    ev_other = evaluate(rules, KID, other, local("2026-12-07 21:30", PARIS), zero)
+    assert ev_other.groups == []
+    assert ev_other.outcome().decision == "block"
+
+    # At 15:00: Everything schedule is inactive; defaults/other rules apply.
+    assert evaluate(rules, KID, site, local("2026-12-07 15:00", PARIS), zero).outcome().decision == "allow"
+    assert evaluate(rules, KID, other, local("2026-12-07 15:00", PARIS), zero).outcome().decision == "allow"
+
+
+def test_browser_catchall_skips_apps_explicitly_categorized_elsewhere() -> None:
+    browsers = group(
+        "Other browsers",
+        [("browser", "*"), ("app", "com.apple.Safari")],
+        [sched("00:00", "00:00", "block")],
+    )
+    ai = group("AI chat", [("app", "com.t3tools.t3code")], [sched("00:00", "00:00", "allow")])
+    rules = RuleSet((browsers, ai), timezone=PARIS)
+    zero = usage_fn({})
+
+    # T3 Code registers https: (is_browser=True) but is explicitly in AI chat: not blocked as a browser.
+    t3 = app("com.t3tools.t3code", is_browser=True)
+    assert [g.name for g in rules.matching_groups(t3)] == ["AI chat"]
+    assert evaluate(rules, KID, t3, local(MON_2030), zero).outcome().decision == "allow"
+
+    # Safari is explicitly in Other browsers, and an unknown browser is still caught by browser: *.
+    safari = app("com.apple.Safari", is_browser=True)
+    unknown_browser = app("org.example.NewBrowser", is_browser=True)
+    assert [g.name for g in rules.matching_groups(safari)] == ["Other browsers"]
+    assert [g.name for g in rules.matching_groups(unknown_browser)] == ["Other browsers"]
+    assert evaluate(rules, KID, unknown_browser, local(MON_2030), zero).outcome().decision == "block"

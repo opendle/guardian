@@ -45,6 +45,7 @@
                 ),
                 ("paired", .paired, { $0.kidName = "Alice" }),
                 ("chrome", .chrome, { _ in }),
+                ("chrome-store", .chrome, { $0.chromeInstallMode = .store }),
                 ("chrome-connected", .chrome, { $0.extensionConnected = true }),
                 ("unlock", .unlock, { $0.unlockCode = "482 913" }),
                 (

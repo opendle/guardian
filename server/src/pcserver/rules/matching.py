@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 from ..subjects import SubjectInfo, process_name
 
-MATCHER_KINDS = ("app", "domain", "url_prefix", "url_pattern", "youtube_channel", "browser", "process")
+MATCHER_KINDS = ("app", "domain", "url_prefix", "url_pattern", "youtube_channel", "browser", "process", "all")
 CHROME = "com.google.chrome"
 
 
@@ -18,6 +18,8 @@ def _glob(pattern: str) -> re.Pattern[str]:
 
 
 def matches(kind: str, value: str, s: SubjectInfo) -> bool:
+    if kind == "all":
+        return True
     if kind == "app":
         if s.kind != "app" or not s.bundle_id:
             return False
@@ -57,7 +59,7 @@ def normalize_value(kind: str, value: str) -> str:
             v = v[2:]
     elif kind == "app":
         v = v.strip()
-    elif kind == "browser":
+    elif kind in ("browser", "all"):
         v = "*"
     elif kind == "process":
         v = process_name(v)

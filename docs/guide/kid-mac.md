@@ -41,13 +41,12 @@ If the extension does not show, open `chrome://policy` and look for `ExtensionIn
 
 ### Without the Chrome profile
 
-Use this only if you cannot install the profile. Chrome must allow developer mode.
+Use this only if you do not want a managed Chrome profile. The kid can turn off or remove the extension, and Guardian sends you an alert when it is missing.
 
-1. In the setup window of the app, step **Add the Chrome Extension**, select **Open**.
-2. Turn on **Developer mode** (top right). Keep it on: the extension updates need it.
-3. In the setup window, select **Show Folder**. The app copies the folder path.
-4. In Chrome, select **Load unpacked**. Press Command-Shift-G, paste the path and select the folder.
-5. Do these steps again for each Chrome profile.
+1. Open [Guardian on the Chrome Web Store](https://chromewebstore.google.com/detail/guardian/pdpmlknfdjomcnfcjofgmcblfipjiado) in Chrome (or select **Chrome Web Store** in the app setup window).
+2. Select **Add to Chrome**.
+3. Restart Chrome.
+4. Do these steps again for each Chrome profile.
 
 ## 4. Check
 

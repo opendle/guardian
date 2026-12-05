@@ -43,7 +43,7 @@ Description:
 
 > Opendle Guardian Open Source applies self-hosted family screen-time rules to web pages in Chrome. When a page hits a family rule, it shows a block page with an "Ask a parent" option or a short reminder before the page opens.
 >
-> This extension connects only to the open-source Guardian Mac app on the same computer (127.0.0.1) when installed by Chrome policy on a family Mac. Installed on its own without Chrome policy, it stays idle and does not change or block web pages. All data goes to the family's own server. Nothing goes to the developer or to third parties.
+> This extension connects only to the open-source Guardian Mac app on the same computer (127.0.0.1). Installed on its own without the Guardian Mac app running, it stays passive and does not change or block web pages. All data goes to the family's own server. Nothing goes to the developer or to third parties.
 
 Single purpose:
 

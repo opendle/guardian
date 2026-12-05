@@ -8,6 +8,10 @@ import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { App } from "./App"
 
+// Block Safari pinch-zoom gestures on mobile devices.
+document.addEventListener("gesturestart", (e) => e.preventDefault(), { passive: false })
+document.addEventListener("gesturechange", (e) => e.preventDefault(), { passive: false })
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />

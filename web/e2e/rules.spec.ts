@@ -21,6 +21,7 @@ test("edit a weekly schedule and a limit, then preview the decision", async ({ p
   await page.mouse.down()
   await page.mouse.move(x(10), y(2), { steps: 5 })
   await page.mouse.move(x(11.8), y(4), { steps: 5 })
+  await expect(policy.getByTestId("wk-drag-time")).toHaveText("Mon–Fri · 08:00–12:00")
   await page.mouse.up()
   await expect(policy.getByText("08:00–12:00").first()).toBeVisible()
 

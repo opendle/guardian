@@ -2,12 +2,14 @@ import { useQueryClient } from "@tanstack/react-query"
 import {
   Apple,
   ChevronRight,
+  ExternalLink,
   FileCog,
   Download,
   KeyRound,
   Laptop,
   LogOut,
   Plus,
+  Puzzle,
   Send,
   Share,
   Trash2,
@@ -18,7 +20,7 @@ import { Link } from "react-router"
 import { api, data } from "../api/client"
 import { keys, useAdults, useKids, useMe, useSettings, useSettingsMutation } from "../api/queries"
 import { age, ago, localDate } from "../lib/format"
-import { useLatestRelease } from "./Install"
+import { CHROME_WEB_STORE_URL, useLatestRelease } from "./Install"
 import { disablePush, enablePush, needsInstall, pushState, type PushState } from "../lib/push"
 import { addPasskey, isCancel } from "../lib/webauthn"
 import { Switch } from "../ui/controls"
@@ -301,6 +303,16 @@ function Downloads() {
             <span className="sub">.mobileconfig</span>
           </span>
           <Download size={18} className="faint" />
+        </a>
+        <a className="row" href={CHROME_WEB_STORE_URL} target="_blank" rel="noreferrer">
+          <span className="dl-icon">
+            <Puzzle size={20} />
+          </span>
+          <span className="grow">
+            <span className="title">Chrome extension</span>
+            <span className="sub">Chrome Web Store</span>
+          </span>
+          <ExternalLink size={18} className="faint" />
         </a>
       </div>
     </section>

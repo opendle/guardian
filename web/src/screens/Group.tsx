@@ -35,11 +35,13 @@ const KIND_ICON: Record<MatcherKind, typeof Globe> = {
   youtube_channel: CirclePlay,
   browser: Compass,
   process: SquareTerminal,
+  all: Asterisk,
 }
 
 /** Display name: the label, or the last part of a bundle ID ("com.roblox.RobloxPlayer" → "RobloxPlayer"). */
 function matcherName(m: { kind: MatcherKind; value: string; label?: string | null }): string {
   if (m.label) return m.label
+  if (m.kind === "all") return "All apps and sites"
   if (m.kind === "browser") return "Any browser"
   if (m.kind === "app") {
     const last =
@@ -81,64 +83,75 @@ function GroupEditor({ g, kids }: { g: Group; kids: Kid[] }) {
   }
   const refresh = () => qc.invalidateQueries({ queryKey: keys.groups })
 
-  return (
-    <div style={{ "--c": g.color } as React.CSSProperties}>
-      <Link to="/rules" className="back">
-        <ChevronLeft size={18} /> Rules
-      </Link>
-      <header className="page-head group-head">
-        <ColorPick color={g.color} onPick={(c) => void patch({ color: c })} />
-        <input
-          className="title-input"
-          value={name}
-          aria-label="Group name"
-          onChange={(e) => setName(e.target.value)}
-          onBlur={() => name.trim() && name !== g.name && void patch({ name: name.trim() })}
-          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-        />
-      </header>
+  const isGlobal = g.seed_key === "all" || g.matchers.some((m) => m.kind === "all")
 
-      <div className="group-layout">
-        <div className="group-policies">
-          {g.policies.map((p) => (
-            <PolicyEditor
-              key={p.id + JSON.stringify(p)}
-              p={p}
-              g={g}
-              kids={kids}
-              multi={g.policies.length > 1}
+  return (
+    <div
+      className={`group-layout${isGlobal ? " global" : ""}`}
+      style={{ "--c": g.color } as React.CSSProperties}
+    >
+      <div className="group-top">
+        <Link to="/rules" className="back">
+          <ChevronLeft size={18} /> Rules
+        </Link>
+        <header className="page-head group-head">
+          <ColorPick color={g.color} onPick={(c) => void patch({ color: c })} />
+          {isGlobal ? (
+            <h1>{g.name}</h1>
+          ) : (
+            <input
+              className="title-input"
+              value={name}
+              aria-label="Group name"
+              onChange={(e) => setName(e.target.value)}
+              onBlur={() => name.trim() && name !== g.name && void patch({ name: name.trim() })}
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
             />
-          ))}
-          {g.policies.length === 0 && <PolicyEditor p={null} g={g} kids={kids} multi={false} />}
-          {g.policies.length > 0 && (
+          )}
+        </header>
+      </div>
+
+      <div className="group-policies">
+        {g.policies.map((p) => (
+          <PolicyEditor
+            key={p.id + JSON.stringify(p)}
+            p={p}
+            g={g}
+            kids={kids}
+            multi={g.policies.length > 1}
+          />
+        ))}
+        {g.policies.length === 0 && <PolicyEditor p={null} g={g} kids={kids} multi={false} />}
+        {g.policies.length > 0 && (
+          <button
+            className="btn ghost add-policy"
+            onClick={async () => {
+              await savePolicy(null, g.id, { enabled: false, all_kids: true, schedule: [], limits: [] })
+              await refresh()
+            }}
+          >
+            <Plus size={18} /> Another schedule
+          </button>
+        )}
+        {!isGlobal && (
+          <div className="danger-zone">
             <button
-              className="btn ghost add-policy"
+              className="btn danger"
               onClick={async () => {
-                await savePolicy(null, g.id, { enabled: false, all_kids: true, schedule: [], limits: [] })
+                if (!confirm) return setConfirm(true)
+                await data(api.DELETE("/api/groups/{group_id}", { params: { path: { group_id: g.id } } }))
                 await refresh()
+                nav("/rules", { replace: true })
               }}
             >
-              <Plus size={18} /> Another schedule
+              <Trash2 size={18} />
+              {confirm ? `Delete ${g.name} and its rules` : "Delete group"}
             </button>
-          )}
-        </div>
-        <Matchers g={g} />
+          </div>
+        )}
       </div>
 
-      <div className="danger-zone">
-        <button
-          className="btn danger"
-          onClick={async () => {
-            if (!confirm) return setConfirm(true)
-            await data(api.DELETE("/api/groups/{group_id}", { params: { path: { group_id: g.id } } }))
-            await refresh()
-            nav("/rules", { replace: true })
-          }}
-        >
-          <Trash2 size={18} />
-          {confirm ? `Delete ${g.name} and its rules` : "Delete group"}
-        </button>
-      </div>
+      {!isGlobal && <Matchers g={g} />}
     </div>
   )
 }

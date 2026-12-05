@@ -82,3 +82,26 @@ def test_0003_adds_ai_chat_and_youtube_matchers(tmp_path: Path) -> None:
     assert len([m for m in ai if m[1] == "com.openai.codex"]) == 1
     assert {("domain", "youtube.com"), ("domain", "youtu.be")} <= tv
     assert enabled == 0
+
+
+def test_0005_adds_everything_group(tmp_path: Path) -> None:
+    url = f"sqlite:///{tmp_path / 'm.db'}"
+    command.upgrade(alembic_config(url), "0004")
+    upgrade(url)
+    engine = make_engine(url)
+    with engine.connect() as conn:
+        row = conn.execute(text("SELECT id, name, seed_key FROM \"group\" WHERE seed_key = 'all'")).fetchone()
+        assert row is not None
+        gid, name, sk = row
+        assert (name, sk) == ("Everything", "all")
+        ms = conn.execute(text("SELECT kind, value FROM matcher WHERE group_id = :g"), {"g": gid}).fetchall()
+        pol = conn.execute(text("SELECT id, enabled FROM policy WHERE group_id = :g"), {"g": gid}).fetchone()
+        assert pol is not None
+        sched = conn.execute(
+            text("SELECT weekdays, start, end, action FROM schedule_entry WHERE policy_id = :p"),
+            {"p": pol[0]},
+        ).fetchall()
+    engine.dispose()
+    assert ms == [("all", "*")]
+    assert pol[1] == 0
+    assert sched == [(127, "21:00", "07:00", "block")]

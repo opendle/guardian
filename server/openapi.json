@@ -6185,7 +6185,8 @@
               "url_pattern",
               "youtube_channel",
               "browser",
-              "process"
+              "process",
+              "all"
             ],
             "title": "Kind"
           },
@@ -6226,7 +6227,8 @@
               "url_pattern",
               "youtube_channel",
               "browser",
-              "process"
+              "process",
+              "all"
             ],
             "title": "Kind"
           },

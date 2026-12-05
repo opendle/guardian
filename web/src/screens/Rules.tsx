@@ -19,27 +19,41 @@ export function RulesPage() {
   const groups = useGroups()
   const kids = useKids()
   const [creating, setCreating] = useState(false)
+  const everything = groups.data?.find(
+    (g) => g.seed_key === "all" || g.matchers.some((m) => m.kind === "all"),
+  )
+  const categoryGroups = groups.data?.filter((g) => g.id !== everything?.id) ?? []
   return (
     <>
-      <header className="page-head">
-        <h1>Rules</h1>
-        <button className="btn sm" onClick={() => setCreating(true)}>
-          <Plus size={16} /> New group
-        </button>
-      </header>
       <div className="rules-layout">
+        <header className="page-head rules-head">
+          <h1>Rules</h1>
+        </header>
         <div className="rules-main">
           <SortLink />
+          {everything && (
+            <section className="section">
+              <h2>Everything</h2>
+              <div className="list">
+                <GroupRow g={everything} kids={kids.data ?? []} />
+              </div>
+            </section>
+          )}
           <section className="section">
-            <h2>Groups</h2>
+            <h2>
+              Groups
+              <button className="btn sm end" onClick={() => setCreating(true)}>
+                <Plus size={16} /> New group
+              </button>
+            </h2>
             {groups.isPending ? (
               <div className="skeleton" style={{ height: 400 }} />
             ) : (
               <div
                 className="list split"
-                style={{ "--rows": Math.ceil((groups.data?.length ?? 0) / 2) } as React.CSSProperties}
+                style={{ "--rows": Math.ceil(categoryGroups.length / 2) } as React.CSSProperties}
               >
-                {groups.data?.map((g) => (
+                {categoryGroups.map((g) => (
                   <GroupRow key={g.id} g={g} kids={kids.data ?? []} />
                 ))}
               </div>
