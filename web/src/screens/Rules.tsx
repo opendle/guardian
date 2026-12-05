@@ -92,6 +92,7 @@ function SortLink() {
                   : undefined
             }
             app={u.matcher.kind === "app" ? u.matcher.label : undefined}
+            bundleId={u.matcher.kind === "app" ? u.matcher.value : undefined}
           />
         ))}
       </span>

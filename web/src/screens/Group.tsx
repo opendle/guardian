@@ -481,14 +481,29 @@ function Matchers({ g }: { g: Group }) {
           return (
             <li key={m.id} className="row">
               {m.kind === "domain" ? (
-                <HostIcon host={m.value} size={28} />
+                <HostIcon host={m.value} size={36} />
+              ) : m.kind === "app" && !m.value.endsWith(".*") ? (
+                <HostIcon app={matcherName(m)} bundleId={m.value} size={36} />
               ) : (
                 <span className="kind-icon">
-                  <Icon size={16} />
+                  <Icon size={18} />
                 </span>
               )}
               <span className="grow">
-                <span className="title">{matcherName(m)}</span>
+                <span className="title">
+                  {m.kind === "domain" ? (
+                    <a
+                      className="url-link title-link"
+                      href={`https://${m.value}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {matcherName(m)}
+                    </a>
+                  ) : (
+                    matcherName(m)
+                  )}
+                </span>
                 {m.kind !== "browser" && matcherName(m) !== m.value && <span className="sub">{m.value}</span>}
               </span>
               <button

@@ -12,9 +12,9 @@ import { KidAvatar } from "../ui/Kid"
 import { Sheet } from "../ui/Sheet"
 import { HostIcon } from "../ui/SubjectIcon"
 
-function UIcon({ u, size = 36 }: { u: Unknown; size?: number }) {
+function UIcon({ u, size = 42 }: { u: Unknown; size?: number }) {
   const m = u.matcher
-  if (m.kind === "app") return <HostIcon app={m.label} size={size} />
+  if (m.kind === "app") return <HostIcon app={m.label} bundleId={m.value} size={size} />
   return <HostIcon host={m.kind === "domain" ? m.value : "www.youtube.com"} size={size} />
 }
 

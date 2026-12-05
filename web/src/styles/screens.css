@@ -368,9 +368,9 @@
 }
 
 .kp-recent .entry .eicon {
-  width: 24px;
-  height: 24px;
-  margin: 0 2px;
+  width: 30px;
+  height: 30px;
+  margin: 0 3px;
 }
 
 /* ---------- Requests ---------- */
@@ -962,7 +962,7 @@ a.esheet-url:hover {
 
 .bars li {
   display: grid;
-  grid-template-columns: 24px 1fr auto;
+  grid-template-columns: 32px 1fr auto;
   grid-template-areas:
     "icon name val"
     "icon bar bar";
@@ -1696,9 +1696,9 @@ a.esheet-url:hover {
 .kind-icon {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
   background: var(--surface-2);
   color: var(--ink-2);
 }

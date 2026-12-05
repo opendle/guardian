@@ -136,6 +136,12 @@ class MeOut(BaseModel):
 class InviteInfo(BaseModel):
     name: str
     expires_at: str
+    allow_link_login: bool = False
+    is_login: bool = False
+
+
+class AuthModeOut(BaseModel):
+    http_mode: bool
 
 
 class OptionsOut(BaseModel):
@@ -228,12 +234,68 @@ def _store_passkey(
 # Invites and registration
 
 
+@router.get("/auth/mode", response_model=AuthModeOut)
+def auth_mode(st: AppState = Depends(get_state)) -> AuthModeOut:
+    """Public: tells the sign-in screen whether the server runs over plain HTTP (no passkeys on LAN)."""
+    return AuthModeOut(http_mode=not st.config.secure_cookies)
+
+
 @router.get("/auth/invites/{token}", response_model=InviteInfo, responses={404: {"model": ErrorResponse}})
 def get_invite(token: str, st: AppState = Depends(get_state), db: Session = Depends(get_db)) -> InviteInfo:
     inv = find_invite(db, token, st.clock.now())
     if inv is None:
         raise ApiError(404, "invite_invalid", "This link is not valid or has expired.")
-    return InviteInfo(name=inv.name, expires_at=fmt_ts(inv.expires_at))
+    return InviteInfo(
+        name=inv.name,
+        expires_at=fmt_ts(inv.expires_at),
+        allow_link_login=not st.config.secure_cookies,
+        is_login=inv.adult_id is not None,
+    )
+
+
+@router.post("/auth/invites/accept", response_model=MeOut, responses={403: {"model": ErrorResponse}})
+def accept_invite_http(
+    body: RegisterOptionsIn,
+    request: Request,
+    response: Response,
+    st: AppState = Depends(get_state),
+    db: Session = Depends(get_db),
+) -> MeOut:
+    """Plain-HTTP sign-in from a one-time invite or login link (when WebAuthn cannot run over HTTP)."""
+    if st.config.secure_cookies:
+        raise ApiError(403, "https_required", "Use a passkey over HTTPS.")
+    now = st.clock.now()
+    inv = find_invite(db, body.token, now)
+    if inv is None:
+        raise ApiError(400, "invite_invalid", "This link is not valid or has expired.")
+    if inv.adult_id is not None:
+        adult = db.get(Adult, inv.adult_id)
+        if adult is None:
+            raise ApiError(400, "invite_invalid", "This account no longer exists.")
+    else:
+        adult = Adult(id=new_id(), name=inv.name, created_at=now)
+        db.add(adult)
+        db.flush()
+        inv.adult_id = adult.id
+    inv.used_at = now
+    token = create_session(db, adult.id, request.headers.get("user-agent", ""), now)
+    db.commit()
+    set_cookie(st, response, token)
+    return me_out(db, adult)
+
+
+@router.post("/auth/login-link", response_model=InviteOut, status_code=201)
+def create_login_link(
+    adult: Adult = Depends(current_adult),
+    st: AppState = Depends(get_state),
+    db: Session = Depends(get_db),
+) -> InviteOut:
+    """One-time 15-minute sign-in link for another device on a plain-HTTP server."""
+    if st.config.secure_cookies:
+        raise ApiError(403, "https_required", "Use a passkey over HTTPS.")
+    inv, token = create_invite(db, adult.name, st.clock.now(), adult.id, adult_id=adult.id, hours=0.25)
+    db.commit()
+    return InviteOut(url=invite_url(st, token), expires_at=fmt_ts(inv.expires_at))
 
 
 @router.post("/auth/register/options", response_model=OptionsOut, responses={404: {"model": ErrorResponse}})

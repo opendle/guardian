@@ -1,10 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { KeyRound, Laptop } from "lucide-react"
+import { ArrowRight, KeyRound, Laptop } from "lucide-react"
 import { useState } from "react"
 import { Link, useNavigate, useParams } from "react-router"
 import { api, data } from "../api/client"
 import { keys } from "../api/queries"
 import { isCancel, register, signIn } from "../lib/webauthn"
+
+const canUsePasskeys = () => window.isSecureContext && typeof PublicKeyCredential !== "undefined"
 
 function useAuthAction(run: () => Promise<unknown>) {
   const qc = useQueryClient()
@@ -29,14 +31,26 @@ function useAuthAction(run: () => Promise<unknown>) {
 
 export function SignIn() {
   const a = useAuthAction(signIn)
+  const mode = useQuery({
+    queryKey: ["auth-mode"],
+    queryFn: () => data(api.GET("/api/auth/mode")),
+    staleTime: Infinity,
+  })
+  const httpFallback = !canUsePasskeys() && mode.data?.http_mode
   return (
     <div className="auth">
       <img className="auth-mark" src="/favicon.svg" alt="" />
       <h1>Guardian</h1>
-      <button className="btn primary big" onClick={() => void a.go()} disabled={a.busy}>
-        <KeyRound size={20} />
-        Sign in with passkey
-      </button>
+      {httpFallback ? (
+        <p className="muted">
+          Open a sign-in link from <code>pc-admin login</code> or from Settings on a signed-in device.
+        </p>
+      ) : (
+        <button className="btn primary big" onClick={() => void a.go()} disabled={a.busy}>
+          <KeyRound size={20} />
+          Sign in with passkey
+        </button>
+      )}
       {a.error && <p className="error-line">{a.error}</p>}
       <Link className="btn ghost auth-install" to="/install">
         <Laptop size={18} />
@@ -54,7 +68,10 @@ export function Invite() {
     queryFn: () => data(api.GET("/api/auth/invites/{token}", { params: { path: { token } } })),
     retry: false,
   })
-  const a = useAuthAction(() => register(token))
+  const linkSignIn = !!info.data?.allow_link_login && (info.data.is_login || !canUsePasskeys())
+  const a = useAuthAction(() =>
+    linkSignIn ? data(api.POST("/api/auth/invites/accept", { body: { token } })) : register(token),
+  )
   return (
     <div className="auth">
       <img className="auth-mark" src="/favicon.svg" alt="" />
@@ -70,8 +87,17 @@ export function Invite() {
               if (await a.go()) nav("/", { replace: true })
             }}
           >
-            <KeyRound size={20} />
-            Create passkey
+            {linkSignIn ? (
+              <>
+                <ArrowRight size={20} />
+                {info.data.is_login ? "Sign in" : "Continue"}
+              </>
+            ) : (
+              <>
+                <KeyRound size={20} />
+                Create passkey
+              </>
+            )}
           </button>
           {a.error && <p className="error-line">{a.error}</p>}
         </>

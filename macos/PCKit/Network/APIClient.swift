@@ -134,4 +134,27 @@ public struct APIClient: DeviceAPI {
     public func accessRequest(_ id: String) async throws -> AccessRequestStatus {
         try await call("GET", "/access-requests/\(id)", body: Self.none)
     }
+
+    public func uploadAppIcon(bundleID: String, png: Data) async throws {
+        guard let encoded = bundleID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { return }
+        var r = URLRequest(url: url("/icons/\(encoded)"))
+        r.httpMethod = "PUT"
+        r.timeoutInterval = 15
+        r.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        if let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        r.httpBody = png
+        r.setValue("image/png", forHTTPHeaderField: "Content-Type")
+        let (data, response): (Data, URLResponse)
+        do {
+            (data, response) = try await session.data(for: r)
+        } catch {
+            throw APIError.transport(error.localizedDescription)
+        }
+        guard let http = response as? HTTPURLResponse else { throw APIError.transport("no HTTP response") }
+        guard (200..<300).contains(http.statusCode) else {
+            let err = try? JSONCoding.decoder.decode(ErrorBody.self, from: data)
+            throw APIError.http(
+                status: http.statusCode, code: err?.error.code, message: err?.error.message, retryAfter: nil)
+        }
+    }
 }

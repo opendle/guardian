@@ -20,13 +20,22 @@ export function subjectWhere(s: Subject): string | null {
   return host && host !== subjectTitle(s) ? host : null
 }
 
-export function faviconUrl(s: Pick<Subject, "kind" | "host" | "url">): string | null {
-  if (s.kind !== "web" || !s.host || !s.url?.startsWith("http")) return null
-  return `${new URL(s.url).origin}/favicon.ico`
+export function httpUrl(url?: string | null): string | null {
+  return url && /^https?:\/\//i.test(url) ? url : null
+}
+
+export function faviconUrl(s: Pick<Subject, "kind" | "host" | "url" | "bundle_id">): string | null {
+  if (s.kind === "web" && s.host && httpUrl(s.url)) return hostFavicon(s.host)
+  if (s.kind === "app" && s.bundle_id) return appIconUrl(s.bundle_id)
+  return null
 }
 
 export function hostFavicon(host: string): string {
-  return `https://${host}/favicon.ico`
+  return `/api/icons/web?host=${encodeURIComponent(host)}`
+}
+
+export function appIconUrl(bundleId: string): string {
+  return `/api/icons/app/${encodeURIComponent(bundleId)}`
 }
 
 /** Monogram for apps and pages without an icon. */

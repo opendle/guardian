@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from fastapi.openapi.utils import get_openapi
 from pydantic import BaseModel
 
-from .api import activity, kids, live, push, requests, rules
+from .api import activity, icons, kids, live, push, requests, rules
 from .auth import routes as auth_routes
 from .clock import Clock
 from .config import Config
@@ -113,6 +113,7 @@ def create_app(
         requests.router,
         live.router,
         push.router,
+        icons.router,
     ):
         app.include_router(r)
     install_static(

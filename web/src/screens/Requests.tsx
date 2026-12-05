@@ -8,7 +8,7 @@ import type { ChallengeEntry, GrantScope, Kid, RequestItem } from "../api/types"
 import { ago, localDate, minutesLabel, until, getZone } from "../lib/format"
 import { useNow } from "../lib/live"
 import { enablePush, pushState, type PushState } from "../lib/push"
-import { isYouTubeVideo, subjectTitle, subjectWhere } from "../lib/subject"
+import { httpUrl, isYouTubeVideo, subjectTitle, subjectWhere } from "../lib/subject"
 import { Empty } from "../ui/controls"
 import { KidAvatar } from "../ui/Kid"
 import { SubjectIcon } from "../ui/SubjectIcon"
@@ -154,10 +154,38 @@ function RequestCard({ r, focused }: { r: RequestItem; focused: boolean }) {
         <span className="req-exp faint">{until(r.expires_at, now)}</span>
       </header>
       <div className="req-subject">
-        <SubjectIcon subject={r.subject} size={44} />
+        <SubjectIcon subject={r.subject} size={48} />
         <div className="grow">
-          <p className="req-title">{subjectTitle(r.subject)}</p>
-          {where && <p className="muted">{where}</p>}
+          <p className="req-title">
+            {!where && httpUrl(r.subject.url) ? (
+              <a
+                className="url-link title-link"
+                href={httpUrl(r.subject.url)!}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {subjectTitle(r.subject)}
+              </a>
+            ) : (
+              subjectTitle(r.subject)
+            )}
+          </p>
+          {where && (
+            <p className="muted">
+              {httpUrl(r.subject.url) ? (
+                <a
+                  className="url-link"
+                  href={httpUrl(r.subject.url)!}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {where}
+                </a>
+              ) : (
+                where
+              )}
+            </p>
+          )}
         </div>
       </div>
       {r.message && <blockquote className="req-msg">{r.message}</blockquote>}
@@ -225,9 +253,22 @@ function ResolvedCard({ r }: { r: RequestItem }) {
   return (
     <div className={`req resolved ${r.status}`}>
       <div className="req-subject">
-        <SubjectIcon subject={r.subject} size={44} />
+        <SubjectIcon subject={r.subject} size={48} />
         <div className="grow">
-          <p className="req-title">{subjectTitle(r.subject)}</p>
+          <p className="req-title">
+            {httpUrl(r.subject.url) ? (
+              <a
+                className="url-link title-link"
+                href={httpUrl(r.subject.url)!}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {subjectTitle(r.subject)}
+              </a>
+            ) : (
+              subjectTitle(r.subject)
+            )}
+          </p>
           <p className="muted">
             {r.kid_name}, {ago(r.created_at)}
           </p>
@@ -244,7 +285,7 @@ function ResolvedCard({ r }: { r: RequestItem }) {
 function HistoryRow({ r }: { r: RequestItem }) {
   return (
     <Link className="row" to={`/kids/${r.kid_id}`}>
-      <SubjectIcon subject={r.subject} size={32} />
+      <SubjectIcon subject={r.subject} size={40} />
       <span className="grow">
         <span className="title">{subjectTitle(r.subject)}</span>
         <span className="sub">
@@ -285,7 +326,7 @@ function Continues({ kids }: { kids: Kid[] }) {
       <div className="list">
         {items.map(({ e, kid }) => (
           <Link key={e.id} className="row" to={`/kids/${kid.id}?date=${localDate(e.at)}`}>
-            <SubjectIcon subject={e.subject} size={32} />
+            <SubjectIcon subject={e.subject} size={40} />
             <span className="grow">
               <span className="title">{subjectTitle(e.subject)}</span>
               <span className="sub">{e.reason ?? subjectWhere(e.subject)}</span>

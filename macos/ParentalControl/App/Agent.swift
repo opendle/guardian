@@ -144,6 +144,7 @@ final class Agent {
         Task {
             await refreshConfig()
             enqueueStarted()
+            uploadRunningAppIcons()
         }
         let stream = StreamClient(api: api)
         stream.onSignal = { [weak self] s in self?.handle(s) }
@@ -392,6 +393,7 @@ final class Agent {
 
         // App enforcement follows the frontmost app, idle or not.
         if let front, !exempt, !chromeFront, let s = candidate {
+            if let bid = s.bundleID { uploadAppIconIfNeeded(bid, app: front) }
             setTarget(Target(key: s.key, subject: s, pid: front.processIdentifier, info: targetInfo(front, s)))
         } else {
             setTarget(nil)
@@ -423,6 +425,50 @@ final class Agent {
     private func targetInfo(_ app: NSRunningApplication, _ s: Subject) -> TargetInfo {
         if let t = target, t.key == s.key { return t.info }
         return TargetInfo(key: s.key, name: s.processName ?? app.localizedName ?? s.key, icon: app.icon)
+    }
+
+    // MARK: App icon upload
+
+    private var uploadedIcons: Set<String> = []
+
+    private func uploadRunningAppIcons() {
+        for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
+            if let bid = app.bundleIdentifier { uploadAppIconIfNeeded(bid, app: app) }
+        }
+    }
+
+    private func uploadAppIconIfNeeded(_ bundleID: String, app: NSRunningApplication? = nil) {
+        guard let api, !uploadedIcons.contains(bundleID) else { return }
+        uploadedIcons.insert(bundleID)
+        let image: NSImage?
+        if let url = app?.bundleURL ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+            image = NSWorkspace.shared.icon(forFile: url.path)
+        } else {
+            image = app?.icon
+        }
+        guard let image, let png = Self.renderIconPNG(image, size: 128) else { return }
+        Task {
+            do {
+                try await api.uploadAppIcon(bundleID: bundleID, png: png)
+            } catch {
+                self.uploadedIcons.remove(bundleID)
+            }
+        }
+    }
+
+    private static func renderIconPNG(_ image: NSImage, size: Int) -> Data? {
+        guard
+            let rep = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: 8, samplesPerPixel: 4,
+                hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        else { return nil }
+        rep.size = NSSize(width: size, height: size)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        image.draw(
+            in: NSRect(x: 0, y: 0, width: size, height: size), from: .zero, operation: .copy, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.representation(using: .png, properties: [:])
     }
 
     // MARK: Terminal commands

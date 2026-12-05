@@ -169,7 +169,7 @@ export function Breakdowns({ s }: { s: Stats }) {
             key: a.bundle_id,
             name: a.name,
             seconds: a.seconds,
-            icon: <HostIcon app={a.name} size={24} />,
+            icon: <HostIcon app={a.name} bundleId={a.bundle_id} size={32} />,
           }))}
         />
       )}
@@ -179,8 +179,9 @@ export function Breakdowns({ s }: { s: Stats }) {
           rows={s.by_site.map((x) => ({
             key: x.host,
             name: x.host,
+            href: `https://${x.host}`,
             seconds: x.seconds,
-            icon: <HostIcon host={x.host} size={24} />,
+            icon: <HostIcon host={x.host} size={32} />,
           }))}
         />
       )}
@@ -191,7 +192,7 @@ export function Breakdowns({ s }: { s: Stats }) {
             key: c.channel_id,
             name: c.channel_name,
             seconds: c.seconds,
-            icon: <HostIcon host="www.youtube.com" size={24} />,
+            icon: <HostIcon host="www.youtube.com" size={32} />,
           }))}
         />
       )}
@@ -202,6 +203,7 @@ export function Breakdowns({ s }: { s: Stats }) {
 interface BarRow {
   key: string
   name: string
+  href?: string
   seconds: number
   icon: ReactNode
   color?: string
@@ -218,7 +220,13 @@ function Bars({ title, rows }: { title: string; rows: BarRow[] }) {
         {shown.map((r) => (
           <li key={r.key} title={`${r.name}: ${dur(r.seconds)}`}>
             {r.icon}
-            <span className="bar-name">{r.name}</span>
+            {r.href ? (
+              <a className="bar-name url-link" href={r.href} target="_blank" rel="noopener noreferrer">
+                {r.name}
+              </a>
+            ) : (
+              <span className="bar-name">{r.name}</span>
+            )}
             <span className="bar-val num">{dur(r.seconds)}</span>
             <span className="bar-track">
               <span

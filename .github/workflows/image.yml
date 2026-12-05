@@ -9,7 +9,14 @@ on:
       - deploy/**
       - .dockerignore
       - .github/workflows/image.yml
+    tags:
+      - "v*"
   workflow_dispatch:
+    inputs:
+      promote_latest:
+        description: "Promote the existing :beta image to :latest without rebuilding"
+        type: boolean
+        default: false
 
 concurrency:
   group: image
@@ -24,6 +31,7 @@ env:
 
 jobs:
   build:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.promote_latest) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -39,7 +47,9 @@ jobs:
         with:
           images: ${{ env.IMAGE }}
           tags: |
-            type=raw,value=latest
+            type=raw,value=beta,enable=${{ !startsWith(github.ref, 'refs/tags/') }}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/') }}
+            type=semver,pattern={{version}},enable=${{ startsWith(github.ref, 'refs/tags/') }}
             type=sha,prefix=sha-,format=short
           labels: |
             org.opencontainers.image.title=guardian
@@ -56,3 +66,16 @@ jobs:
           annotations: ${{ steps.meta.outputs.annotations }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  promote:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.promote_latest }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Promote beta to latest
+        run: docker buildx imagetools create -t "${{ env.IMAGE }}:latest" "${{ env.IMAGE }}:beta"

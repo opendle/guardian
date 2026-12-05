@@ -75,14 +75,23 @@ def detached_adult(request: Request) -> Adult:
         return _adult(db, request, st.clock.now())
 
 
-def create_invite(db: Session, name: str, now: datetime, by: str | None = None) -> tuple[Invite, str]:
+def create_invite(
+    db: Session,
+    name: str,
+    now: datetime,
+    by: str | None = None,
+    *,
+    adult_id: str | None = None,
+    hours: float = INVITE_HOURS,
+) -> tuple[Invite, str]:
     token = new_token()
     inv = Invite(
         token_hash=sha256(token),
         name=name.strip(),
         created_by_adult_id=by,
+        adult_id=adult_id,
         created_at=now,
-        expires_at=now + timedelta(hours=INVITE_HOURS),
+        expires_at=now + timedelta(hours=hours),
     )
     db.add(inv)
     db.flush()

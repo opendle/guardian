@@ -608,6 +608,48 @@
         }
       }
     },
+    "/api/auth/mode": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Auth Mode",
+        "description": "Public: tells the sign-in screen whether the server runs over plain HTTP (no passkeys on LAN).",
+        "operationId": "auth_mode_api_auth_mode_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthModeOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/invites/{token}": {
       "get": {
         "tags": [
@@ -666,6 +708,110 @@
               }
             },
             "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/auth/invites/accept": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Accept Invite Http",
+        "description": "Plain-HTTP sign-in from a one-time invite or login link (when WebAuthn cannot run over HTTP).",
+        "operationId": "accept_invite_http_api_auth_invites_accept_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterOptionsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/login-link": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Create Login Link",
+        "description": "One-time 15-minute sign-in link for another device on a plain-HTTP server.",
+        "operationId": "create_login_link_api_auth_login_link_post",
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -4240,6 +4386,150 @@
           }
         }
       }
+    },
+    "/api/icons/web": {
+      "get": {
+        "tags": [
+          "icons"
+        ],
+        "summary": "Get Web Icon",
+        "operationId": "get_web_icon_api_icons_web_get",
+        "parameters": [
+          {
+            "name": "host",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 253,
+              "title": "Host"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/png": {}
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/icons/app/{bundle_id}": {
+      "get": {
+        "tags": [
+          "icons"
+        ],
+        "summary": "Get App Icon",
+        "operationId": "get_app_icon_api_icons_app__bundle_id__get",
+        "parameters": [
+          {
+            "name": "bundle_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Bundle Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/png": {}
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/device/v1/icons/{bundle_id}": {
+      "put": {
+        "tags": [
+          "icons",
+          "device"
+        ],
+        "summary": "Put App Icon",
+        "operationId": "put_app_icon_api_device_v1_icons__bundle_id__put",
+        "parameters": [
+          {
+            "name": "bundle_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Bundle Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4546,6 +4836,19 @@
           "minutes"
         ],
         "title": "ApproveIn"
+      },
+      "AuthModeOut": {
+        "properties": {
+          "http_mode": {
+            "type": "boolean",
+            "title": "Http Mode"
+          }
+        },
+        "type": "object",
+        "required": [
+          "http_mode"
+        ],
+        "title": "AuthModeOut"
       },
       "ChallengeEntry": {
         "properties": {
@@ -5783,6 +6086,16 @@
           "expires_at": {
             "type": "string",
             "title": "Expires At"
+          },
+          "allow_link_login": {
+            "type": "boolean",
+            "title": "Allow Link Login",
+            "default": false
+          },
+          "is_login": {
+            "type": "boolean",
+            "title": "Is Login",
+            "default": false
           }
         },
         "type": "object",

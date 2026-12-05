@@ -1,37 +1,51 @@
 import { useState } from "react"
 import type { Subject } from "../api/types"
-import { faviconUrl, hostFavicon, monogram, subjectTitle } from "../lib/subject"
+import { appIconUrl, faviconUrl, hostFavicon, monogram, subjectTitle } from "../lib/subject"
 
-/** Favicon from the site itself, or a monogram tile. */
-export function SubjectIcon({ subject, size = 36 }: { subject: Subject; size?: number }) {
+/** Proxied site favicon or uploaded macOS app icon, with a monogram tile fallback. */
+export function SubjectIcon({ subject, size = 40 }: { subject: Subject; size?: number }) {
   const src = faviconUrl(subject)
   return <Icon src={src} name={subjectTitle(subject)} size={size} app={subject.kind === "app"} />
 }
 
-export function HostIcon({ host, size = 36, app }: { host?: string; size?: number; app?: string }) {
-  return <Icon src={host ? hostFavicon(host) : null} name={app ?? host ?? "?"} size={size} app={!!app} />
+export function HostIcon({
+  host,
+  size = 36,
+  app,
+  bundleId,
+}: {
+  host?: string
+  size?: number
+  app?: string
+  bundleId?: string
+}) {
+  const src = bundleId ? appIconUrl(bundleId) : host ? hostFavicon(host) : null
+  return <Icon src={src} name={app ?? host ?? "?"} size={size} app={!!app || !!bundleId} />
 }
 
 function Icon({ src, name, size, app }: { src: string | null; name: string; size: number; app: boolean }) {
   const [failed, setFailed] = useState<string | null>(null)
-  const show = src && failed !== src
+  const [loaded, setLoaded] = useState<string | null>(null)
+  const show = !!src && failed !== src
+  const appImg = app && show && loaded === src
+  const imgSize = app ? size : Math.round(size * 0.65)
   return (
     <span
-      className={`sicon${app ? " app" : ""}`}
-      style={{ width: size, height: size, fontSize: size * 0.44, borderRadius: size * 0.28 }}
+      className={`sicon${app ? " app" : ""}${appImg ? " app-img" : ""}`}
+      style={{ width: size, height: size, fontSize: size * 0.42, borderRadius: size * 0.26 }}
       aria-hidden
     >
       {show ? (
         <img
           src={src}
           alt=""
-          width={size * 0.56}
-          height={size * 0.56}
+          width={imgSize}
+          height={imgSize}
           loading="lazy"
-          referrerPolicy="no-referrer"
           onError={() => setFailed(src)}
           onLoad={(e) => {
             if (e.currentTarget.naturalWidth < 2) setFailed(src)
+            else setLoaded(src)
           }}
         />
       ) : (

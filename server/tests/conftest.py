@@ -61,15 +61,20 @@ def clock() -> FrozenClock:
 
 @pytest.fixture(autouse=True)
 def no_page_fetch(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Tests never fetch real pages (preview enrichment). A test sets its own fake fetch."""
+    """Tests never fetch real pages or icons. A test sets its own fake fetch."""
     import httpx
 
     from pcserver import enrich
+    from pcserver.api import icons
 
     async def refuse(url: str) -> str:
         raise httpx.ConnectError(f"no network in tests: {url}")
 
+    async def refuse_icon(_url: str, _max_bytes: int) -> tuple[bytes, str] | None:
+        return None
+
     monkeypatch.setattr(enrich, "fetch_text", refuse)
+    monkeypatch.setattr(icons, "fetch_url", refuse_icon)
 
 
 @pytest.fixture

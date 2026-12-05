@@ -6,7 +6,7 @@ import { api, data } from "../api/client"
 import { keys, useGroups } from "../api/queries"
 import type { ActivityEntry, MatcherIn, Subject, TimelineEntry, Trace } from "../api/types"
 import { addDays, clock, dayLabel, dur, localDate, midnightUtc } from "../lib/format"
-import { subjectTitle } from "../lib/subject"
+import { httpUrl, subjectTitle } from "../lib/subject"
 import { useWide } from "../lib/useWide"
 import { Segmented } from "../ui/controls"
 import { Entry, entryKey } from "../ui/Entry"
@@ -247,16 +247,22 @@ export function EntrySheet({ entry, onClose }: { entry: TimelineEntry | null; on
       {subject && entry && (
         <div className="esheet">
           <div className="esheet-subject">
-            <SubjectIcon subject={subject} size={44} />
+            <SubjectIcon subject={subject} size={48} />
             <div className="grow">
-              {subject.url ? (
-                <a href={subject.url} target="_blank" rel="noreferrer" className="esheet-url">
+              {httpUrl(subject.url) ? (
+                <a
+                  href={httpUrl(subject.url)!}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="esheet-url"
+                >
                   {subject.url}
                   <ExternalLink size={14} />
                 </a>
               ) : (
                 <p className="esheet-url">
-                  {subject.process ? `${subject.process} · ${subject.bundle_id}` : subject.bundle_id}
+                  {subject.url ??
+                    (subject.process ? `${subject.process} · ${subject.bundle_id}` : subject.bundle_id)}
                 </p>
               )}
               {entry.type === "activity" && (

@@ -4,7 +4,7 @@ import { Link } from "react-router"
 import type { KidLive } from "../api/types"
 import { ago, dur, timer } from "../lib/format"
 import { useLive, useNow } from "../lib/live"
-import { subjectTitle, subjectWhere } from "../lib/subject"
+import { httpUrl, subjectTitle, subjectWhere } from "../lib/subject"
 import { Empty } from "../ui/controls"
 import { ActionPill, DECISION_PAST } from "../ui/actions"
 import { aiNote, Entry, entryKey } from "../ui/Entry"
@@ -93,6 +93,7 @@ function KidPanel({ k }: { k: KidLive }) {
   const elapsed = cur ? cur.seconds + Math.max(0, (now - (at[k.kid.id] ?? now)) / 1000) : 0
   const today = k.today_seconds + (cur ? elapsed - cur.seconds : 0)
   const where = cur && subjectWhere(cur.subject)
+  const curUrl = cur ? httpUrl(cur.subject.url) : null
   const lastSeen = k.devices
     .map((d) => d.last_seen_at)
     .filter(Boolean)
@@ -120,12 +121,27 @@ function KidPanel({ k }: { k: KidLive }) {
 
       {cur ? (
         <div className="now">
-          <SubjectIcon subject={cur.subject} size={52} />
+          <SubjectIcon subject={cur.subject} size={56} />
           <div className="now-text">
-            <p className="now-title">{subjectTitle(cur.subject)}</p>
+            <p className="now-title">
+              {!where && curUrl ? (
+                <a className="url-link title-link" href={curUrl} target="_blank" rel="noopener noreferrer">
+                  {subjectTitle(cur.subject)}
+                </a>
+              ) : (
+                subjectTitle(cur.subject)
+              )}
+            </p>
             {(where || cur.subject.groups?.length) && (
               <p className="now-where">
-                {where && <span>{where}</span>}
+                {where &&
+                  (curUrl ? (
+                    <a className="url-link" href={curUrl} target="_blank" rel="noopener noreferrer">
+                      {where}
+                    </a>
+                  ) : (
+                    <span>{where}</span>
+                  ))}
                 {cur.subject.groups?.map((g) => (
                   <span key={g.id} className="tag" style={{ "--c": g.color } as React.CSSProperties}>
                     {g.name}

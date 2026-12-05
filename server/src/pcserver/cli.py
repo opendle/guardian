@@ -48,6 +48,15 @@ def cmd_invite(cfg: Config, args: argparse.Namespace) -> None:
         print(f"Valid until {inv.expires_at:%Y-%m-%d %H:%M} UTC. One use.", file=sys.stderr)
 
 
+def cmd_login(cfg: Config, args: argparse.Namespace) -> None:
+    """Print a one-time sign-in link for an existing adult (useful over plain HTTP)."""
+    with session_scope(_db(cfg)) as db:  # type: ignore[arg-type]
+        a = _find_adult(db, args.adult)
+        inv, token = create_invite(db, a.name, Clock().now(), adult_id=a.id)
+        print(f"{cfg.public_url}/invite/{token}")
+        print(f"Valid until {inv.expires_at:%Y-%m-%d %H:%M} UTC. One use.", file=sys.stderr)
+
+
 def cmd_adults(cfg: Config, _args: argparse.Namespace) -> None:
     with session_scope(_db(cfg)) as db:  # type: ignore[arg-type]
         for a in db.scalars(select(Adult).order_by(Adult.created_at)):
@@ -141,6 +150,9 @@ def main(argv: list[str] | None = None) -> None:
     s = sub.add_parser("invite", help="print a one-time link to register an adult (24 h)")
     s.add_argument("--name", required=True)
     s.set_defaults(fn=cmd_invite)
+    s = sub.add_parser("login", help="print a one-time sign-in link for an existing adult (plain HTTP)")
+    s.add_argument("adult")
+    s.set_defaults(fn=cmd_login)
     sub.add_parser("adults", help="list adults").set_defaults(fn=cmd_adults)
     s = sub.add_parser("revoke", help="remove an adult (ID or name)")
     s.add_argument("adult")

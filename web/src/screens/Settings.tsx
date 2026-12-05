@@ -426,24 +426,46 @@ function Passkeys() {
   const qc = useQueryClient()
   const toast = useToast()
   const keysList = me.data?.passkeys ?? []
+  const [loginLink, setLoginLink] = useState<{ url: string; expires_at: string } | null>(null)
+  const canPasskey = window.isSecureContext && typeof PublicKeyCredential !== "undefined"
   return (
     <section className="section">
       <h2>
-        Your passkeys
-        <button
-          className="btn ghost sm end"
-          onClick={async () => {
-            try {
-              qc.setQueryData(keys.me, await addPasskey())
-              toast({ text: "Passkey added", tone: "ok" })
-            } catch (e) {
-              if (!isCancel(e)) toast({ text: (e as Error).message, tone: "error" })
-            }
-          }}
-        >
-          <Plus size={16} /> Add
-        </button>
+        {canPasskey ? "Your passkeys" : "Sign in on another device"}
+        {canPasskey ? (
+          <button
+            className="btn ghost sm end"
+            onClick={async () => {
+              try {
+                qc.setQueryData(keys.me, await addPasskey())
+                toast({ text: "Passkey added", tone: "ok" })
+              } catch (e) {
+                if (!isCancel(e)) toast({ text: (e as Error).message, tone: "error" })
+              }
+            }}
+          >
+            <Plus size={16} /> Add
+          </button>
+        ) : (
+          <button
+            className="btn ghost sm end"
+            onClick={async () => {
+              try {
+                setLoginLink(await data(api.POST("/api/auth/login-link")))
+              } catch (e) {
+                toast({ text: (e as Error).message, tone: "error" })
+              }
+            }}
+          >
+            <Plus size={16} /> Create link
+          </button>
+        )}
       </h2>
+      {loginLink && (
+        <div className="form" style={{ marginBottom: 12 }}>
+          <Copyable label="Sign-in link" value={loginLink.url} />
+        </div>
+      )}
       {keysList.length > 0 && (
         <div className="list">
           {keysList.map((p) => (
