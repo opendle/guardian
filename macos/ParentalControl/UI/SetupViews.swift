@@ -16,6 +16,7 @@ final class SetupModel: ObservableObject {
     @Published var kidName = ""
     @Published var extensionConnected = false
     @Published var unlockCode = ""
+    @Published var unlockRequest: RequestPhase = .idle
 
     var onPair: ((URL, String) -> Void)?
     var onDownloadProfile: (() -> Void)?
@@ -23,6 +24,7 @@ final class SetupModel: ObservableObject {
     var onOpenStore: (() -> Void)?
     var onDone: (() -> Void)?
     var onUnlock: ((String) -> Void)?
+    var onRequestUnlock: (() -> Void)?
 
     var canUnlock: Bool { !busy && String.normalizedUnlockCode(unlockCode).count == 6 }
 
@@ -125,7 +127,7 @@ private struct UnlockView: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(spacing: 26) {
+        VStack(spacing: 24) {
             Hero(symbol: "lock.open.fill", tint: .orange, title: "Unlock This Mac")
             VStack(spacing: 10) {
                 InputField(placeholder: "Unlock code", text: $model.unlockCode, monospaced: true)
@@ -143,15 +145,61 @@ private struct UnlockView: View {
                         .transition(.opacity)
                 }
             }
-            Button(action: model.unlock) {
-                if model.busy { ProgressView().controlSize(.small) } else { Text("Unlock") }
+            HStack(spacing: 12) {
+                if model.unlockRequest == .idle {
+                    Button("Ask a parent") { model.onRequestUnlock?() }
+                        .buttonStyle(PillButtonStyle(kind: .secondary, minWidth: 140))
+                        .disabled(model.busy)
+                }
+                Button(action: model.unlock) {
+                    if model.busy { ProgressView().controlSize(.small) } else { Text("Unlock") }
+                }
+                .buttonStyle(PillButtonStyle(kind: .primary, minWidth: 140))
+                .keyboardShortcut(.defaultAction)
+                .disabled(!model.canUnlock)
             }
-            .buttonStyle(PillButtonStyle(kind: .primary, minWidth: 160))
-            .keyboardShortcut(.defaultAction)
-            .disabled(!model.canUnlock)
+            if model.unlockRequest != .idle {
+                UnlockRequestStatus(phase: model.unlockRequest) { model.onRequestUnlock?() }
+            }
         }
         .padding(36)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.unlockRequest)
         .onAppear { focused = true }
+    }
+}
+
+private struct UnlockRequestStatus: View {
+    let phase: RequestPhase
+    let onRetry: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            switch phase {
+            case .sending, .waiting:
+                ProgressView().controlSize(.small)
+                Text(phase == .sending ? "Sending…" : "Waiting for a parent")
+            case .approved:
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.calm)
+                Text("Approved")
+            case .denied:
+                Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.warm)
+                Text("A parent said no")
+            case .expired:
+                Image(systemName: "clock.fill").foregroundStyle(.secondary)
+                Text("No answer yet")
+                Button("Ask again", action: onRetry).buttonStyle(.link)
+            case .failed:
+                Image(systemName: "wifi.exclamationmark").foregroundStyle(Theme.warm)
+                Text("Could not send")
+                Button("Try again", action: onRetry).buttonStyle(.link)
+            case .idle, .composing:
+                EmptyView()
+            }
+        }
+        .font(.rounded(14, .semibold))
+        .padding(.horizontal, 16)
+        .frame(minHeight: 38)
+        .background(.quaternary.opacity(0.5), in: Capsule())
     }
 }
 

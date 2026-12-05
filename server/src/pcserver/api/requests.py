@@ -15,7 +15,7 @@ from ..clock import fmt_ts
 from ..device.routes import expire_if_due
 from ..device.routes import grant_out as device_grant_out
 from ..errors import ApiError, ErrorResponse, bad_request, not_found
-from ..models import AccessRequest, Adult, Check, Device, Grant, Kid
+from ..models import AccessRequest, Adult, Check, Device, DeviceEvent, Grant, Kid, new_id
 from ..state import AppState, get_db, get_state
 from .common import (
     Ctx,
@@ -203,7 +203,7 @@ def approve(
     g = Grant(
         kid_id=r.kid_id,
         scope_kind=chosen.kind,
-        scope_value=chosen.value,
+        scope_value=r.device_id if chosen.kind == "unlock" else chosen.value,
         label=chosen.label,
         starts_at=now,
         ends_at=now + timedelta(minutes=body.minutes),
@@ -216,8 +216,29 @@ def approve(
     r.resolved_at = now
     r.resolved_by_adult_id = adult.id
     r.grant_id = g.id
+    if chosen.kind == "unlock":
+        dev = db.get(Device, r.device_id)
+        if dev is not None:
+            dev.unlocked_until = g.ends_at
+            db.add(
+                DeviceEvent(
+                    id=new_id(),
+                    device_id=dev.id,
+                    session_id=dev.session_id or "",
+                    type="unlocked",
+                    at=now,
+                    received_at=now,
+                    data={
+                        "until": fmt_ts(g.ends_at),
+                        "minutes": body.minutes,
+                        "access_request_id": r.id,
+                    },
+                )
+            )
     db.commit()
     _resolved(st, db, r, g)
+    if chosen.kind == "unlock":
+        st.hub.publish("parents", "device", {"device_id": r.device_id, "kid_id": r.kid_id})
     rules_changed(st, db)
     return request_out(Ctx(st, db), r)
 

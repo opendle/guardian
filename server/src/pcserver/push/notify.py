@@ -48,10 +48,13 @@ def subject_label(s: Subject) -> str:
 
 
 def access_request_payload(r: AccessRequest, kid: Kid) -> PushPayload:
-    label = subject_label(r.subject)
+    if r.subject.bundle_id == "guardian.unlock":
+        title = f"{kid.name} asks to unlock this Mac"[:120]
+    else:
+        title = f"{kid.name} asks for {subject_label(r.subject)}"[:120]
     return PushPayload(
         type="access_request",
-        title=f"{kid.name} asks for {label}"[:120],
+        title=title,
         body=r.message or "Tap to answer.",
         url=f"/requests/{r.id}",
         tag=f"request-{r.id}",

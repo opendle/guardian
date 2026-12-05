@@ -71,8 +71,12 @@ final class Agent {
     private let unlockStore: JSONFileStore<UnlockState>
     var isUnlocked: Bool { unlock?.isActive(now: MonotonicClock.shared.now()) ?? false }
 
+    static let unlockBundleID = "guardian.unlock"
+    static let unlockSubject = Subject.app(bundleID: unlockBundleID, name: "Full Unlock")
+
     var onUnpaired: (() -> Void)?
     var onStateChange: (() -> Void)?
+    var onUnlockRequestChanged: ((AccessRequestState) -> Void)?
     private var stopHint = StopReasonHint()
 
     /// A notice that the app will exit soon for this reason (power off, update).
@@ -321,6 +325,15 @@ final class Agent {
         kickUpload()
         setUnlock(nil)
         Log.info("locked again by the user")
+    }
+
+    func requestFullUnlock(id: String) async throws -> AccessRequestCreated {
+        guard let api else { throw APIError.transport("not paired") }
+        let req = AccessRequestCreate(id: id, checkID: nil, subject: Self.unlockSubject, message: nil)
+        let r = try await api.createAccessRequest(req)
+        requests[Self.unlockSubject.key] = AccessRequestInfo(
+            requestID: r.requestID, subjectKey: Self.unlockSubject.key, phase: phase(r.status))
+        return r
     }
 
     private func setUnlock(_ u: UnlockState?) {
@@ -654,6 +667,24 @@ final class Agent {
 
     private func resolve(_ status: AccessRequestStatus) {
         hub.broadcast(.requestResolved(status))
+        let isUnlock =
+            status.grant?.scope.kind == "unlock"
+            || requests[Self.unlockSubject.key]?.requestID == status.requestID
+        if isUnlock {
+            if let existing = requests[Self.unlockSubject.key] {
+                var info = existing
+                info.phase = phase(status.status)
+                requests[Self.unlockSubject.key] = info
+            }
+            if status.status == .approved, let endsAt = status.grant?.endsAt {
+                let minutes = max(1, Int(ceil(endsAt.timeIntervalSinceNow / 60)))
+                setUnlock(UnlockState(startedAt: MonotonicClock.shared.now(), minutes: minutes))
+                requests[Self.unlockSubject.key] = nil
+                Log.info("unlocked by parent request for \(minutes) min")
+            }
+            onUnlockRequestChanged?(status.status)
+            return
+        }
         guard let (key, found) = requests.first(where: { $0.value.requestID == status.requestID }) else { return }
         var info = found
         info.phase = phase(status.status)

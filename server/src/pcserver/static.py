@@ -98,10 +98,10 @@ class UpstreamAppcast:
         self.body: bytes | None = None
         self.at = 0.0
 
-    async def get(self) -> bytes | None:
+    async def get(self, *, force: bool = False) -> bytes | None:
         if not self.url:
             return None
-        if self.body is not None and time.monotonic() - self.at < UPSTREAM_TTL:
+        if not force and self.body is not None and time.monotonic() - self.at < UPSTREAM_TTL:
             return self.body
         try:
             body = await fetch_upstream(self.url)
@@ -143,10 +143,10 @@ def install_static(
 
     # A local appcast (own builds) wins. Else the official feed, proxied: the web app reads it same-origin.
     @app.get("/updates/macos/appcast.xml", include_in_schema=False)
-    async def appcast() -> Response:
+    async def appcast(refresh: bool = False) -> Response:
         if local_appcast.is_file():
             return FileResponse(local_appcast, media_type="application/xml", headers=no_cache)
-        body = await upstream.get()
+        body = await upstream.get(force=refresh)
         if body is None:
             raise HTTPException(404, "No release.")
         return Response(body, media_type="application/xml", headers=no_cache)

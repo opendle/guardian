@@ -1557,7 +1557,7 @@ export interface components {
        * Kind
        * @enum {string}
        */
-      kind: "subject" | "app" | "domain" | "youtube_channel" | "group"
+      kind: "subject" | "app" | "domain" | "youtube_channel" | "group" | "unlock"
       /** Value */
       value: string
       /** Label */
@@ -1569,7 +1569,7 @@ export interface components {
        * Kind
        * @enum {string}
        */
-      kind: "subject" | "app" | "domain" | "youtube_channel" | "group"
+      kind: "subject" | "app" | "domain" | "youtube_channel" | "group" | "unlock"
       /** Value */
       value: string
       /** Label */
@@ -2126,7 +2126,7 @@ export interface components {
        * Kind
        * @enum {string}
        */
-      kind: "subject" | "app" | "domain" | "youtube_channel" | "group"
+      kind: "subject" | "app" | "domain" | "youtube_channel" | "group" | "unlock"
       /** Value */
       value: string
     }

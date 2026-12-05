@@ -636,6 +636,39 @@ def test_llm_allow_notify_and_block_ask(
     assert sum(1 for p in pushes if p["type"] == "access_request") == 1
 
 
+def test_full_unlock_access_request(
+    parent: TestClient, clock: FrozenClock, pushes: Pushes, published: list[tuple[str, str, dict[str, Any]]]
+) -> None:
+    subscribe(parent)
+    kid = add_kid(parent)
+    did, tok = pair_device(parent, kid["id"])
+    body = {
+        "id": "0193a6c7-0000-7000-8000-0000000000bb",
+        "subject": {"kind": "app", "bundle_id": "guardian.unlock", "app_name": "Full Unlock"},
+    }
+    created = parent.post("/api/device/v1/access-requests", json=body, headers=bearer(tok))
+    assert created.status_code == 201
+    req_id = created.json()["request_id"]
+    assert pushes[-1]["title"] == "Alice asks to unlock this Mac"
+    assert pushes[-1]["url"] == f"/requests/{req_id}"
+
+    req = parent.get(f"/api/requests/{req_id}").json()
+    assert [o["kind"] for o in req["scope_options"]] == ["unlock"]
+    assert req["default_scope"]["kind"] == "unlock"
+
+    approved = parent.post(f"/api/requests/{req_id}/approve", json={"minutes": 45})
+    assert approved.status_code == 200
+    assert device(parent, did)["unlocked_until"] is not None
+    resolved = [
+        d
+        for ch, ev, d in published
+        if ch == f"device:{did}" and ev == "request_resolved" and d["request_id"] == req_id
+    ]
+    assert len(resolved) == 1
+    assert resolved[0]["status"] == "approved"
+    assert resolved[0]["grant"]["scope"]["kind"] == "unlock"
+
+
 def test_access_request_retry_is_one_request(parent: TestClient, pushes: Pushes) -> None:
     subscribe(parent)
     kid = add_kid(parent)

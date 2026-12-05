@@ -1,9 +1,27 @@
+import { LockOpen } from "lucide-react"
 import { useState } from "react"
 import type { Subject } from "../api/types"
 import { appIconUrl, faviconUrl, hostFavicon, monogram, subjectTitle } from "../lib/subject"
 
 /** Proxied site favicon or uploaded macOS app icon, with a monogram tile fallback. */
 export function SubjectIcon({ subject, size = 40 }: { subject: Subject; size?: number }) {
+  if (subject.bundle_id === "guardian.unlock") {
+    return (
+      <span
+        className="sicon app"
+        style={{
+          width: size,
+          height: size,
+          borderRadius: size * 0.26,
+          background: "var(--challenge-bg, rgba(245, 158, 11, 0.16))",
+          color: "var(--challenge)",
+        }}
+        aria-hidden
+      >
+        <LockOpen size={Math.round(size * 0.5)} strokeWidth={2.2} />
+      </span>
+    )
+  }
   const src = faviconUrl(subject)
   return <Icon src={src} name={subjectTitle(subject)} size={size} app={subject.kind === "app"} />
 }

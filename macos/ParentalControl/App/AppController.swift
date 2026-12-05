@@ -18,6 +18,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let updater = Updater()
     private var signalSources: [DispatchSourceSignal] = []
     private var terminating = false
+    private var unlockRequestClientID: String?
 
     static func main() {
         let app = NSApplication.shared
@@ -76,6 +77,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         agent = Agent()
         agent.onUnpaired = { [weak self] in self?.showPairing() }
         agent.onStateChange = { [weak self] in self?.stateChanged() }
+        agent.onUnlockRequestChanged = { [weak self] s in self?.handleUnlockRequestStatus(s) }
         updater.willInstall = { [weak self] in self?.agent.noteStopReason(.update) }
         agent.startExtensionServer()
         menuBar = MenuBar(app: self)
@@ -153,6 +155,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     // MARK: State
 
     var isPaired: Bool { agent?.pairing != nil }
+    var canCheckForUpdates: Bool { updater.canCheckForUpdates }
+
+    func checkForUpdates() { updater.checkForUpdates() }
 
     var health: Health {
         guard let agent, agent.pairing != nil else { return .unpaired }
@@ -181,6 +186,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         m.onOpenStore = { [weak self] in self?.agent.openInChrome(ExtensionProtocol.storeURL) }
         m.onDone = { [weak self] in self?.setup.close() }
         m.onUnlock = { [weak self] code in self?.unlock(code: code) }
+        m.onRequestUnlock = { [weak self] in self?.requestFullUnlock() }
     }
 
     func showPairing() {
@@ -194,7 +200,44 @@ final class AppController: NSObject, NSApplicationDelegate {
         setup.model.busy = false
         setup.model.unlockCode = ""
         setup.model.error = nil
+        if setup.model.unlockRequest != .waiting {
+            unlockRequestClientID = nil
+            setup.model.unlockRequest = .idle
+        }
         setup.show(.unlock)
+    }
+
+    private func requestFullUnlock() {
+        let id = unlockRequestClientID ?? UUID().uuidString.lowercased()
+        unlockRequestClientID = id
+        setup.model.error = nil
+        setup.model.unlockRequest = .sending
+        Task {
+            do {
+                let r = try await agent.requestFullUnlock(id: id)
+                unlockRequestClientID = nil
+                handleUnlockRequestStatus(r.status)
+            } catch {
+                setup.model.unlockRequest = .failed
+            }
+        }
+    }
+
+    private func handleUnlockRequestStatus(_ status: AccessRequestState) {
+        switch status {
+        case .pending: setup.model.unlockRequest = .waiting
+        case .approved:
+            setup.model.unlockRequest = .approved
+            Task {
+                try? await Task.sleep(for: .milliseconds(600))
+                if setup.model.step == .unlock {
+                    setup.close()
+                    setup.model.unlockRequest = .idle
+                }
+            }
+        case .denied: setup.model.unlockRequest = .denied
+        case .expired: setup.model.unlockRequest = .expired
+        }
     }
 
     private func unlock(code: String) {

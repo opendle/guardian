@@ -25,7 +25,8 @@ Action = Literal["allow", "block", "challenge", "llm"]
 Decision = Literal["allow", "block", "challenge"]
 Source = Literal["rule", "llm", "default", "grant"]
 DeviceStatus = Literal["pairing", "online", "asleep", "off", "stopped", "silent", "unpaired", "revoked"]
-ScopeKind = Literal["subject", "app", "domain", "youtube_channel", "group"]
+ScopeKind = Literal["subject", "app", "domain", "youtube_channel", "group", "unlock"]
+UNLOCK_BUNDLE_ID = "guardian.unlock"
 
 
 def ts(dt: datetime | None) -> str | None:
@@ -298,6 +299,8 @@ def grant_out(g: Grant) -> GrantOut:
 def scope_options(ctx: Ctx, s: Subject) -> list[GrantScopeOut]:
     """Possible grant scopes for a subject, narrowest first."""
     info = info_from_row(s)
+    if info.kind == "app" and info.bundle_id == UNLOCK_BUNDLE_ID:
+        return [GrantScopeOut(kind="unlock", value=UNLOCK_BUNDLE_ID, label="Full unlock")]
     out = [GrantScopeOut(kind="subject", value=s.key, label=subject_label(s))]
     if info.kind == "app" and info.bundle_id:
         app = GrantScopeOut(kind="app", value=info.bundle_id, label=info.app_name or info.bundle_id)

@@ -517,7 +517,7 @@ class AccessRequestCreated(BaseModel):
 
 
 class GrantScope(BaseModel):
-    kind: Literal["subject", "app", "domain", "youtube_channel", "group"]
+    kind: Literal["subject", "app", "domain", "youtube_channel", "group", "unlock"]
     value: str
     label: str
 

@@ -52,9 +52,16 @@ final class MenuBar: NSObject, NSMenuDelegate {
             if !app.agent.monitor.accessibilityTrusted {
                 add("Allow Window Titles…") { $0.agent.monitor.requestAccessibility() }
             }
+            if app.canCheckForUpdates {
+                add("Check for Updates…") { $0.checkForUpdates() }
+            }
             menu.addItem(.separator())
             add("Unpair…") { $0.confirmUnpair() }
         } else {
+            if app.canCheckForUpdates {
+                add("Check for Updates…") { $0.checkForUpdates() }
+                menu.addItem(.separator())
+            }
             add("Pair This Mac…") { $0.showPairing() }
         }
         let quit = add("Quit") { _ in NSApp.terminate(nil) }

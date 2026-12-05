@@ -103,7 +103,7 @@ function RequestCard({ r, focused }: { r: RequestItem; focused: boolean }) {
   const now = useNow(15_000)
   const [scope, setScope] = useState(r.default_scope.kind + ":" + r.default_scope.value)
   const [busy, setBusy] = useState<string | null>(null)
-  const where = subjectWhere(r.subject)
+  const where = r.subject.bundle_id === "guardian.unlock" ? r.device_name : subjectWhere(r.subject)
   const kid = { name: r.kid_name, color: "" }
   const kidColor = qc.getQueryData<Kid[]>(keys.kids)?.find((k) => k.id === r.kid_id)?.color
   if (kidColor) kid.color = kidColor

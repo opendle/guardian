@@ -548,6 +548,32 @@ def test_official_mac_feed(tmp_path: Path, clock: Any, monkeypatch: pytest.Monke
     assert calls == ["https://gh.test/appcast.xml"] * 2
 
 
+def test_appcast_refresh_bypasses_cache(
+    tmp_path: Path, clock: FrozenClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pcserver import static
+    from pcserver.app import create_app
+    from pcserver.config import Config
+
+    calls = 0
+
+    async def fake_fetch(_url: str) -> bytes:
+        nonlocal calls
+        calls += 1
+        return f"<rss><channel><item><title>{calls}</title></item></channel></rss>".encode()
+
+    monkeypatch.setattr(static, "fetch_upstream", fake_fetch)
+    monkeypatch.setattr(static, "UPSTREAM_TTL", 300.0)
+    cfg = Config(
+        data_dir=tmp_path / "data", web_dist=tmp_path / "web", mac_appcast_url="https://gh.test/appcast.xml"
+    )
+    with TestClient(create_app(cfg, clock, background=False)) as c:
+        assert "<title>1</title>" in c.get("/updates/macos/appcast.xml").text
+        assert "<title>1</title>" in c.get("/updates/macos/appcast.xml").text
+        assert "<title>2</title>" in c.get("/updates/macos/appcast.xml?refresh=1").text
+    assert calls == 2
+
+
 def test_openapi_is_current(app: Any) -> None:
     """server/openapi.json must match the code: run `make openapi`."""
     import json
