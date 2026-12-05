@@ -19,9 +19,9 @@ struct AppEnvironment {
 
     /// System UI: never checked, never recorded.
     static let exemptBundleIDs: Set<String> = [
-        "com.apple.loginwindow", "com.apple.ScreenSaver.Engine", "com.apple.dock", "com.apple.SecurityAgent",
-        "com.apple.UserNotificationCenter", "com.apple.Spotlight", "com.apple.controlcenter",
-        "com.apple.notificationcenterui",
+        "com.apple.finder", "com.apple.loginwindow", "com.apple.ScreenSaver.Engine", "com.apple.dock",
+        "com.apple.SecurityAgent", "com.apple.UserNotificationCenter", "com.apple.Spotlight",
+        "com.apple.controlcenter", "com.apple.notificationcenterui",
     ]
 
     static let current = AppEnvironment()

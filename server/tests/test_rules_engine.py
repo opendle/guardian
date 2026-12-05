@@ -736,3 +736,14 @@ def test_browser_catchall_skips_apps_explicitly_categorized_elsewhere() -> None:
     assert [g.name for g in rules.matching_groups(safari)] == ["Other browsers"]
     assert [g.name for g in rules.matching_groups(unknown_browser)] == ["Other browsers"]
     assert evaluate(rules, KID, unknown_browser, local(MON_2030), zero).outcome().decision == "block"
+
+
+def test_finder_is_never_blocked() -> None:
+    everything = group("Everything", [("all", "*")], [sched("00:00", "00:00", "block")])
+    explicit_block = group("Block Finder", [("app", "com.apple.finder")], [sched("00:00", "00:00", "block")])
+    rules = RuleSet((everything, explicit_block), default_app_action="block", timezone=PARIS)
+
+    ev = evaluate(rules, KID, app("com.apple.finder", "Finder"), local(MON_2030), usage_fn({}))
+    assert not ev.needs_llm
+    out = ev.outcome()
+    assert (out.decision, out.source, out.reason, out.ttl_seconds) == ("allow", "rule", None, 900)

@@ -18,6 +18,8 @@ MAX_TTL = 900
 MIN_TTL = 5
 PERIOD_WORD = {"day": "today", "week": "this week", "month": "this month"}
 PERIOD_ADJ = {"day": "Daily", "week": "Weekly", "month": "Monthly"}
+# Core macOS shell apps that must stay reachable so the kid can open apps and ask for access.
+EXEMPT_APPS = frozenset({"com.apple.finder"})
 
 
 @dataclass(frozen=True)
@@ -262,6 +264,8 @@ def evaluate(
 ) -> Evaluation:
     tz = rules.tz
     groups = rules.matching_groups(subject)
+    if subject.kind == "app" and (subject.bundle_id or "").lower() in EXEMPT_APPS:
+        return Evaluation(groups, [RuleAction("allow", "rule")], None, False, "rule", [])
     eval_groups = rules.matching_groups(subject, include_global=True)
     ttl_until: list[tuple[str, float]] = []
 
