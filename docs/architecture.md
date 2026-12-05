@@ -50,12 +50,13 @@ Product requirements: [spec.md](spec.md). Contracts: [device-protocol.md](device
 - Auth: passkeys only (py_webauthn). RP ID = host of `PUBLIC_URL`; origin = `PUBLIC_URL`. Session cookie `pc_session` (HttpOnly, SameSite=Lax, Secure when `PUBLIC_URL` is https), 90 days, sliding. In dev `PUBLIC_URL=http://localhost:5173` (WebAuthn accepts http on localhost; Vite proxies `/api` so the origin matches).
 - Web Push: VAPID keys in `$DATA_DIR`, `sub` = `PUBLIC_URL`. Delete subscriptions on 404/410. Notification payload: `PushPayload` in `server/openapi.json` (`{type, title, body, url, tag, kid_id?, request_id?, device_id?, actions?}`); tap opens `url` in the PWA. Actions `approve:<minutes>` and `deny` call the request endpoints. iOS has no action buttons: approve/deny happens on the opened page.
 - Behind the reverse proxy: trust `X-Forwarded-For/Proto`. SSE responses send `Cache-Control: no-cache` and `X-Accel-Buffering: no`; the proxy must not buffer them.
-- `GET /api/chrome-policy.mobileconfig` (parent auth): a configuration profile for `com.google.Chrome` that the parent installs by hand on the kid Mac (System Settings > Device Management). Policies (all honored without MDM):
+- `GET /api/chrome-policy.mobileconfig` (public; no secrets): a configuration profile for `com.google.Chrome` that the parent installs on the kid Mac (System Settings > Device Management). Policies (all honored without MDM):
   - `IncognitoModeAvailability = 1` (disabled)
   - `BrowserGuestModeEnabled = false`
   - `BrowserAddPersonEnabled = false`
-  - `ExtensionDeveloperModeSettings = 0` (developer mode allowed: the extension is loaded unpacked)
-  - Not set: `ExtensionInstallForcelist` (ignored for off-store extensions without MDM), `DeveloperToolsAvailability` (see Open issues).
+  - `ExtensionDeveloperModeSettings = 0` (developer mode allowed, for the unpacked fallback)
+  - `ExtensionInstallForcelist = ["pdpmlknfdjomcnfcjofgmcblfipjiado;https://clients2.google.com/service/update2/crx"]` (installs the unlisted Chrome Web Store extension in every profile; honored without MDM for Web Store items)
+  - Not set: `DeveloperToolsAvailability` (see Open issues).
 
 ## Rules engine
 
@@ -142,7 +143,7 @@ Server-side alert kinds (one open alert per device and kind; push to parents on 
 - Mac app: Sparkle 2. The feed URL is set at runtime (`{server_url}/updates/macos/appcast.xml`) from the paired server URL. `SUPublicEDKey` is in `Info.plist`; the EdDSA private key stays in the parent Mac keychain (Sparkle `generate_keys`), never in git.
 - One signed and notarized app for all families: `macos/scripts/release.sh` (Developer ID, parent Mac) builds, signs, notarizes, runs `generate_appcast` and publishes a GitHub release `mac-<version>-<build>` with the zip and `appcast.xml`.
 - Each server serves `/updates/macos/appcast.xml`: `$DATA_DIR/updates/macos/appcast.xml` if it exists (own builds, `RELEASE_DEST`), else a proxied copy (5 min cache, last good copy on error) of `MAC_APPCAST_URL` (default: the appcast of the latest GitHub release). The web install page reads it same-origin. `/updates/macos/latest.zip` redirects to the newest enclosure (GitHub for the official feed).
-- Extension: shipped inside the Mac app bundle (see extension protocol). No separate channel. Its bundled version is `<MARKETING_VERSION>.<build number>` of the app (one version source).
+- Extension: published on the [Chrome Web Store](https://chromewebstore.google.com/detail/guardian/pdpmlknfdjomcnfcjofgmcblfipjiado) (unlisted) and shipped inside the Mac app bundle (see [extension protocol](extension-protocol.md)). Each Mac release submits the store zip with version `<MARKETING_VERSION>.<build number>` (one version source). Chrome updates policy-installed extensions from the store.
 
 ## Mac app
 
@@ -173,7 +174,6 @@ Add one line per architecture decision change: `YYYY-MM-DD: decision (why)`.
 
 ## Open issues
 
-- `DeveloperToolsAvailability = 2` would stop kids from removing in-page overlays with DevTools, but it may also turn off developer mode and with it the unpacked extension. Test on a kid Mac with `ExtensionDeveloperModeSettings = 0` before adding it to the profile.
+- `DeveloperToolsAvailability = 2` would stop kids from removing in-page overlays with DevTools, but it may also turn off developer mode for the unpacked fallback. Test on a kid Mac before adding it to the profile.
 - Offline use: a kid can turn off Wi-Fi to use apps. The client then uses stale decisions or `offline_default_action`; the server sees `silent`. No stronger rule for now.
-- The parent must load the unpacked extension once per Chrome profile by hand. Existing profiles without the extension are caught by `extension_missing`.
 - Terminal commands in `tmux` or `screen` run under the multiplexer server (a child of `launchd`), not under the terminal app, so the Mac app does not see them. Terminals inside editors (VS Code, Zed) are not checked.

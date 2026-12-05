@@ -1,6 +1,6 @@
 # Chrome Web Store listing
 
-The extension is on the Chrome Web Store as an **unlisted** item. Reason: Chrome on a Mac that is not enrolled in MDM installs by policy only extensions from the Chrome Web Store (`chrome://policy` shows "[BLOCKED] … not detected as enterprise managed" for an extension from another server).
+The extension is on the [Chrome Web Store](https://chromewebstore.google.com/detail/guardian/pdpmlknfdjomcnfcjofgmcblfipjiado) as an **unlisted** item (`pdpmlknfdjomcnfcjofgmcblfipjiado`). Reason: Chrome on a Mac that is not enrolled in MDM installs by policy only extensions from the Chrome Web Store (`chrome://policy` shows "[BLOCKED] … not detected as enterprise managed" for an extension from another server).
 
 ## One time (parent)
 

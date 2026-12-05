@@ -5,15 +5,19 @@ Self-hosted parental control for kids on macOS with Chrome. Rules per group of a
 **[guardian.opendle.com](https://guardian.opendle.com)** · [Self-hosting guide](docs/guide/README.md)
 
 <p>
-<picture><source media="(prefers-color-scheme: dark)" srcset="site/assets/showcase/live-desktop-dark.webp"><img src="site/assets/showcase/live-desktop-light.webp" alt="Live: what each kid has on screen now" width="100%"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="site/assets/showcase/live-desktop-dark.webp"><img src="site/assets/showcase/live-desktop-light.webp" alt="Live: what each kid has on screen now" width="76%"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="site/assets/showcase/requests-phone-dark.webp"><img src="site/assets/showcase/requests-phone-light.webp" alt="Access requests on a phone" width="22%"></picture>
 </p>
 <p>
 <picture><source media="(prefers-color-scheme: dark)" srcset="site/assets/showcase/timeline-desktop-dark.webp"><img src="site/assets/showcase/timeline-desktop-light.webp" alt="Timeline of one day" width="49%"></picture>
 <picture><source media="(prefers-color-scheme: dark)" srcset="site/assets/showcase/schedule-desktop-dark.webp"><img src="site/assets/showcase/schedule-desktop-light.webp" alt="Weekly schedule and limits of a group" width="49%"></picture>
 </p>
 <p>
-<picture><source media="(prefers-color-scheme: dark)" srcset="site/assets/showcase/explain-desktop-dark.webp"><img src="site/assets/showcase/explain-desktop-light.webp" alt="The reason of an AI decision" width="49%"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="site/assets/showcase/explain-desktop-dark.webp"><img src="site/assets/showcase/explain-desktop-light.webp" alt="The reason of an AI decision" width="100%"></picture>
+</p>
+<p>
 <picture><source media="(prefers-color-scheme: dark)" srcset="site/assets/showcase/challenge-dark.webp"><img src="site/assets/showcase/challenge-light.webp" alt="Challenge screen on the kid Mac" width="49%"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="site/assets/showcase/block-dark.webp"><img src="site/assets/showcase/block-light.webp" alt="Blocked page on the kid Mac" width="49%"></picture>
 </p>
 
 <!-- Images: site/assets/showcase, made by `make -C site screenshots`. -->
@@ -24,7 +28,7 @@ Self-hosted parental control for kids on macOS with Chrome. Rules per group of a
 |---|---|---|
 | Server + parent web app | `server/`, `web/`, `deploy/` | One Docker image behind your HTTPS reverse proxy. SQLite, passkeys, Web Push, OpenAI-compatible LLM. |
 | Mac app | `macos/` | Menu-bar agent on the kid Mac. Checks each app and page, shows block and challenge screens, records on-screen time. Signed and notarized, published on GitHub Releases. Installs and updates (Sparkle) through your server. |
-| Chrome extension | `extension/` | Ships inside the Mac app. Reads the page (URL, title, YouTube channel) and shows the page block and challenge. |
+| Chrome extension | `extension/` | Published on the [Chrome Web Store](https://chromewebstore.google.com/detail/guardian/pdpmlknfdjomcnfcjofgmcblfipjiado) (unlisted) and installed by the Chrome profile. Reads the page (URL, title, YouTube channel) and shows the page block and challenge. |
 
 ## How a decision works
 

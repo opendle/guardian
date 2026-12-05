@@ -29,5 +29,5 @@ Parent phone ──HTTPS──▶ Your server (Docker) ◀──HTTPS── Kid 
 
 - The server makes all decisions and keeps all history. The kid Mac has no rules.
 - The Mac app is signed and notarized by the Guardian project. Kid Macs install it from your server and update by themselves.
-- The Chrome extension comes from the Chrome Web Store. It talks only to the Mac app on the same Mac.
+- The Chrome extension comes from the [Chrome Web Store](https://chromewebstore.google.com/detail/guardian/pdpmlknfdjomcnfcjofgmcblfipjiado). It talks only to the Mac app on the same Mac.
 - No data goes to the developers of Guardian. See the [privacy policy](../privacy.md).

@@ -8,7 +8,7 @@ Contract between the Chrome extension and the Mac app on the same Mac. The exten
 - The bundled `manifest.json` version is `<app MARKETING_VERSION>.<app build number>`, set at app build time. Each app release ships a new extension version.
 - At launch, if the bundled `manifest.json` version differs from the installed one, the Mac app copies it to `~/Library/Application Support/<bundle_id>/ChromeExtension/` (write to a temp dir, then swap with rename). It then writes `config.json` into that folder.
 - Two install modes:
-  - **Chrome Web Store (kid Macs):** the extension is an unlisted Web Store item, `STORE_EXTENSION_ID = pdpmlknfdjomcnfcjofgmcblfipjiado`. The Chrome profile (`/api/chrome-policy.mobileconfig`) sets `ExtensionInstallForcelist` to `<STORE_EXTENSION_ID>;https://clients2.google.com/service/update2/crx`. Chrome installs it and keeps it updated. The kid cannot turn it off or remove it. Developer mode is not necessary (Family Link turns it off). Chrome on a Mac without MDM installs by policy only Web Store extensions. Each Mac release submits the bundled extension to the store (`extension/scripts/cws-publish.mjs`, [docs/chrome-web-store.md](chrome-web-store.md)). The store item has its own key, so its ID differs from the unpacked ID.
+  - **Chrome Web Store (kid Macs):** the extension is an unlisted [Chrome Web Store](https://chromewebstore.google.com/detail/guardian/pdpmlknfdjomcnfcjofgmcblfipjiado) item, `STORE_EXTENSION_ID = pdpmlknfdjomcnfcjofgmcblfipjiado`. The Chrome profile (`/api/chrome-policy.mobileconfig`) sets `ExtensionInstallForcelist` to `<STORE_EXTENSION_ID>;https://clients2.google.com/service/update2/crx`. Chrome installs it and keeps it updated. The kid cannot turn it off or remove it. Developer mode is not necessary (Family Link turns it off). Chrome on a Mac without MDM installs by policy only Web Store extensions. Each Mac release submits the bundled extension to the store (`extension/scripts/cws-publish.mjs`, [docs/chrome-web-store.md](chrome-web-store.md)). The store item has its own key, so its ID differs from the unpacked ID.
   - **Unpacked:** the parent loads the Application Support folder once in Chrome (`chrome://extensions` > Developer mode > Load unpacked). The Mac app menu has "Show extension folder" for this.
 - `manifest.json` has a fixed `key`, so the unpacked extension ID is stable: `EXTENSION_ID = bmelmhjknkcpdfhhpjhdmdpbjmjogcag`. The store zip has no `key`. The Mac app accepts only the origins `chrome-extension://<STORE_EXTENSION_ID>` and `chrome-extension://<EXTENSION_ID>`.
 - The private key of `key` is not in git. It is in the parent Mac login Keychain, generic password, service `parental-control.extension-key`.
@@ -22,12 +22,12 @@ Contract between the Chrome extension and the Mac app on the same Mac. The exten
 
 Dev builds: port 47801, `channel: "dev"`.
 
-A policy-installed (store) extension has no `config.json` (the Mac app cannot write into Chrome's copy). It uses `{"port": 47800, "token": "", "channel": "prod"}`. The Mac app accepts the empty token. The `Origin` check (prod: only `EXTENSION_ID`) stays.
+A policy-installed (store) extension has no `config.json` (the Mac app cannot write into Chrome's copy). It uses `{"port": 47800, "token": "", "channel": "prod"}`. The Mac app accepts the empty token. The `Origin` check (prod: only `STORE_EXTENSION_ID` and `EXTENSION_ID`) stays.
 
 ## Transport
 
 - WebSocket `ws://127.0.0.1:<port>/ext/v1`. The Mac app listens on `127.0.0.1` only.
-- The Mac app rejects the upgrade when `Origin` is not `chrome-extension://<EXTENSION_ID>` (dev builds accept any `chrome-extension://` origin).
+- The Mac app rejects the upgrade when `Origin` is not `chrome-extension://<STORE_EXTENSION_ID>` or `chrome-extension://<EXTENSION_ID>` (dev builds accept any `chrome-extension://` origin).
 - The service worker opens the socket at start and on `chrome.alarms` (every 30 s) if closed. It sends `heartbeat` every 10 s; this traffic also keeps the MV3 service worker alive.
 - Messages: JSON text frames `{"type": "...", ...}`. Requests carry `id` (string); the reply carries the same `id` as `reply_to`.
 - First message must be `hello` with the right token (or `""`, see above), else the Mac app closes the socket (code 4401).
