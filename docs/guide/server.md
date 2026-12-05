@@ -15,7 +15,7 @@ Create `compose.yaml`:
 ```yaml
 services:
   guardian:
-    image: ghcr.io/tubededentifrice/guardian:latest
+    image: ghcr.io/opendle/guardian:latest
     restart: unless-stopped
     env_file: .env
     ports:
@@ -110,7 +110,7 @@ Write your rules for the AI in **Settings** > **Instructions for the AI**, and i
 To build from the source in place of the published image:
 
 ```sh
-git clone https://github.com/tubededentifrice/guardian.git
+git clone https://github.com/opendle/guardian.git
 cd guardian
 cp deploy/.env.example deploy/.env   # then edit it
 docker compose -f deploy/docker-compose.yml up -d --build

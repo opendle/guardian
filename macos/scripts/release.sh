@@ -5,7 +5,7 @@
 #   RELEASE_DEST       optional. Own feed: local dir or rsync target, e.g. server:/srv/pc/data/updates/macos.
 #                      Default: a GitHub release (tag mac-<version>-<build>) with the zip and appcast.xml.
 #                      Every Guardian server proxies the appcast of the latest release (MAC_APPCAST_URL).
-#   GITHUB_REPO        repository for the release (default: tubededentifrice/guardian)
+#   GITHUB_REPO        repository for the release (default: opendle/guardian)
 #   VERSION            marketing version (default: MARKETING_VERSION in Config/Base.xcconfig)
 #   SIGN_IDENTITY      codesign identity (default: the first "Developer ID Application")
 #   ALLOW_DEV_SIGNING  1 = use "Apple Development" when there is no Developer ID (no notarization)
@@ -33,7 +33,7 @@ fail() { echo "release: $*" >&2; exit 1; }
 step() { echo "==> $*"; }
 
 command -v xcodegen >/dev/null || fail "xcodegen missing: brew install xcodegen"
-GITHUB_REPO=${GITHUB_REPO:-tubededentifrice/guardian}
+GITHUB_REPO=${GITHUB_REPO:-opendle/guardian}
 if [ -z "${RELEASE_DEST:-}" ]; then
   command -v gh >/dev/null || fail "gh missing: brew install gh, then gh auth login"
   gh auth status >/dev/null 2>&1 || fail "gh is not signed in: gh auth login"

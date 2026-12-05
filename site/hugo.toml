@@ -32,7 +32,7 @@ disableKinds = ["taxonomy", "term", "RSS"]
 
 [params]
   description = "Self-hosted parental control for Mac and Chrome. Rules, time limits and an AI that judges each video with your instructions."
-  repoURL = "https://github.com/tubededentifrice/guardian"
+  repoURL = "https://github.com/opendle/guardian"
   # Guide pages in reading order: docs/guide/<name>.md. docs/guide/README.md is /docs/.
   guide = ["server", "parents", "kid-mac", "operations", "agents"]
 

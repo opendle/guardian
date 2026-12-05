@@ -21,4 +21,4 @@ Guardian is self-hosted software. The family that runs it owns all of its data.
 
 ## Contact
 
-Open an issue at https://github.com/tubededentifrice/guardian/issues.
+Open an issue at https://github.com/opendle/guardian/issues.

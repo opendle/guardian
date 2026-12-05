@@ -27,7 +27,7 @@ permissions:
   packages: write
 
 env:
-  IMAGE: ghcr.io/tubededentifrice/guardian
+  IMAGE: ghcr.io/opendle/guardian
 
 jobs:
   build:
@@ -54,7 +54,7 @@ jobs:
           labels: |
             org.opencontainers.image.title=guardian
             org.opencontainers.image.description=Guardian server and parent web app
-            org.opencontainers.image.source=https://github.com/tubededentifrice/guardian
+            org.opencontainers.image.source=https://github.com/opendle/guardian
       - uses: docker/build-push-action@v7
         with:
           context: .

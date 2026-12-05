@@ -33,4 +33,4 @@ Stop and tell me exactly what to do when a step needs me.
 
 ## Pages for agents
 
-Each guide page is also available as Markdown at `https://guardian.opendle.com/docs/<page>.md`. The index is at [llms.txt](https://guardian.opendle.com/llms.txt). The same files are in the [`docs/guide`](https://github.com/tubededentifrice/guardian/tree/main/docs/guide) folder of the repository.
+Each guide page is also available as Markdown at `https://guardian.opendle.com/docs/<page>.md`. The index is at [llms.txt](https://guardian.opendle.com/llms.txt). The same files are in the [`docs/guide`](https://github.com/opendle/guardian/tree/main/docs/guide) folder of the repository.

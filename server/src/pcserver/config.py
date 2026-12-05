@@ -19,7 +19,7 @@ def load_env_files() -> None:
 
 
 # The signed Mac app of the Guardian project (GitHub Releases). Servers proxy this feed.
-OFFICIAL_APPCAST = "https://github.com/tubededentifrice/guardian/releases/latest/download/appcast.xml"
+OFFICIAL_APPCAST = "https://github.com/opendle/guardian/releases/latest/download/appcast.xml"
 
 
 @dataclass
