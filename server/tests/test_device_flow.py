@@ -248,7 +248,6 @@ def test_web_request_default_scope(parent: TestClient, llm: Any) -> None:
         "domain",
         "domain",
         "group",
-        "group",
     ]
     a = parent.post(
         "/api/requests/w2/approve", json={"minutes": 5, "scope": {"kind": "youtube_channel", "value": "UC1"}}
@@ -369,7 +368,9 @@ def test_limits_across_devices(parent: TestClient, clock: FrozenClock) -> None:
 
 def test_llm_failure_and_not_configured(parent: TestClient, st: AppState, llm: Any) -> None:
     set_policy(
-        parent, "YouTube", schedule=[{"weekdays": 127, "start": "00:00", "end": "00:00", "action": "llm"}]
+        parent,
+        "Video streaming",
+        schedule=[{"weekdays": 127, "start": "00:00", "end": "00:00", "action": "llm"}],
     )
     kid = add_kid(parent)
     _did, tok = pair_device(parent, kid["id"])
@@ -398,7 +399,9 @@ def test_llm_failure_and_not_configured(parent: TestClient, st: AppState, llm: A
 
 def test_llm_cache_until_midnight_and_instructions(parent: TestClient, clock: FrozenClock, llm: Any) -> None:
     set_policy(
-        parent, "YouTube", schedule=[{"weekdays": 127, "start": "00:00", "end": "00:00", "action": "llm"}]
+        parent,
+        "Video streaming",
+        schedule=[{"weekdays": 127, "start": "00:00", "end": "00:00", "action": "llm"}],
     )
     kid = add_kid(parent)
     _did, tok = pair_device(parent, kid["id"])
@@ -473,7 +476,7 @@ def seg(
 
 
 def test_background_media_counts_for_limits_not_screen_time(parent: TestClient, clock: FrozenClock) -> None:
-    set_policy(parent, "YouTube", limits=[{"period": "day", "block_after_minutes": 20}])
+    set_policy(parent, "Video streaming", limits=[{"period": "day", "block_after_minutes": 20}])
     kid = add_kid(parent)
     _did, tok = pair_device(parent, kid["id"])
     now = clock.now()
@@ -585,7 +588,9 @@ def test_llm_allow_notify_and_block_ask(
 ) -> None:
     subscribe(parent)
     set_policy(
-        parent, "YouTube", schedule=[{"weekdays": 127, "start": "00:00", "end": "00:00", "action": "llm"}]
+        parent,
+        "Video streaming",
+        schedule=[{"weekdays": 127, "start": "00:00", "end": "00:00", "action": "llm"}],
     )
     kid = add_kid(parent)
     _did, tok = pair_device(parent, kid["id"])

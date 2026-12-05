@@ -168,9 +168,9 @@ test("parent sets rules in the web UI", async () => {
   await newGroup("E2E Challenge", ["social.test"], { paint: "Challenge" })
   await newGroup("E2E Limit", ["videos.test"], { blockAfter: 1 })
 
-  // YouTube: seeded with "AI decides" all day, off.
+  // Video streaming (includes YouTube): seeded with "AI decides" all day and daily limits, off.
   await parent.goto("/rules")
-  await parent.getByRole("link", { name: /^YouTube/ }).click()
+  await parent.getByRole("link", { name: /^Video streaming/ }).click()
   const policy = parent.getByTestId("policy").first()
   await policy.getByRole("switch").click()
   await expect(policy.getByText("On", { exact: true })).toBeVisible()
@@ -194,7 +194,7 @@ test("parent sets rules in the web UI", async () => {
   expect(by("E2E Block").schedule).toContainEqual(expect.objectContaining({ weekdays: 127, action: "block" }))
   expect(by("E2E Challenge").schedule).toContainEqual(expect.objectContaining({ action: "challenge" }))
   expect(by("E2E Limit").limits).toContainEqual(expect.objectContaining({ block_after_minutes: 1 }))
-  expect(by("YouTube").enabled).toBe(true)
+  expect(by("Video streaming").enabled).toBe(true)
 })
 
 test("kid Chrome loads the installed extension; the setup window sees it", async () => {

@@ -301,7 +301,7 @@ def demo_seed(db: Session, now: datetime) -> dict[str, Any]:
     tz = ZoneInfo(settings.timezone or "UTC")
 
     # Turn on a few seeded policies so rules look real.
-    for key in ("youtube", "ai_chat", "social"):
+    for key in ("streaming", "ai_chat", "social"):
         g = db.scalar(select(Group).where(Group.seed_key == key))
         if g:
             for p in g.policies:

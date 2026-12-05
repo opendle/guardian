@@ -105,17 +105,16 @@ Groups with matchers for common macOS bundle IDs and domains (full list: `server
 | Everything | all apps and sites (`all: *`) | 21:00–07:00 `block` | no |
 | System | Finder, System Settings, Preview, Activity Monitor | all day `allow` | yes |
 | Other browsers | any app with `is_browser`; Safari, Firefox, Arc, Edge, Brave, Opera, Vivaldi, Chrome beta/dev/canary …; web apps `com.google.Chrome.app.*`, `com.apple.Safari.WebApp.*` … | all day `block` | yes |
-| YouTube | `youtube.com`, `youtu.be` | all day `llm` | no |
 | AI chat | ChatGPT (also `com.openai.codex`), Claude, OpenCode, T3 Code apps; terminal commands `claude`, `codex`, `opencode`; `chatgpt.com`, `claude.ai`, `gemini.google.com` … | day: challenge 45 min, block 90 min | no |
 | Games | Minecraft, Roblox, Steam; `roblox.com`, `poki.com` … | 21:00–07:00 `block`; day: challenge 60, block 120 | no |
 | Social networks | Discord, WhatsApp; `tiktok.com`, `instagram.com` … | all day `challenge` | no |
-| Video streaming | Apple TV; `netflix.com`, `twitch.tv`, the YouTube domains … | day: challenge 60, block 120 | no |
+| Video streaming | Apple TV; `netflix.com`, `twitch.tv`, `youtube.com`, `youtu.be` … | all day `llm`; day: challenge 60, block 120 | no |
 | Education | Pages, Numbers, Keynote; `khanacademy.org`, `wikipedia.org` … | all day `allow` | no |
 | Dev tools | VS Code, Xcode, Terminal; `github.com` … | all day `allow` | no |
 
 Only Chrome is watched at page level, so other browsers are blocked by default.
 
-Groups overlap: YouTube is in "YouTube" (AI decides per video) and in "Video streaming" (time limits). A terminal command is in its group and in the group of its terminal app ("Dev tools").
+Groups can overlap: a terminal command is in its group and in the group of its terminal app ("Dev tools").
 
 Seed changes for existing databases go in a data migration (`0002`: browsers; `0003`: AI chat apps and terminal commands, YouTube in "Video streaming"; `0005`: Everything group). The migration bumps `config_version` when device config changes.
 

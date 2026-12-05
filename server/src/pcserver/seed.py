@@ -115,13 +115,6 @@ SEED: list[SeedGroup] = [
         enabled=True,
     ),
     SeedGroup(
-        "youtube",
-        "YouTube",
-        "#ff0000",
-        domains=YOUTUBE_DOMAINS,
-        schedule=[("00:00", "00:00", "llm")],
-    ),
-    SeedGroup(
         "ai_chat",
         "AI chat",
         "#10a37f",
@@ -219,9 +212,9 @@ SEED: list[SeedGroup] = [
             "tv.apple.com",
             "dailymotion.com",
             "vimeo.com",
-            # Groups are tags: YouTube keeps its own group for per-video AI decisions.
             *YOUTUBE_DOMAINS,
         ],
+        schedule=[("00:00", "00:00", "llm")],
         limits=[("day", 60, 120)],
     ),
     SeedGroup(

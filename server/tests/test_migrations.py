@@ -136,12 +136,12 @@ def test_0007_backfills_seeded_keys_for_existing_db(tmp_path: Path) -> None:
         raw = conn.execute(text("SELECT seeded_keys FROM settings WHERE id = 1")).scalar()
     assert raw is not None
     keys = json.loads(raw) if isinstance(raw, str) else raw
-    assert {"youtube", "streaming", "all"} <= set(keys)
-    # Startup seed must not recreate the deleted YouTube group.
+    assert {"games", "streaming", "all"} <= set(keys)
+    # Startup seed must not recreate deleted default groups (e.g. Games).
     with session_scope(make_sessionmaker(engine)) as db:
         created = seed(db, datetime(2026, 12, 5, 12, 0, tzinfo=UTC))
     with engine.connect() as conn:
         names = [r[0] for r in conn.execute(text('SELECT name FROM "group"')).fetchall()]
     engine.dispose()
     assert created == []
-    assert "YouTube" not in names
+    assert "Games" not in names

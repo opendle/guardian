@@ -99,7 +99,7 @@ def test_preview_fetches_page_details(parent: TestClient, llm: Any, monkeypatch:
 
     monkeypatch.setattr(enrich, "fetch_text", fake)
     kid = add_kid(parent)
-    group = next(g for g in parent.get("/api/groups").json() if g["name"] == "YouTube")
+    group = next(g for g in parent.get("/api/groups").json() if g["name"] == "Video streaming")
     body = {"enabled": True, "all_kids": True, "kid_ids": [], "limits": []}
     body["schedule"] = [{"weekdays": 127, "start": "00:00", "end": "00:00", "action": "llm"}]
     if group["policies"]:
@@ -169,17 +169,15 @@ def test_unlock_codes(parent: TestClient, clock: FrozenClock) -> None:
 def test_seed_groups(parent: TestClient) -> None:
     groups = {g["name"]: g for g in parent.get("/api/groups").json()}
     assert set(groups) >= {
-        "Everything", "System", "Other browsers", "YouTube", "AI chat", "Games", "Social networks", "Video streaming", "Education", "Dev tools",
+        "Everything", "System", "Other browsers", "AI chat", "Games", "Social networks", "Video streaming", "Education", "Dev tools",
     }  # fmt: skip
+    assert "YouTube" not in groups
     enabled = {n for n, g in groups.items() if any(p["enabled"] for p in g["policies"])}
     assert enabled == {"System", "Other browsers"}
     assert groups["Everything"]["seed_key"] == "all"
     assert [(m["kind"], m["value"]) for m in groups["Everything"]["matchers"]] == [("all", "*")]
-    assert {"kind": "domain", "value": "youtube.com"} in [
-        {"kind": m["kind"], "value": m["value"]} for m in groups["YouTube"]["matchers"]
-    ]
-    # Groups are tags: YouTube is also video streaming (policy off by default).
     assert "youtube.com" in [m["value"] for m in groups["Video streaming"]["matchers"]]
+    assert any(e["action"] == "llm" for p in groups["Video streaming"]["policies"] for e in p["schedule"])
     ai = {(m["kind"], m["value"]) for m in groups["AI chat"]["matchers"]}
     assert {("process", "claude"), ("process", "codex"), ("app", "ai.opencode.desktop")} <= ai
 
@@ -190,18 +188,18 @@ def test_deleted_seed_group_stays_deleted_on_restart(
     from pcserver.app import create_app
     from pcserver.seed import seed
 
-    yt = next(g for g in parent.get("/api/groups").json() if g["seed_key"] == "youtube")
-    assert parent.delete(f"/api/groups/{yt['id']}").status_code == 204
+    streaming = next(g for g in parent.get("/api/groups").json() if g["seed_key"] == "streaming")
+    assert parent.delete(f"/api/groups/{streaming['id']}").status_code == 204
     # Simulate container restart / update on the same database.
     restarted = create_app(st.config, clock=clock, llm_client=None, background=False)
     restarted.state.pc.engine.dispose()
     names = {g["name"] for g in parent.get("/api/groups").json()}
-    assert "YouTube" not in names
+    assert "Video streaming" not in names
     # Explicit `pc-admin seed` (`force=True`) restores missing default groups.
     with session_scope(st.sessions) as db:
         created = seed(db, clock.now(), force=True)
-    assert created == ["YouTube"]
-    assert "YouTube" in {g["name"] for g in parent.get("/api/groups").json()}
+    assert created == ["Video streaming"]
+    assert "Video streaming" in {g["name"] for g in parent.get("/api/groups").json()}
 
 
 def test_process_matchers_and_config(
@@ -405,7 +403,7 @@ def test_timeline_stats_unknown(parent: TestClient, clock: FrozenClock) -> None:
         ("Glitter bomb (Mark Rober)", 900),
     ]
     assert act[-1]["subject"]["youtube"]["channel_name"] == "Mark Rober"
-    assert [g["name"] for g in act[-1]["subject"]["groups"]] == ["Video streaming", "YouTube"]
+    assert [g["name"] for g in act[-1]["subject"]["groups"]] == ["Video streaming"]
     dec = [e for e in tl["entries"] if e["type"] == "decision"]
     assert len(dec) == 1 and dec[0]["count"] == 2 and dec[0]["decision"] == "block"
     assert tl["from"] == "2026-12-03T00:00:00.000Z"
@@ -414,7 +412,7 @@ def test_timeline_stats_unknown(parent: TestClient, clock: FrozenClock) -> None:
 
     st = parent.get(f"/api/kids/{kid['id']}/stats").json()
     assert st["total_seconds"] == 900 + 1200 + 3 + 480 + 300
-    assert {g["name"]: g["seconds"] for g in st["by_group"]} == {"YouTube": 1200, "Video streaming": 1200}
+    assert {g["name"]: g["seconds"] for g in st["by_group"]} == {"Video streaming": 1200}
     assert st["by_app"] == [{"bundle_id": "com.figma.Desktop", "name": "Figma", "seconds": 1200}]
     assert st["by_site"][0] == {"host": "youtube.com", "seconds": 1200}
     assert st["by_youtube_channel"] == [

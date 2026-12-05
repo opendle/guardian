@@ -169,14 +169,16 @@ def test_check_web_youtube_llm(
     client: TestClient, parent: TestClient, paired: dict[str, Any], llm: FakeLlm
 ) -> None:
     set_policy(
-        parent, "YouTube", schedule=[{"weekdays": 127, "start": "00:00", "end": "00:00", "action": "llm"}]
+        parent,
+        "Video streaming",
+        schedule=[{"weekdays": 127, "start": "00:00", "end": "00:00", "action": "llm"}],
     )
     call(client, "check-web-youtube.json", paired["token"])
     assert len(llm.calls) == 1
     payload = llm.calls[0]
     assert payload["kid"] == {"name": "Alice", "age": None, "instructions": ""}
     assert payload["subject"]["meta"]["channel_name"] == "Mark Rober"
-    assert payload["matched_groups"] == ["Video streaming", "YouTube"]
+    assert payload["matched_groups"] == ["Video streaming"]
     # Cached: no second call.
     call(client, "check-web-youtube.json", paired["token"])
     assert len(llm.calls) == 1
@@ -191,7 +193,9 @@ def test_check_llm_timeout_then_invalidate(
     published: list[tuple[str, str, dict[str, Any]]],
 ) -> None:
     set_policy(
-        parent, "YouTube", schedule=[{"weekdays": 127, "start": "00:00", "end": "00:00", "action": "llm"}]
+        parent,
+        "Video streaming",
+        schedule=[{"weekdays": 127, "start": "00:00", "end": "00:00", "action": "llm"}],
     )
     parent.patch("/api/settings", json={"llm_wait_seconds": 1})
     llm.delay = 1.5

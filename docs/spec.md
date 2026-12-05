@@ -71,3 +71,4 @@ Architecture decisions live in `docs/architecture.md`. Add short product-level c
 - 2026-12-03: YouTube is in "YouTube" (AI decides per video) and in "Video streaming" (time limits). "Video streaming" stays off until a parent turns it on.
 - 2026-12-03: The parent web app uses the full screen width on large screens.
 - 2026-12-04: Guardian is open to other families, self-hosted only. The project publishes the signed Mac app (GitHub Releases) and the server image (`ghcr.io/tubededentifrice/guardian`). Families run the image and install the app from their server. They build nothing.
+- 2026-12-05: YouTube is part of "Video streaming" by default (all-day AI review + daily limits), not a separate default group.
