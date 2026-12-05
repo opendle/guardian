@@ -31,9 +31,13 @@ export function minutesToMidnight(now = new Date(), tz = getZone()): number {
 
 export function RequestsPage() {
   const { id } = useParams()
+  const qc = useQueryClient()
   const pending = useRequests("pending")
   const all = useRequests("all")
   const kids = useKids()
+  useEffect(() => {
+    if (id) void qc.invalidateQueries({ queryKey: ["requests"] })
+  }, [id, qc])
   const focus = id ? all.data?.find((r) => r.id === id && r.status !== "pending") : undefined
   const history = all.data?.filter((r) => r.status !== "pending").slice(0, 15) ?? []
 

@@ -49,6 +49,10 @@ class LlmUnavailable(Exception):
     pass
 
 
+class LlmFailed(Exception):
+    pass
+
+
 Key = tuple[str, str, str]  # (kid_id, cache key, instructions hash)
 
 # Apps: one answer per window title (a chat app shows many conversations), at most this many
@@ -170,7 +174,7 @@ class LlmService:
             return None
         except Exception as e:
             log.warning("LLM call failed: %s", type(e).__name__)
-            return None
+            raise LlmFailed from e
 
     async def _run(
         self, st: AppState, key: Key, subject_key: str, payload: dict[str, Any], expires: datetime

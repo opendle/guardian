@@ -385,7 +385,7 @@ def test_llm_failure_and_not_configured(parent: TestClient, st: AppState, llm: A
         "challenge",
         "default",
         60,
-        True,
+        False,
     )
     llm.fail = False
     r = parent.post("/api/device/v1/check", json={"subject": subj}, headers=bearer(tok)).json()
@@ -553,6 +553,87 @@ def test_long_sleep_opens_silent_alert_without_push(
     assert not any(p["type"] == "device_alert" for p in pushes)
     parent.post("/api/device/v1/heartbeat", json={}, headers=bearer(tok))
     assert device(parent, did)["status"] == "online"
+
+
+def test_darkwake_asleep_heartbeat_never_triggers_silent_push(
+    parent: TestClient, st: AppState, clock: FrozenClock, pushes: Pushes
+) -> None:
+    subscribe(parent)
+    kid = add_kid(parent)
+    did, tok = pair_device(parent, kid["id"])
+    events(parent, tok, clock, ("sl1", "sleep", {}))
+    slept = fmt_ts(clock.now())
+    # 4 min later: macOS DarkWake sends a heartbeat with screen=asleep, then goes back to sleep.
+    clock.advance(minutes=4)
+    parent.post(
+        "/api/device/v1/heartbeat", json={"state": {"screen": "asleep", "idle": True}}, headers=bearer(tok)
+    )
+    clock.advance(minutes=10)
+    tick(st)
+    d = device(parent, did)
+    assert (d["status"], d["status_since"], d["open_alerts"]) == ("asleep", slept, [])
+    assert not any(p["type"] == "device_alert" for p in pushes)
+    # Real wake with active screen brings the device back online.
+    parent.post(
+        "/api/device/v1/heartbeat", json={"state": {"screen": "active", "idle": False}}, headers=bearer(tok)
+    )
+    assert device(parent, did)["status"] == "online"
+
+
+def test_llm_allow_notify_and_block_ask(
+    parent: TestClient, st: AppState, clock: FrozenClock, llm: Any, pushes: Pushes
+) -> None:
+    subscribe(parent)
+    set_policy(
+        parent, "YouTube", schedule=[{"weekdays": 127, "start": "00:00", "end": "00:00", "action": "llm"}]
+    )
+    kid = add_kid(parent)
+    _did, tok = pair_device(parent, kid["id"])
+
+    # 1. allow_notify: transparently allows, notifies parents once (debounced).
+    llm.answer = ("allow_notify", "Fine for now.", "Borderline entertainment video.")
+    vid1 = {
+        "kind": "web",
+        "url": "https://www.youtube.com/watch?v=an1",
+        "title": "Borderline - YouTube",
+        "meta": {"site": "youtube"},
+    }
+    r1 = parent.post("/api/device/v1/check", json={"subject": vid1}, headers=bearer(tok)).json()
+    assert (r1["decision"], r1["source"], r1["reason"]) == ("allow", "llm", "Fine for now.")
+    assert "request_id" not in r1
+    notices = [p for p in pushes if p["type"] == "llm_notice"]
+    assert len(notices) == 1
+    assert notices[0]["body"] == "Borderline entertainment video."
+    assert notices[0]["url"] == f"/kids/{kid['id']}"
+    # Repeat check within 15 min does not re-notify.
+    parent.post("/api/device/v1/check", json={"subject": vid1}, headers=bearer(tok))
+    assert sum(1 for p in pushes if p["type"] == "llm_notice") == 1
+
+    # 2. block_ask: blocks and automatically creates one pending request + push.
+    llm.answer = ("block_ask", "Asked a parent to check.", "Not sure if this game is okay.")
+    vid2 = {
+        "kind": "web",
+        "url": "https://www.youtube.com/watch?v=ba1",
+        "title": "Maybe OK - YouTube",
+        "meta": {"site": "youtube"},
+    }
+    r2 = parent.post("/api/device/v1/check", json={"subject": vid2}, headers=bearer(tok)).json()
+    assert (r2["decision"], r2["source"], r2["reason"]) == ("block", "llm", "Asked a parent to check.")
+    assert r2["request_id"] and r2["request_expires_at"]
+    req_pushes = [p for p in pushes if p["type"] == "access_request"]
+    assert len(req_pushes) == 1
+    assert req_pushes[0]["url"] == f"/requests/{r2['request_id']}"
+    assert req_pushes[0]["body"] == "Not sure if this game is okay."
+    # Repeat check reuses the same pending request without sending another push.
+    r2_again = parent.post("/api/device/v1/check", json={"subject": vid2}, headers=bearer(tok)).json()
+    assert r2_again["request_id"] == r2["request_id"]
+    assert sum(1 for p in pushes if p["type"] == "access_request") == 1
+    # After parent denies, a repeat check stays blocked without re-creating a request.
+    parent.post(f"/api/requests/{r2['request_id']}/deny")
+    r2_after_deny = parent.post("/api/device/v1/check", json={"subject": vid2}, headers=bearer(tok)).json()
+    assert r2_after_deny["decision"] == "block"
+    assert "request_id" not in r2_after_deny
+    assert sum(1 for p in pushes if p["type"] == "access_request") == 1
 
 
 def test_access_request_retry_is_one_request(parent: TestClient, pushes: Pushes) -> None:

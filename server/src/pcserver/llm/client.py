@@ -29,13 +29,16 @@ class LlmError(Exception):
     pass
 
 
+LLM_DECISIONS = ("allow", "allow_notify", "challenge", "block_ask", "block")
+
+
 def parse_decision(text: str) -> dict[str, Any]:
     text = text.strip()
     m = re.search(r"\{.*\}", text, re.DOTALL)
     if not m:
         raise LlmError("no JSON in LLM output")
     data = json.loads(m.group(0))
-    if data.get("decision") not in ("allow", "challenge", "block"):
+    if data.get("decision") not in LLM_DECISIONS:
         raise LlmError(f"bad decision {data.get('decision')!r}")
     return data
 

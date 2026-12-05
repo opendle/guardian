@@ -30,6 +30,12 @@ enum OverlayContent: Equatable {
         if case .pending = self { return false }
         return true
     }
+
+    /// Pending checks show a small corner pill without blocking interaction.
+    var isPassthrough: Bool {
+        if case .pending = self { return true }
+        return false
+    }
 }
 
 @MainActor
@@ -79,17 +85,27 @@ struct OverlayRoot: View {
             }
             .transition(.opacity)
         } else {
-            Color.black.opacity(0.38).transition(.opacity)
+            Color.clear
         }
     }
 
     @ViewBuilder private func foreground(_ content: OverlayContent) -> some View {
         switch content {
         case .pending:
-            ProgressView()
-                .controlSize(.regular)
-                .padding(18)
-                .background(.ultraThinMaterial, in: Circle())
+            VStack {
+                HStack {
+                    Spacer()
+                    ProgressView()
+                        .controlSize(.small)
+                        .padding(11)
+                        .background(.ultraThinMaterial, in: Circle())
+                        .overlay(Circle().strokeBorder(.white.opacity(0.14), lineWidth: 1))
+                        .shadow(color: .black.opacity(0.25), radius: 14, y: 6)
+                }
+                Spacer()
+            }
+            .padding(.top, 44)
+            .padding(.trailing, 18)
         case .block(let t, let reason, let request):
             Card {
                 BadgedIcon(icon: t.icon, symbol: "lock.fill", tint: Theme.warm)

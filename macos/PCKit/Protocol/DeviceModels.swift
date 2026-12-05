@@ -171,6 +171,8 @@ public struct CheckResponse: Codable, Sendable, Equatable {
     public var reason: String?
     public var ttlSeconds: Double
     public var llmPending: Bool
+    public var requestID: String?
+    public var requestExpiresAt: Date?
 
     enum CodingKeys: String, CodingKey {
         case checkID = "check_id"
@@ -178,11 +180,13 @@ public struct CheckResponse: Codable, Sendable, Equatable {
         case decision, source, reason
         case ttlSeconds = "ttl_seconds"
         case llmPending = "llm_pending"
+        case requestID = "request_id"
+        case requestExpiresAt = "request_expires_at"
     }
 
     public init(
         checkID: String, subjectKey: String, decision: DecisionValue, source: String, reason: String?,
-        ttlSeconds: Double, llmPending: Bool
+        ttlSeconds: Double, llmPending: Bool, requestID: String? = nil, requestExpiresAt: Date? = nil
     ) {
         self.checkID = checkID
         self.subjectKey = subjectKey
@@ -191,6 +195,8 @@ public struct CheckResponse: Codable, Sendable, Equatable {
         self.reason = reason
         self.ttlSeconds = ttlSeconds
         self.llmPending = llmPending
+        self.requestID = requestID
+        self.requestExpiresAt = requestExpiresAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -202,6 +208,8 @@ public struct CheckResponse: Codable, Sendable, Equatable {
         reason = try c.decodeIfPresent(String.self, forKey: .reason)
         ttlSeconds = try c.decode(Double.self, forKey: .ttlSeconds)
         llmPending = try c.decodeIfPresent(Bool.self, forKey: .llmPending) ?? false
+        requestID = try c.decodeIfPresent(String.self, forKey: .requestID)
+        requestExpiresAt = try c.decodeIfPresent(Date.self, forKey: .requestExpiresAt)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -213,6 +221,8 @@ public struct CheckResponse: Codable, Sendable, Equatable {
         try c.encode(reason, forKey: .reason)
         try c.encode(Int(ttlSeconds), forKey: .ttlSeconds)
         try c.encode(llmPending, forKey: .llmPending)
+        if let requestID { try c.encode(requestID, forKey: .requestID) }
+        if let requestExpiresAt { try c.encode(requestExpiresAt, forKey: .requestExpiresAt) }
     }
 }
 

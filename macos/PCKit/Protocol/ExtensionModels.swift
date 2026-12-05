@@ -132,7 +132,7 @@ public enum ExtOutbound: Sendable, Equatable {
     case helloAck(replyTo: String, appVersion: String, extensionVersion: String, paired: Bool, pendingUIDelayMs: Int)
     case decision(
         replyTo: String?, tabID: Int, subjectKey: String, decision: ExtDecision, reason: String?, source: String?,
-        checkID: String?)
+        checkID: String?, requestID: String? = nil, requestExpiresAt: Date? = nil)
     case ack(replyTo: String)
     case accessRequestAck(replyTo: String, requestID: String, status: AccessRequestState, expiresAt: Date)
     case requestResolved(AccessRequestStatus)
@@ -149,7 +149,7 @@ public enum ExtOutbound: Sendable, Equatable {
                 "extension_version": .string(ext), "paired": .bool(paired),
                 "timing": ["pending_ui_delay_ms": .number(Double(delay))],
             ]
-        case .decision(let r, let tab, let key, let d, let reason, let source, let checkID):
+        case .decision(let r, let tab, let key, let d, let reason, let source, let checkID, let reqID, let reqExp):
             o = [
                 "type": "decision", "tab_id": .number(Double(tab)), "subject_key": .string(key),
                 "decision": .string(d.rawValue),
@@ -158,6 +158,8 @@ public enum ExtOutbound: Sendable, Equatable {
             if let reason { o["reason"] = .string(reason) }
             if let source { o["source"] = .string(source) }
             if let checkID { o["check_id"] = .string(checkID) }
+            if let reqID { o["request_id"] = .string(reqID) }
+            if let reqExp { o["request_expires_at"] = .string(ProtocolDate.string(reqExp)) }
         case .ack(let r):
             o = ["type": "ack", "reply_to": .string(r)]
         case .accessRequestAck(let r, let id, let status, let expires):

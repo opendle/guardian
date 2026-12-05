@@ -34,6 +34,7 @@ final class SystemMonitor {
         }
         on(ws, NSWorkspace.screensDidWakeNotification) { [weak self] in
             self?.displaysAsleep = false
+            self?.systemAsleep = false
             self?.onChange?()
         }
         on(ws, NSWorkspace.willSleepNotification) { [weak self] in

@@ -340,7 +340,7 @@ class LlmAnswer(Base):
     kid_id: Mapped[str] = mapped_column(ForeignKey("kid.id", ondelete="CASCADE"))
     subject_key: Mapped[str] = mapped_column(String(2100))
     instructions_hash: Mapped[str] = mapped_column(String(64))
-    decision: Mapped[str] = mapped_column(String(10))
+    decision: Mapped[str] = mapped_column(String(20))
     kid_reason: Mapped[str] = mapped_column(Text, default="")
     parent_note: Mapped[str] = mapped_column(Text, default="")
     model: Mapped[str] = mapped_column(String(100), default="")

@@ -1,7 +1,15 @@
-import type { Action, Decision, GroupRef, Trace, TraceAction } from "../api/types"
+import type { Action, Decision, GroupRef, LlmReview, Trace, TraceAction } from "../api/types"
 import { minutesLabel } from "../lib/format"
 import { weekdaysLabel } from "../lib/schedule"
 import { ActionIcon, ACTION_LABEL, DECISION_PAST } from "./actions"
+
+const REVIEW_LABEL: Record<LlmReview, string> = {
+  allow: "Allow",
+  allow_notify: "Allow & notify",
+  challenge: "Challenge",
+  block_ask: "Block & ask",
+  block: "Block",
+}
 
 const RANK: Record<Action, number> = { allow: 0, llm: 1, challenge: 2, block: 3 }
 const PERIOD = { day: "Daily", week: "Weekly", month: "Monthly" }
@@ -76,8 +84,8 @@ export function Explain({
                 <span className="w-what">{ruleText(a)}</span>
                 <span className={`w-act ${a.action}`}>
                   <ActionIcon action={a.action} size={13} />
-                  {a.action === "llm" && llm?.decision
-                    ? `AI: ${ACTION_LABEL[llm.decision]}`
+                  {a.action === "llm" && (llm?.review || llm?.decision)
+                    ? `AI: ${REVIEW_LABEL[llm.review ?? llm.decision!]}`
                     : ACTION_LABEL[a.action]}
                 </span>
               </li>

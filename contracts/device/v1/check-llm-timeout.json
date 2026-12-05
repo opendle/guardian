@@ -8,7 +8,7 @@
   "response": {"status": 200, "body": {
     "check_id": "0193a6c3-0000-7000-8000-000000000003",
     "subject_key": "web:https://www.youtube.com/watch?v=xyz123",
-    "decision": "challenge",
+    "decision": "allow",
     "source": "default",
     "reason": null,
     "ttl_seconds": 60,

@@ -8633,6 +8633,28 @@
           "llm_pending": {
             "type": "boolean",
             "title": "Llm Pending"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "request_expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Expires At"
           }
         },
         "type": "object",
@@ -8689,6 +8711,7 @@
             "enum": [
               "access_request",
               "challenge_continue",
+              "llm_notice",
               "device_alert",
               "test"
             ],

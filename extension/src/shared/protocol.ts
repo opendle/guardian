@@ -92,6 +92,8 @@ export type Decision = {
   reason?: string | null;
   source?: string;
   check_id?: string | null;
+  request_id?: string | null;
+  request_expires_at?: string | null;
 };
 export type Ack = { type: "ack"; reply_to: string };
 export type RequestStatus = "pending" | "approved" | "denied" | "expired";

@@ -50,6 +50,7 @@ final class Agent {
     private var shown: Decision?
     private var checking: String?
     private var requests: [String: AccessRequestInfo] = [:]
+    private var shownNotices: Set<String> = []
 
     struct AccessRequestInfo {
         var requestID: String
@@ -107,7 +108,7 @@ final class Agent {
         monitor.onChange = { [weak self] in self?.tick() }
         monitor.onSleep = { [weak self] done in
             guard let self else { return done() }
-            self.systemWillSleep(done: holdOnce(timeout: 2, release: done))
+            self.systemWillSleep(done: holdOnce(timeout: 3, release: done))
         }
         monitor.onWake = { [weak self] in self?.systemDidWake() }
         monitor.onPowerOff = { [weak self] in self?.noteStopReason(.shutdown) }
@@ -386,7 +387,7 @@ final class Agent {
             for seg in background.update(subjects: [], now: now, flushInterval: timing.segmentFlushSeconds) {
                 enqueue(seg)
             }
-            if now >= nextHeartbeatAt { heartbeat() }
+            if !monitor.systemAsleep, now >= nextHeartbeatAt { heartbeat() }
             if !outbox.isEmptyQueue, now >= nextUploadAt { upload() }
             return
         }
@@ -409,7 +410,7 @@ final class Agent {
         }
         if let s = segments.flushIfDue(now: now, interval: timing.segmentFlushSeconds) { enqueue(s) }
         backgroundTick(now, exclude: Set([r.subject?.key, target?.key].compactMap { $0 }))
-        if now >= nextHeartbeatAt { heartbeat() }
+        if !monitor.systemAsleep, now >= nextHeartbeatAt { heartbeat() }
         if !outbox.isEmptyQueue, now >= nextUploadAt { upload() }
     }
 
@@ -514,6 +515,7 @@ final class Agent {
         guard let t = target else { return }
         if let d = decisions.fresh(t.key) {
             shown = d
+            applyDecisionSideEffects(d, target: t)
             refreshOverlay()
             return
         }
@@ -529,8 +531,23 @@ final class Agent {
             checking = nil
             shown = d
             Log.info("decision \(t.key): \(d.value.rawValue) (\(d.source))")
-            if d.value == .allow { requests[t.key] = nil }
+            applyDecisionSideEffects(d, target: t)
             refreshOverlay()
+        }
+    }
+
+    private func applyDecisionSideEffects(_ d: Decision, target t: Target) {
+        if d.effective == .allow {
+            requests[t.key] = nil
+            if d.source == "llm", let reason = d.reason, !reason.isEmpty, env.mayEnforce(t.subject.bundleID ?? "") {
+                let nk = d.checkID ?? "\(t.key)|\(reason)"
+                if shownNotices.insert(nk).inserted {
+                    if shownNotices.count > 200 { shownNotices = [nk] }
+                    overlay.showNotice(reason, on: monitor.screen(for: t.pid))
+                }
+            }
+        } else if d.effective == .block, let reqID = d.requestID, requests[t.key]?.requestID != reqID {
+            requests[t.key] = AccessRequestInfo(requestID: reqID, subjectKey: t.key, phase: .waiting)
         }
     }
 
@@ -910,7 +927,7 @@ final class Agent {
         enqueue(DeviceEvent(type: .sleep, at: Date(), sessionID: lifecycle.sessionID))
         let batch = outbox.eventBatch()
         Task {
-            if (try? await api.events(EventsRequest(sentAt: Date(), events: batch.map(\.value)), timeout: 2)) != nil {
+            if (try? await api.events(EventsRequest(sentAt: Date(), events: batch.map(\.value)), timeout: 3)) != nil {
                 outbox.sent(events: batch)
                 saveOutbox()
             }

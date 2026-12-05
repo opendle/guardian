@@ -59,10 +59,11 @@ export interface TraceAction {
     after_minutes?: number
   }
 }
+export type LlmReview = "allow" | "allow_notify" | "challenge" | "block_ask" | "block"
 export interface Trace {
   groups?: { id: string; name: string }[]
   grant?: { id: string; scope_kind: string; label: string } | null
   actions?: TraceAction[]
   usage_minutes?: Record<string, Record<string, number>>
-  llm?: { status: string; decision?: Decision; kid_reason?: string; model?: string }
+  llm?: { status: string; decision?: Decision; review?: LlmReview; kid_reason?: string; model?: string }
 }

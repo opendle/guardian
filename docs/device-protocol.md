@@ -119,12 +119,15 @@ Response 200:
 | `reason` | string? | kid-facing, show as is |
 | `ttl_seconds` | int | 5–900 |
 | `llm_pending` | bool | true when the LLM did not answer in time (see below) |
+| `request_id` | uuid? | set when AI `block_ask` created or reused a pending access request |
+| `request_expires_at` | ts? | expiry of `request_id` |
 
 Client rules:
 - Cache by exact subject key for `ttl_seconds`. A cache hit makes no request.
 - On TTL expiry, if the subject is still on screen, check again at once (schedule boundaries and limits apply on time because the server lowers the TTL).
-- While no answer: after `pending_ui_delay_ms`, show the **pending state**: pause media, dim the content with a small spinner, no input to the content. Remove it when the answer comes.
-- Server waits up to `llm_wait_seconds` (8) for the LLM. On timeout or LLM error, it answers `challenge`, source `default`, no reason, `ttl_seconds: 60`, `llm_pending: true`, and keeps the LLM call running. When the LLM answers, the server sends `invalidate_cache {keys: [subject_key]}` on the stream; the client checks again and gets the cached LLM answer.
+- While no answer: after `pending_ui_delay_ms`, show a small non-blocking corner spinner pill. Remove it when the answer comes.
+- When `decision` is `allow` and `source` is `llm` with a `reason`: show a small non-blocking corner toast (once per check) and keep the app or page usable.
+- Server waits up to `llm_wait_seconds` (8) for the LLM. On timeout, it answers `allow`, source `default`, no reason, `ttl_seconds: 60`, `llm_pending: true`, and keeps the LLM call running. When the LLM answers, the server sends `invalidate_cache {keys: [subject_key]}` on the stream; the client checks again and gets the cached LLM answer. When the LLM is not configured or fails, it answers `challenge`, `llm_pending: false`.
 - Client timeout `check_timeout_seconds` (12) or no network: use the last cached decision for this key if it is younger than `stale_cache_max_seconds`, else `offline_default_action`. Local fallback decisions: source `default`, `check_id: null`, cache 60 s.
 - A `challenge` the kid continued stays accepted until the cache entry expires (no repeat challenge on each focus).
 

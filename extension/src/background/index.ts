@@ -91,6 +91,7 @@ const core = new Core(
     send: (m) => conn.send(m),
     nextId: () => conn.nextId(),
     showGuard: async (tabId, guard: Guard) => (await sendToTab(tabId, { type: "guard", guard })) === true,
+    showNotice: (tabId, text: string) => void sendToTab(tabId, { type: "notice", text }, 0),
     openBlockPage: (tabId, p) => {
       void (async () => {
         // Replacing the history entry keeps "Go back" simple. Needs a content script.

@@ -87,6 +87,12 @@ def test_parse_errors(text: str) -> None:
         parse_decision(text)
 
 
+@pytest.mark.parametrize("decision", ["allow", "allow_notify", "challenge", "block_ask", "block"])
+def test_parse_five_decisions(decision: str) -> None:
+    parsed = parse_decision(json.dumps({"decision": decision, "kid_reason": "ok", "parent_note": "note"}))
+    assert parsed["decision"] == decision
+
+
 def test_age() -> None:
     from datetime import date
 

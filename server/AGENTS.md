@@ -49,7 +49,7 @@ Env: `PUBLIC_URL`, `DATA_DIR`, `PORT`, `WEB_DIST`, `LLM_BASE_URL`, `LLM_API_KEY`
 
 ## Push payload (server → web service worker)
 
-JSON `PushPayload` in `openapi.json` components: `{type, title, body, url, tag, kid_id?, request_id?, device_id?, actions?}`. `type`: `access_request` (url `/requests/{id}`), `challenge_continue` (url `/kids/{kid_id}`), `device_alert` (url `/devices/{device_id}`), `test` (url `/`). Actions (not on iOS): `approve:<minutes>` → `POST /api/requests/{request_id}/approve {minutes}`, `deny` → `POST /api/requests/{request_id}/deny`.
+JSON `PushPayload` in `openapi.json` components: `{type, title, body, url, tag, kid_id?, request_id?, device_id?, actions?}`. `type`: `access_request` (url `/requests/{id}`), `challenge_continue` (url `/kids/{kid_id}`), `llm_notice` (url `/kids/{kid_id}`), `device_alert` (url `/devices/{device_id}`), `test` (url `/`). Actions (not on iOS): `approve:<minutes>` → `POST /api/requests/{request_id}/approve {minutes}`, `deny` → `POST /api/requests/{request_id}/deny`.
 
 ## Live stream (`GET /api/live`, SSE)
 

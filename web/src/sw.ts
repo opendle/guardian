@@ -4,8 +4,10 @@ import { planClick } from "./lib/pushAction"
 
 declare const self: ServiceWorkerGlobalScope
 
-const SHELL = "pc-shell-v2"
+const SHELL = "pc-shell-v3"
 const ASSETS = "pc-assets-v2"
+const NAV = "pc-nav-v1"
+const NAV_KEY = "/__pending_nav"
 const PRECACHE = ["/", "/manifest.webmanifest", "/icon-192.png", "/apple-touch-icon.png"]
 
 self.addEventListener("install", (e) => {
@@ -20,7 +22,8 @@ self.addEventListener("install", (e) => {
 self.addEventListener("activate", (e) => {
   e.waitUntil(
     (async () => {
-      for (const k of await caches.keys()) if (k !== SHELL && k !== ASSETS) await caches.delete(k)
+      for (const k of await caches.keys())
+        if (k !== SHELL && k !== ASSETS && k !== NAV) await caches.delete(k)
       await self.clients.claim()
     })(),
   )
@@ -100,14 +103,32 @@ async function call(path: string, body?: unknown): Promise<boolean> {
 }
 
 async function open(url: string) {
+  const target = new URL(url, self.location.origin).href
+  try {
+    const c = await caches.open(NAV)
+    await c.put(NAV_KEY, new Response(JSON.stringify({ url: target, at: Date.now() })))
+  } catch {
+    // Ignore storage errors.
+  }
   const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true })
-  const win = wins.find((w) => new URL(w.url).origin === location.origin)
+  const win = wins.find((w) => new URL(w.url).origin === self.location.origin)
   if (win) {
-    await win.focus()
-    win.postMessage({ type: "navigate", url })
+    try {
+      await win.focus()
+    } catch {
+      // Ignore focus errors.
+    }
+    win.postMessage({ type: "navigate", url: target })
+    if (new URL(win.url).href !== target && typeof win.navigate === "function") {
+      try {
+        await win.navigate(target)
+      } catch {
+        // Fall back to postMessage / pending nav cache.
+      }
+    }
     return
   }
-  await self.clients.openWindow(url)
+  await self.clients.openWindow(target)
 }
 
 self.addEventListener("notificationclick", (e) => {

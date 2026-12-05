@@ -36,7 +36,7 @@ function startFrame(): void {
   document.addEventListener("play", onPlay, true);
   const onMsg = (msg: ToContent) => {
     if (msg.type !== "guard") return;
-    guarded = msg.guard.mode !== "none";
+    guarded = msg.guard.mode === "challenge" || msg.guard.mode === "offline";
     if (guarded) for (const m of Array.from(document.querySelectorAll<HTMLMediaElement>("video, audio"))) m.pause();
   };
   chrome.runtime.onMessage.addListener(onMsg);
@@ -57,7 +57,10 @@ function startTop(): void {
       else void send({ type: "close_tab" });
     },
   });
-  disposers.push(() => overlay.show({ mode: "none" }));
+  disposers.push(() => {
+    overlay.show({ mode: "none" });
+    overlay.clearNotice();
+  });
 
   const applyGuard = (g: Guard) => overlay.show(g);
 
@@ -158,6 +161,10 @@ function startTop(): void {
     switch (msg.type) {
       case "guard":
         applyGuard(msg.guard);
+        reply(true);
+        return;
+      case "notice":
+        overlay.showNotice(msg.text);
         reply(true);
         return;
       case "redirect":

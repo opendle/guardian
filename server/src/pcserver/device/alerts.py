@@ -177,6 +177,25 @@ def device_status(db: Session, d: Device, now: datetime, silent_after_minutes: i
     return device_state(db, d, now, silent_after_minutes)[0]
 
 
+def _is_asleep(ev: DeviceEvent | None, d: Device) -> bool:
+    """True when the Mac is asleep, including DarkWake heartbeats sent while the display stayed asleep."""
+    if (d.last_state or {}).get("screen") == "asleep":
+        return True
+    return (
+        ev is not None
+        and ev.type == "sleep"
+        and (d.last_seen_at is None or ev.at >= d.last_seen_at - timedelta(seconds=2))
+    )
+
+
+def _is_off(ev: DeviceEvent | None, d: Device) -> bool:
+    return (
+        ev is not None
+        and ev.type == "stopping"
+        and (d.last_seen_at is None or ev.at >= d.last_seen_at - timedelta(seconds=2))
+    )
+
+
 def device_state(
     db: Session, d: Device, now: datetime, silent_after_minutes: int
 ) -> tuple[str, datetime | None]:
@@ -190,14 +209,16 @@ def device_state(
         return "stopped", quit_alert.opened_at
     ev = last_lifecycle(db, d.id)
     seen = d.last_seen_at
-    if (
-        ev is not None
-        and ev.type in ("stopping", "sleep")
-        and (seen is None or ev.at >= seen - timedelta(seconds=2))
-    ):
+    if _is_off(ev, d):
+        assert ev is not None
         if open_alert(db, d, "silent") is not None:
             return "silent", ev.at
-        return ("asleep" if ev.type == "sleep" else "off"), ev.at
+        return "off", ev.at
+    if _is_asleep(ev, d):
+        since = ev.at if ev is not None and ev.type == "sleep" else seen
+        if open_alert(db, d, "silent") is not None:
+            return "silent", since
+        return "asleep", since
     if seen is not None and now - seen <= timedelta(minutes=silent_after_minutes):
         return "online", None
     return ("silent", seen) if d.paired_at else ("pairing", None)
@@ -219,21 +240,21 @@ def check_silent(st: AppState, db: Session) -> list[PushPayload]:
     new: list[Alert] = []
     for d in devices:
         ev = last_lifecycle(db, d.id)
-        if (
-            ev is not None
-            and ev.type in ("stopping", "sleep")
-            and d.last_seen_at
-            and ev.at >= d.last_seen_at - timedelta(seconds=2)
-        ):
-            if ev.type == "sleep" and now - max(ev.at, d.last_seen_at) >= timedelta(
-                hours=ASLEEP_SILENT_HOURS
+        if _is_off(ev, d):
+            continue
+        if _is_asleep(ev, d):
+            since = ev.at if ev is not None and ev.type == "sleep" else d.last_seen_at
+            if (
+                since is not None
+                and d.last_seen_at is not None
+                and now - max(since, d.last_seen_at) >= timedelta(hours=ASLEEP_SILENT_HOURS)
             ):
                 a = raise_alert(
                     db,
                     d,
                     "silent",
                     now,
-                    {"asleep_since": fmt_ts(ev.at), "last_seen_at": fmt_ts(d.last_seen_at)},
+                    {"asleep_since": fmt_ts(since), "last_seen_at": fmt_ts(d.last_seen_at)},
                 )
                 if a:
                     a.notified_at = now  # low priority: live event and device status, no push

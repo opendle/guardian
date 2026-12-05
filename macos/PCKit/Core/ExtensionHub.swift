@@ -187,7 +187,8 @@ public final class ExtensionHub {
             self.reply(
                 .decision(
                     replyTo: rid, tabID: tabID, subjectKey: key, decision: ExtDecision(rawValue: d.effective.rawValue)!,
-                    reason: d.reason, source: d.source, checkID: d.checkID), to: id)
+                    reason: d.reason, source: d.source, checkID: d.checkID,
+                    requestID: d.requestID, requestExpiresAt: d.requestExpiresAt), to: id)
         }
     }
 

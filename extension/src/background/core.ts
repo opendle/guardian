@@ -22,6 +22,7 @@ export interface Env {
   nextId(): string;
   /** Resolves false when no content script answered (chrome:// pages, Web Store). */
   showGuard(tabId: number, guard: Guard): Promise<boolean>;
+  showNotice?(tabId: number, text: string): void;
   openBlockPage(tabId: number, payload: Omit<BlockPayload, "replaced">): void;
   requestRefresh(tabId: number): void;
   saveAccepted(entries: [string, number][]): void;
@@ -70,6 +71,7 @@ export class Core {
   private lastStateJson: string | null = null;
   private stateTimer: unknown;
   private accepted = new Map<string, number>();
+  private shownNotices = new Set<string>();
 
   constructor(
     private env: Env,
@@ -189,6 +191,14 @@ export class Core {
     switch (d.decision) {
       case "allow":
         this.applyGuard(t, { mode: "none" });
+        if (d.source === "llm" && d.reason) {
+          const nk = d.check_id ?? `${d.subject_key}|${d.reason}`;
+          if (!this.shownNotices.has(nk)) {
+            this.shownNotices.add(nk);
+            if (this.shownNotices.size > 200) this.shownNotices.clear();
+            this.env.showNotice?.(t.id, d.reason);
+          }
+        }
         break;
       case "pending":
         this.applyGuard(t, { mode: "pending" });
@@ -433,6 +443,8 @@ export class Core {
     };
     if (d.reason) p.reason = d.reason;
     if (d.check_id) p.check_id = d.check_id;
+    if (d.request_id) p.request_id = d.request_id;
+    if (d.request_expires_at) p.request_expires_at = d.request_expires_at;
     return p;
   }
 

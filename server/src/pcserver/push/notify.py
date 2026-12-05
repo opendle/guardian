@@ -25,7 +25,7 @@ class PushPayload(BaseModel):
     `deny` → POST /api/requests/{request_id}/deny.
     """
 
-    type: Literal["access_request", "challenge_continue", "device_alert", "test"]
+    type: Literal["access_request", "challenge_continue", "llm_notice", "device_alert", "test"]
     title: str
     body: str
     url: str
@@ -72,6 +72,20 @@ def challenge_payload(kid: Kid, subject: Subject, reason: str | None) -> PushPay
         body=reason or "Continued after a challenge.",
         url=f"/kids/{kid.id}",
         tag=f"challenge-{kid.id}-{subject.id}",
+        kid_id=kid.id,
+    )
+
+
+def llm_notice_payload(
+    kid: Kid, subject: Subject, parent_note: str | None, kid_reason: str | None
+) -> PushPayload:
+    label = subject_label(subject)
+    return PushPayload(
+        type="llm_notice",
+        title=f"{kid.name}: allowed {label}"[:120],
+        body=(parent_note or kid_reason or "Allowed by AI.")[:240],
+        url=f"/kids/{kid.id}",
+        tag=f"llm-allow-{kid.id}-{subject.id}",
         kid_id=kid.id,
     )
 

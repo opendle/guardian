@@ -15,6 +15,8 @@ export interface BlockPayload {
   subject_key: string;
   reason?: string;
   check_id?: string;
+  request_id?: string;
+  request_expires_at?: string;
   subject: WebSubject;
   /** true when the block page replaced the history entry of the blocked page. */
   replaced: boolean;
@@ -34,7 +36,11 @@ export type AccessRequestResult =
   { ok: true; request_id: string; status: RequestStatus; expires_at: string } | { ok: false };
 
 // Service worker → content script
-export type ToContent = { type: "guard"; guard: Guard } | { type: "redirect"; url: string } | { type: "refresh" };
+export type ToContent =
+  | { type: "guard"; guard: Guard }
+  | { type: "notice"; text: string }
+  | { type: "redirect"; url: string }
+  | { type: "refresh" };
 
 /** chrome.storage.session key for an access request status. */
 export const requestKey = (id: string) => `req:${id}`;

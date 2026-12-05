@@ -301,7 +301,21 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 async function restore(): Promise<void> {
   const saved = storeKey ? sessionStorage.getItem(storeKey) : null;
-  if (!saved) return;
+  if (!saved) {
+    if (payload?.request_id) {
+      requestId = payload.request_id;
+      const key = requestKey(requestId);
+      const stored = (await chrome.storage.session.get(key)) as Record<string, RequestStatus | undefined>;
+      const status = stored[key] ?? "pending";
+      if (status === "pending" && payload.request_expires_at && Date.parse(payload.request_expires_at) < Date.now()) {
+        setStatus("expired");
+      } else {
+        if (payload.request_expires_at) armExpiry(payload.request_expires_at);
+        setStatus(status);
+      }
+    }
+    return;
+  }
   try {
     const r = JSON.parse(saved) as { request_id: string; expires_at: string };
     requestId = r.request_id;

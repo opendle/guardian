@@ -37,13 +37,44 @@ function Authed() {
 
   // Service worker asks to open a deep link (notification tap).
   useEffect(() => {
-    if (!("serviceWorker" in navigator)) return
-    const on = (e: MessageEvent) => {
-      const d = e.data as { type?: string; url?: string }
-      if (d?.type === "navigate" && d.url) nav(new URL(d.url, location.origin).pathname)
+    const go = (raw: string) => {
+      const u = new URL(raw, location.origin)
+      const dest = u.pathname + u.search + u.hash
+      if (dest !== location.pathname + location.search + location.hash) nav(dest)
     }
-    navigator.serviceWorker.addEventListener("message", on)
-    return () => navigator.serviceWorker.removeEventListener("message", on)
+    const consumePending = async () => {
+      if (!("caches" in window)) return
+      try {
+        const c = await caches.open("pc-nav-v1")
+        const hit = await c.match("/__pending_nav")
+        if (!hit) return
+        await c.delete("/__pending_nav")
+        const data = (await hit.json()) as { url?: string; at?: number }
+        if (data.url && (!data.at || Date.now() - data.at < 30_000)) go(data.url)
+      } catch {
+        // Ignore storage errors.
+      }
+    }
+    void consumePending()
+    const onVis = () => {
+      if (document.visibilityState === "visible") void consumePending()
+    }
+    const onFocus = () => void consumePending()
+    document.addEventListener("visibilitychange", onVis)
+    window.addEventListener("focus", onFocus)
+    const onMsg = (e: MessageEvent) => {
+      const d = e.data as { type?: string; url?: string }
+      if (d?.type === "navigate" && d.url) {
+        if ("caches" in window) void caches.open("pc-nav-v1").then((c) => c.delete("/__pending_nav"))
+        go(d.url)
+      }
+    }
+    if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", onMsg)
+    return () => {
+      document.removeEventListener("visibilitychange", onVis)
+      window.removeEventListener("focus", onFocus)
+      if ("serviceWorker" in navigator) navigator.serviceWorker.removeEventListener("message", onMsg)
+    }
   }, [nav])
 
   if (me.isPending) return <div className="boot" />

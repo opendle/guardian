@@ -87,3 +87,4 @@ The Mac app owns the decision cache, server calls, offline queue and usage segme
 - 2026-12-03: clarify `state.tab = null` on extension pages, no `check` for `about:blank`, local pending delay, reload guard (mac: none).
 - 2026-12-03: policy install: empty `hello.token` accepted, update through `requestUpdateCheck` (mac: accept `""`; done).
 - 2026-12-03: Chrome Web Store item `STORE_EXTENSION_ID` replaces the self-hosted `.crx` (Chrome refuses off-store policy installs without MDM). The Mac app accepts both IDs (done).
+- 2026-12-05: `decision` adds optional `request_id` and `request_expires_at` for AI `block_ask` auto-requests; `pending` and LLM `allow` notices render as small non-blocking corner pills (extension and mac updated).

@@ -15,6 +15,7 @@ const OWN = "chrome-extension://bmelmhjknkcpdfhhpjhdmdpbjmjogcag/";
 class FakeEnv implements Env {
   sent: ExtToApp[] = [];
   guards: { tabId: number; guard: Guard }[] = [];
+  notices: { tabId: number; text: string }[] = [];
   blocks: { tabId: number; payload: Omit<BlockPayload, "replaced"> }[] = [];
   refreshes: number[] = [];
   scriptable = true;
@@ -32,6 +33,9 @@ class FakeEnv implements Env {
   showGuard = (tabId: number, guard: Guard) => {
     this.guards.push({ tabId, guard });
     return Promise.resolve(this.scriptable);
+  };
+  showNotice = (tabId: number, text: string) => {
+    this.notices.push({ tabId, text });
   };
   openBlockPage = (tabId: number, payload: Omit<BlockPayload, "replaced">) => {
     this.blocks.push({ tabId, payload });
@@ -425,6 +429,40 @@ describe("media tabs (background media)", () => {
     expect(env.lastGuard(2)).toEqual({ mode: "pending" });
     vi.advanceTimersByTime(READY_WAIT_MS);
     expect(checksFor(2).at(-1)?.subject.url).toBe("https://video.test/v2");
+  });
+
+  it("shows a non-blocking notice once when the LLM allows with a reason", () => {
+    start();
+    core.onPage(1, 10, page("https://a.test/", "A"), false);
+    const d = decision(1, "https://a.test/", "allow", {
+      source: "llm",
+      reason: "Great science video.",
+      check_id: "c-llm-1",
+    });
+    core.onDecision(d);
+    expect(env.lastGuard(1)).toEqual({ mode: "none" });
+    expect(env.notices).toEqual([{ tabId: 1, text: "Great science video." }]);
+    core.onDecision(d);
+    expect(env.notices).toHaveLength(1);
+  });
+
+  it("forwards request_id and request_expires_at on block_ask decisions", () => {
+    start();
+    core.onPage(1, 10, page("https://a.test/", "A"), false);
+    core.onDecision(
+      decision(1, "https://a.test/", "block", {
+        source: "llm",
+        reason: "Asked a parent to check.",
+        check_id: "c-ask-1",
+        request_id: "req-1",
+        request_expires_at: "2026-12-05T22:30:00.000Z",
+      }),
+    );
+    expect(env.blocks.at(-1)?.payload).toMatchObject({
+      mode: "block",
+      request_id: "req-1",
+      request_expires_at: "2026-12-05T22:30:00.000Z",
+    });
   });
 });
 

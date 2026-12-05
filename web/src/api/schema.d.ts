@@ -2568,6 +2568,10 @@ export interface components {
       ttl_seconds: number
       /** Llm Pending */
       llm_pending: boolean
+      /** Request Id */
+      request_id?: string | null
+      /** Request Expires At */
+      request_expires_at?: string | null
     }
     /** GrantOut */
     pcserver__device__routes__GrantOut: {
@@ -2594,7 +2598,7 @@ export interface components {
        * Type
        * @enum {string}
        */
-      type: "access_request" | "challenge_continue" | "device_alert" | "test"
+      type: "access_request" | "challenge_continue" | "llm_notice" | "device_alert" | "test"
       /** Title */
       title: string
       /** Body */

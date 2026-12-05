@@ -8,12 +8,15 @@ public struct Decision: Codable, Sendable, Equatable {
     public var reason: String?
     public var checkID: String?
     public var llmPending: Bool
+    /// Auto-created access request ID (when AI review returns `block_ask`).
+    public var requestID: String?
+    public var requestExpiresAt: Date?
     /// The kid chose "Continue" on this challenge. Valid until the cache entry expires.
     public var continued: Bool
 
     public init(
         subjectKey: String, value: DecisionValue, source: String, reason: String? = nil, checkID: String? = nil,
-        llmPending: Bool = false, continued: Bool = false
+        llmPending: Bool = false, requestID: String? = nil, requestExpiresAt: Date? = nil, continued: Bool = false
     ) {
         self.subjectKey = subjectKey
         self.value = value
@@ -21,13 +24,15 @@ public struct Decision: Codable, Sendable, Equatable {
         self.reason = reason
         self.checkID = checkID
         self.llmPending = llmPending
+        self.requestID = requestID
+        self.requestExpiresAt = requestExpiresAt
         self.continued = continued
     }
 
     public init(_ r: CheckResponse) {
         self.init(
             subjectKey: r.subjectKey, value: r.decision, source: r.source, reason: r.reason, checkID: r.checkID,
-            llmPending: r.llmPending)
+            llmPending: r.llmPending, requestID: r.requestID, requestExpiresAt: r.requestExpiresAt)
     }
 
     /// What the kid sees: a continued challenge acts as allow.
@@ -86,6 +91,8 @@ public struct DecisionCache: Codable, Sendable, Equatable {
             d.source = "default"
             d.checkID = nil
             d.llmPending = false
+            d.requestID = nil
+            d.requestExpiresAt = nil
             entries[key] = Entry(decision: d, expiresAt: now + Self.fallbackTTL, serverAt: at)
             return d
         }

@@ -332,13 +332,20 @@ class CheckOut(BaseModel):
     reason: str | None
     ttl_seconds: int
     llm_pending: bool
+    request_id: str | None = None
+    request_expires_at: str | None = None
 
 
-@router.post("/check", response_model=CheckOut)
+@router.post("/check", response_model=CheckOut, response_model_exclude_unset=True)
 async def check(body: CheckIn, request: Request, device: Device = Depends(detached_device)) -> CheckOut:
     st: AppState = request.app.state.pc
     info = subject_info(body.subject)
     r = await run_check(st, device.kid_id, device.id, info)
+    extra: dict[str, Any] = {}
+    if r.request_id is not None:
+        extra["request_id"] = r.request_id
+    if r.request_expires_at is not None:
+        extra["request_expires_at"] = r.request_expires_at
     return CheckOut(
         check_id=r.check_id,
         subject_key=r.subject_key,
@@ -347,6 +354,7 @@ async def check(body: CheckIn, request: Request, device: Device = Depends(detach
         reason=r.reason,
         ttl_seconds=r.ttl_seconds,
         llm_pending=r.llm_pending,
+        **extra,
     )
 
 
@@ -654,7 +662,7 @@ def heartbeat(
         device.extension_version = body.state.extension.version
     s = get_settings(db)
     db.commit()
-    if was_silent:
+    if was_silent and body.state.screen != "asleep":
         st.hub.publish(
             "parents", "device", {"device_id": device.id, "kid_id": device.kid_id, "status": "online"}
         )
