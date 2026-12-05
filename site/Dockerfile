@@ -2,7 +2,7 @@
 # Build context: the repository root (site/ needs ../docs). Files: Dockerfile.dockerignore.
 
 # Build. Contract: hugo builds site/ with the guide pages from docs/.
-FROM ghcr.io/gohugoio/hugo:v0.170.0 AS build
+FROM ghcr.io/gohugoio/hugo:v0.171.0 AS build
 USER root
 WORKDIR /src
 COPY docs ./docs
