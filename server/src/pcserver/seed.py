@@ -1,4 +1,4 @@
-"""First-start seed (architecture > Seed data). Idempotent by `seed_key`: a seeded group is created once."""
+"""First-start seed (architecture > Seed data). Each `seed_key` is created once and recorded in `settings.seeded_keys`."""
 
 from __future__ import annotations
 
@@ -284,15 +284,27 @@ SEED: list[SeedGroup] = [
 ]
 
 
-def seed(db: Session, now: datetime) -> list[str]:
-    """Create settings and missing seed groups. Returns names of created groups."""
-    if db.get(Settings, 1) is None:
-        db.add(Settings(id=1, timezone=os.environ.get("TZ") or "UTC"))
+def seed(db: Session, now: datetime, *, force: bool = False) -> list[str]:
+    """Create settings and default groups not yet seeded. Returns names of created groups.
+
+    Each seed key is recorded in `settings.seeded_keys` so groups a parent deletes stay deleted
+    on restart or upgrade. Pass `force=True` (`pc-admin seed`) to restore missing default groups.
+    """
+    settings = db.get(Settings, 1)
+    if settings is None:
+        settings = Settings(id=1, timezone=os.environ.get("TZ") or "UTC", seeded_keys=[])
+        db.add(settings)
+    seeded = set(settings.seeded_keys or [])
+    new_keys = list(settings.seeded_keys or [])
     created = []
     existing_keys = set(db.scalars(select(Group.seed_key).where(Group.seed_key.is_not(None))))
     existing_names = {n.lower() for n in db.scalars(select(Group.name))}
     for sg in SEED:
-        if sg.key in existing_keys or sg.name.lower() in existing_names:
+        already_seeded = sg.key in seeded
+        if not already_seeded:
+            new_keys.append(sg.key)
+            seeded.add(sg.key)
+        if (already_seeded and not force) or sg.key in existing_keys or sg.name.lower() in existing_names:
             continue
         g = Group(name=sg.name, color=sg.color, seed_key=sg.key, created_at=now)
         g.matchers = (
@@ -312,5 +324,7 @@ def seed(db: Session, now: datetime) -> list[str]:
             g.policies = [p]
         db.add(g)
         created.append(sg.name)
+    if new_keys != list(settings.seeded_keys or []):
+        settings.seeded_keys = new_keys
     db.flush()
     return created

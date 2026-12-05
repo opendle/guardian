@@ -117,7 +117,7 @@ def cmd_revoke_device(cfg: Config, args: argparse.Namespace) -> None:
 
 def cmd_seed(cfg: Config, _args: argparse.Namespace) -> None:
     with session_scope(_db(cfg)) as db:  # type: ignore[arg-type]
-        created = seed(db, Clock().now())
+        created = seed(db, Clock().now(), force=True)
     print("Created: " + (", ".join(created) or "nothing"))
 
 

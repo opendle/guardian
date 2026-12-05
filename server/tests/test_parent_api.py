@@ -184,6 +184,26 @@ def test_seed_groups(parent: TestClient) -> None:
     assert {("process", "claude"), ("process", "codex"), ("app", "ai.opencode.desktop")} <= ai
 
 
+def test_deleted_seed_group_stays_deleted_on_restart(
+    parent: TestClient, st: AppState, clock: FrozenClock
+) -> None:
+    from pcserver.app import create_app
+    from pcserver.seed import seed
+
+    yt = next(g for g in parent.get("/api/groups").json() if g["seed_key"] == "youtube")
+    assert parent.delete(f"/api/groups/{yt['id']}").status_code == 204
+    # Simulate container restart / update on the same database.
+    restarted = create_app(st.config, clock=clock, llm_client=None, background=False)
+    restarted.state.pc.engine.dispose()
+    names = {g["name"] for g in parent.get("/api/groups").json()}
+    assert "YouTube" not in names
+    # Explicit `pc-admin seed` (`force=True`) restores missing default groups.
+    with session_scope(st.sessions) as db:
+        created = seed(db, clock.now(), force=True)
+    assert created == ["YouTube"]
+    assert "YouTube" in {g["name"] for g in parent.get("/api/groups").json()}
+
+
 def test_process_matchers_and_config(
     parent: TestClient, published: list[tuple[str, str, dict[str, Any]]]
 ) -> None:

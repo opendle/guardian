@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 from alembic import command
@@ -7,9 +9,10 @@ from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from sqlalchemy import text
 
-from pcserver.db import make_engine
+from pcserver.db import make_engine, make_sessionmaker, session_scope
 from pcserver.migrate import alembic_config, upgrade
 from pcserver.models import Base
+from pcserver.seed import seed
 
 
 def test_migrations_match_models(tmp_path: Path) -> None:
@@ -105,3 +108,40 @@ def test_0005_adds_everything_group(tmp_path: Path) -> None:
     assert ms == [("all", "*")]
     assert pol[1] == 0
     assert sched == [(127, "21:00", "07:00", "block")]
+
+
+def test_0007_backfills_seeded_keys_for_existing_db(tmp_path: Path) -> None:
+    url = f"sqlite:///{tmp_path / 'm.db'}"
+    command.upgrade(alembic_config(url), "0006")
+    engine = make_engine(url)
+    with engine.begin() as conn:
+        # Existing deployment where the parent already deleted the YouTube group.
+        conn.execute(
+            text(
+                "INSERT INTO settings (id, timezone, global_instructions, default_app_action, "
+                "default_web_action, offline_default_action, llm_wait_seconds, silent_after_minutes, "
+                "extension_missing_seconds, idle_seconds, notify_challenge_continue, "
+                "notify_device_alerts, config_version) "
+                "VALUES (1, 'UTC', '', 'allow', 'allow', 'challenge', 8, 5, 20, 120, 1, 1, 1)"
+            )
+        )
+        conn.execute(
+            text(
+                'INSERT INTO "group" (id, name, color, seed_key, created_at) '
+                "VALUES ('g1', 'Video streaming', '#5856d6', 'streaming', '2026-12-01 00:00:00.000000')"
+            )
+        )
+    upgrade(url)
+    with engine.connect() as conn:
+        raw = conn.execute(text("SELECT seeded_keys FROM settings WHERE id = 1")).scalar()
+    assert raw is not None
+    keys = json.loads(raw) if isinstance(raw, str) else raw
+    assert {"youtube", "streaming", "all"} <= set(keys)
+    # Startup seed must not recreate the deleted YouTube group.
+    with session_scope(make_sessionmaker(engine)) as db:
+        created = seed(db, datetime(2026, 12, 5, 12, 0, tzinfo=UTC))
+    with engine.connect() as conn:
+        names = [r[0] for r in conn.execute(text('SELECT name FROM "group"')).fetchall()]
+    engine.dispose()
+    assert created == []
+    assert "YouTube" not in names

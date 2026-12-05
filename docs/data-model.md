@@ -60,6 +60,7 @@ Conventions: primary keys are UUID strings unless noted. Times are UTC (`*_at`).
 | `notify_challenge_continue` | true |
 | `notify_device_alerts` | true |
 | `config_version` | int, +1 on any change that devices must refetch |
+| `seeded_keys` | JSON list of `seed_key` values already seeded (deleted default groups stay deleted) |
 
 ## Activity
 

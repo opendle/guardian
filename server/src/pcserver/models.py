@@ -276,6 +276,7 @@ class Settings(Base):
     notify_challenge_continue: Mapped[bool] = mapped_column(Boolean, default=True)
     notify_device_alerts: Mapped[bool] = mapped_column(Boolean, default=True)
     config_version: Mapped[int] = mapped_column(Integer, default=1)
+    seeded_keys: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
 
 
 # Activity

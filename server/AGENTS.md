@@ -41,7 +41,7 @@ Env: `PUBLIC_URL`, `DATA_DIR`, `PORT`, `WEB_DIST`, `LLM_BASE_URL`, `LLM_API_KEY`
 - Tests never call the real LLM by default. Live tests: `pytestmark = pytest.mark.live`; keep them few (each run costs calls).
 - After a prompt change: bump `PROMPT_VERSION`, run `make test-llm`.
 - Every schema change has an Alembic migration (skill `db-migration`). Never edit a committed migration.
-- Seed data is idempotent, keyed by `seed_key`: a seeded group is created once and never changed later.
+- Seed data is idempotent, keyed by `seed_key`: each seeded group is created once, recorded in `settings.seeded_keys`, and never recreated after deletion (except `pc-admin seed`).
 - Time: inject the clock (`AppState.clock`); never call `datetime.now()` in rules code.
 - Get-or-create (client IDs, subject keys, unique values): use `db.insert_ignore` (INSERT … ON CONFLICT DO NOTHING), then read. Never check-then-insert: parallel device requests race.
 - Push sends write to the DB: send after the commit, never inside an open write transaction.
