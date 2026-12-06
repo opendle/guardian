@@ -144,7 +144,7 @@ Request: `{sent_at, segments: [{id, subject, started_at, ended_at, open, backgro
   - screen unlocked, display awake, no screensaver, user session active (not fast-user-switched away);
   - app: it is frontmost; web: Chrome is frontmost, the subject is the active tab of the focused Chrome window;
   - not idle. Idle = no keyboard/mouse input for `idle_seconds` AND no media playing (web: the tab is audible or has a playing `<video>`/`<audio>`; app: the app holds a `PreventUserIdleDisplaySleep` power assertion). When idle starts, the open segment ends at the last input time, or at the last time it played media if that is later.
-- Subject change closes the open segment and opens a new one. Both are sent at once (the live page updates in about 1 s).
+- Subject change closes the open segment and opens a new one. Both are sent at once (the live page updates in about 1 s). For an app subject, a new `window_title` is a subject change too: one segment per window or document. A missing `window_title` keeps the open segment. The server shows the `window_title` of each segment in the history.
 - Chrome frontmost with no focused window or no extension state: no segment.
 - Exempt system UI (see architecture) gives no segment and no check.
 - Offline: queue segments on disk (max 7 days), send in batches of up to 500 when back online, oldest first.
@@ -246,3 +246,4 @@ Sparkle feed: `{server_url}/updates/macos/appcast.xml`. No auth.
 - 2026-12-03: app subject `process` and `process_name` (terminal commands), subject key `app:<bundle_id>/<process>`; config `processes` (server and mac must act).
 - 2026-12-03: `POST /unlock`, event `relocked` (server and mac done).
 - 2026-12-06: unpair requests via `/access-requests` (`bundle_id: "guardian.unpair"`, scope `unpair`); approving sends `request_resolved` + `unpaired` (server, web and mac done).
+- 2026-12-06: app segments split on `window_title` change; the server stores and shows `window_title` per segment (server and mac done).

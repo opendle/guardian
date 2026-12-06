@@ -67,7 +67,7 @@ Conventions: primary keys are UUID strings unless noted. Times are UTC (`*_at`).
 
 **subject**: `id`, `key` (unique, `app:<bundle_id>` or `web:<url>`), `kind`, `bundle_id?`, `app_name?`, `url?`, `host?`, `title?`, `description?`, `meta` (JSON; app subjects: `is_browser`, `process`, `process_name`), `first_seen_at`, `last_seen_at`. Updated with the latest details on each check or segment.
 
-**segment**: `id` (client UUID, PK), `device_id`, `kid_id`, `subject_id`, `started_at`, `ended_at`, `open` (bool), `background` (bool, media not on screen: counts for limits, not for total screen time), `updated_at`. Index (`kid_id`, `started_at`). Usage and history read only this table. An open segment counts up to now, at most 30 s past its `ended_at`.
+**segment**: `id` (client UUID, PK), `device_id`, `kid_id`, `subject_id`, `started_at`, `ended_at`, `open` (bool), `background` (bool, media not on screen: counts for limits, not for total screen time), `window_title?` (app subjects: focused window title, latest version wins), `updated_at`. Index (`kid_id`, `started_at`). Usage and history read only this table. An open segment counts up to now, at most 30 s past its `ended_at`.
 
 **check** (decision log): `id`, `device_id`, `kid_id`, `subject_id`, `decision`, `source`, `reason?`, `parent_note?`, `ttl_seconds`, `trace` (JSON: matched groups, active rules with their actions, usage numbers, LLM cache hit), `llm_pending` (bool), `latency_ms`, `created_at`.
 
