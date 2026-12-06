@@ -91,17 +91,24 @@ def build_payload(
     global_instructions: str,
     now: datetime,
     tz: ZoneInfo,
+    global_learned_summary: str = "",
 ) -> dict[str, Any]:
     local = now.astimezone(tz)
-    return {
-        "kid": {
-            "name": kid.name,
-            "age": age_on(kid.birthdate, local.date()),
-            "instructions": kid.instructions or "",
-        },
+    kid_info: dict[str, Any] = {
+        "name": kid.name,
+        "age": age_on(kid.birthdate, local.date()),
+        "instructions": kid.instructions or "",
+    }
+    if kid.learned_summary:
+        kid_info["learned_preferences"] = kid.learned_summary
+    out: dict[str, Any] = {
+        "kid": kid_info,
         "global_instructions": global_instructions or "",
         "now": {"local_time": local.strftime("%H:%M"), "weekday": local.strftime("%A")},
         "subject": subject_payload(subject),
         "matched_groups": groups,
         "today": today_summary(db, kid.id, now, tz, subject),
     }
+    if global_learned_summary:
+        out["learned_preferences"] = global_learned_summary
+    return out

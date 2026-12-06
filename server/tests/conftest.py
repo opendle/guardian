@@ -32,6 +32,7 @@ class FakeLlm:
 
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
+        self.memory_calls: list[dict[str, Any]] = []
         self.delay = 0.0
         self.fail = False
         self.answer: tuple[str, str, str] = ("allow", "Science and engineering video. Enjoy!", "Educational.")
@@ -46,6 +47,17 @@ class FakeLlm:
         meta = payload["subject"].get("meta") or {}
         d, r, n = self.by_channel.get(meta.get("channel_name", ""), self.answer)
         return LlmDecision(d, r, n, self.model, int(self.delay * 1000))
+
+    async def summarize_memory(self, payload: dict[str, Any]) -> str:
+        self.memory_calls.append(payload)
+        if self.fail:
+            raise RuntimeError("LLM down")
+        cur = str(payload.get("current_summary") or "").strip()
+        ev = payload["event"]
+        line = f"- {ev['outcome']}: {ev['subject']['label']}"
+        if ev.get("parent_reason"):
+            line += f" ({ev['parent_reason']})"
+        return f"{cur}\n{line}".strip()
 
 
 class Pushes(list[dict[str, Any]]):

@@ -11,7 +11,13 @@ from typing import Any
 
 from openai import AsyncOpenAI, BadRequestError
 
-from .prompt import OUTPUT_SCHEMA, SYSTEM_PROMPT, user_message
+from .prompt import (
+    MEMORY_OUTPUT_SCHEMA,
+    MEMORY_SYSTEM_PROMPT,
+    OUTPUT_SCHEMA,
+    SYSTEM_PROMPT,
+    user_message,
+)
 
 log = logging.getLogger(__name__)
 
@@ -43,6 +49,18 @@ def parse_decision(text: str) -> dict[str, Any]:
     return data
 
 
+def parse_memory(text: str) -> str:
+    text = text.strip()
+    m = re.search(r"\{.*\}", text, re.DOTALL)
+    if not m:
+        raise LlmError("no JSON in memory LLM output")
+    data = json.loads(m.group(0))
+    summary = data.get("summary")
+    if not isinstance(summary, str):
+        raise LlmError("missing summary in memory LLM output")
+    return summary.strip()[:4000]
+
+
 class LlmClient:
     def __init__(
         self,
@@ -68,7 +86,7 @@ class LlmClient:
         if self.reasoning_effort:
             extra["reasoning_effort"] = self.reasoning_effort
         t0 = time.monotonic()
-        text = await self._complete(messages, extra)
+        text = await self._complete(messages, extra, "decision", OUTPUT_SCHEMA)
         data = parse_decision(text)
         return LlmDecision(
             decision=data["decision"],
@@ -78,7 +96,20 @@ class LlmClient:
             latency_ms=int((time.monotonic() - t0) * 1000),
         )
 
-    async def _complete(self, messages: list[Any], extra: dict[str, Any]) -> str:
+    async def summarize_memory(self, payload: dict[str, Any]) -> str:
+        messages: list[Any] = [
+            {"role": "system", "content": MEMORY_SYSTEM_PROMPT},
+            {"role": "user", "content": user_message(payload)},
+        ]
+        extra: dict[str, Any] = {}
+        if self.reasoning_effort:
+            extra["reasoning_effort"] = self.reasoning_effort
+        text = await self._complete(messages, extra, "memory_summary", MEMORY_OUTPUT_SCHEMA)
+        return parse_memory(text)
+
+    async def _complete(
+        self, messages: list[Any], extra: dict[str, Any], schema_name: str, schema: dict[str, Any]
+    ) -> str:
         if self._structured:
             try:
                 r = await self._client.chat.completions.create(
@@ -86,7 +117,7 @@ class LlmClient:
                     messages=messages,
                     response_format={
                         "type": "json_schema",
-                        "json_schema": {"name": "decision", "strict": True, "schema": OUTPUT_SCHEMA},
+                        "json_schema": {"name": schema_name, "strict": True, "schema": schema},
                     },
                     **extra,
                 )

@@ -56,7 +56,7 @@ def _rules(st: AppState, db: Any) -> Any:
     rules = st.cached_rules()
     if rules is None:
         version = st.rules_version
-        rules = load_rules(db)
+        rules = load_rules(db, public_url=st.config.public_url)
         st.store_rules(version, rules)
     return rules
 

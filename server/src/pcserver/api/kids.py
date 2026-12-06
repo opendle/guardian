@@ -39,6 +39,7 @@ class KidPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     birthdate: date | None = None
     instructions: str | None = Field(default=None, max_length=4000)
+    learned_summary: str | None = Field(default=None, max_length=4000)
     color: str | None = Field(default=None, max_length=20)
 
 
@@ -72,7 +73,7 @@ def update_kid(
 ) -> KidOut:
     k = get_kid(db, kid_id)
     fields = body.model_dump(exclude_unset=True)
-    before = (k.instructions, k.birthdate)
+    before = (k.instructions, k.learned_summary, k.birthdate)
     for f, v in fields.items():
         if f == "name" and v is not None:
             v = v.strip()
@@ -80,7 +81,7 @@ def update_kid(
             continue
         setattr(k, f, v)
     db.commit()
-    if (k.instructions, k.birthdate) != before:
+    if (k.instructions, k.learned_summary, k.birthdate) != before:
         # LLM inputs changed: devices drop cached decisions and check again.
         publish_devices(st, kid_device_ids(db, k.id), "invalidate_cache", {"all": True})
     return kid_out(st, db, k)

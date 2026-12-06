@@ -3798,11 +3798,18 @@
           }
         ],
         "requestBody": {
-          "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ApproveIn"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ApproveIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
               }
             }
           }
@@ -3879,6 +3886,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DenyIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -4814,10 +4838,22 @@
       "ApproveIn": {
         "properties": {
           "minutes": {
-            "type": "integer",
-            "maximum": 1440.0,
-            "minimum": 1.0,
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1440.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Minutes"
+          },
+          "always": {
+            "type": "boolean",
+            "title": "Always",
+            "default": false
           },
           "scope": {
             "anyOf": [
@@ -4829,12 +4865,42 @@
               }
             ],
             "description": "Default: `default_scope` of the request"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "Optional parent reason"
+          },
+          "remember_all_kids": {
+            "type": "boolean",
+            "title": "Remember All Kids",
+            "default": true
+          },
+          "remember_kid_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remember Kid Ids",
+            "description": "Kids whose AI memory should learn from this decision when `remember_all_kids` is false; empty list skips learning"
           }
         },
         "type": "object",
-        "required": [
-          "minutes"
-        ],
         "title": "ApproveIn"
       },
       "AuthModeOut": {
@@ -5252,6 +5318,61 @@
           "parent_note"
         ],
         "title": "DecisionRef"
+      },
+      "DenyIn": {
+        "properties": {
+          "always": {
+            "type": "boolean",
+            "title": "Always",
+            "default": false
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScopeIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Scope to always block when `always` is true"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "Optional parent reason"
+          },
+          "remember_all_kids": {
+            "type": "boolean",
+            "title": "Remember All Kids",
+            "default": true
+          },
+          "remember_kid_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remember Kid Ids",
+            "description": "Kids whose AI memory should learn from this decision when `remember_all_kids` is false; empty list skips learning"
+          }
+        },
+        "type": "object",
+        "title": "DenyIn"
       },
       "DeviceEntry": {
         "properties": {
@@ -5723,7 +5844,8 @@
               "domain",
               "youtube_channel",
               "group",
-              "unlock"
+              "unlock",
+              "unpair"
             ],
             "title": "Kind"
           },
@@ -5754,7 +5876,8 @@
               "domain",
               "youtube_channel",
               "group",
-              "unlock"
+              "unlock",
+              "unpair"
             ],
             "title": "Kind"
           },
@@ -6273,6 +6396,10 @@
             "type": "string",
             "title": "Instructions"
           },
+          "learned_summary": {
+            "type": "string",
+            "title": "Learned Summary"
+          },
           "color": {
             "type": "string",
             "title": "Color"
@@ -6289,6 +6416,7 @@
           "birthdate",
           "age",
           "instructions",
+          "learned_summary",
           "color",
           "created_at"
         ],
@@ -6332,6 +6460,18 @@
               }
             ],
             "title": "Instructions"
+          },
+          "learned_summary": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Learned Summary"
           },
           "color": {
             "anyOf": [
@@ -7093,6 +7233,32 @@
             ],
             "title": "Resolved At"
           },
+          "resolution_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution Reason"
+          },
+          "permanent_action": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "allow",
+                  "block"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permanent Action"
+          },
           "grant": {
             "anyOf": [
               {
@@ -7193,6 +7359,32 @@
             ],
             "title": "Resolved By",
             "description": "Adult name"
+          },
+          "resolution_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution Reason"
+          },
+          "permanent_action": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "allow",
+                  "block"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permanent Action"
           },
           "grant": {
             "anyOf": [
@@ -7331,7 +7523,8 @@
               "domain",
               "youtube_channel",
               "group",
-              "unlock"
+              "unlock",
+              "unpair"
             ],
             "title": "Kind"
           },
@@ -7397,6 +7590,10 @@
           "global_instructions": {
             "type": "string",
             "title": "Global Instructions"
+          },
+          "learned_summary": {
+            "type": "string",
+            "title": "Learned Summary"
           },
           "default_app_action": {
             "type": "string",
@@ -7468,6 +7665,7 @@
         "required": [
           "timezone",
           "global_instructions",
+          "learned_summary",
           "default_app_action",
           "default_web_action",
           "offline_default_action",
@@ -7507,6 +7705,18 @@
               }
             ],
             "title": "Global Instructions"
+          },
+          "learned_summary": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 8000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Learned Summary"
           },
           "default_app_action": {
             "anyOf": [

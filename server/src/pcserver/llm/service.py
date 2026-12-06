@@ -80,19 +80,24 @@ class LlmService:
         self.pending: set[Key] = set()
         self._sem: asyncio.Semaphore | None = None
         self._max = max_concurrency
+        self._memory_locks: dict[str, asyncio.Lock] = {}
 
     @property
     def configured(self) -> bool:
         return self.client is not None
 
-    def _instructions_hash(self, kid: Kid, global_instructions: str, today: Any) -> str:
+    def _instructions_hash(
+        self, kid: Kid, global_instructions: str, global_learned_summary: str, today: Any
+    ) -> str:
         model = self.client.model if self.client else ""
         parts = [
             PROMPT_VERSION,
             model,
             str(age_on(kid.birthdate, today)),
             kid.instructions or "",
+            kid.learned_summary or "",
             global_instructions,
+            global_learned_summary,
         ]
         return sha256("\x1f".join(parts))
 
@@ -111,7 +116,9 @@ class LlmService:
                     raise LlmUnavailable
                 settings = get_settings(db)
                 tz = tz_of(db)
-                ih = self._instructions_hash(kid, settings.global_instructions, now.astimezone(tz).date())
+                ih = self._instructions_hash(
+                    kid, settings.global_instructions, settings.learned_summary, now.astimezone(tz).date()
+                )
 
                 def cached(cache_key: str) -> LlmAnswer | None:
                     row = db.scalar(
@@ -151,7 +158,16 @@ class LlmService:
                         row.latency_ms,
                     )
                     return hit, key, {}, row.expires_at, 0
-                payload = build_payload(db, kid, subject, groups, settings.global_instructions, now, tz)
+                payload = build_payload(
+                    db,
+                    kid,
+                    subject,
+                    groups,
+                    settings.global_instructions,
+                    now,
+                    tz,
+                    settings.learned_summary,
+                )
                 return (
                     None,
                     key,
@@ -223,3 +239,58 @@ class LlmService:
             raise
         finally:
             self.inflight.pop(key, None)
+
+    async def learn_from_decision(
+        self,
+        st: AppState,
+        *,
+        all_kids: bool,
+        kid_ids: list[str],
+        event: dict[str, Any],
+    ) -> None:
+        """Update the evolving AI memory summary for all kids (settings) or a subset of kids."""
+        summarizer = getattr(self.client, "summarize_memory", None)
+        if not callable(summarizer):
+            return
+        targets: list[tuple[str, str | None]] = [("global", None)] if all_kids else [(k, k) for k in kid_ids]
+        for lock_key, target_kid_id in targets:
+            lock = self._memory_locks.setdefault(lock_key, asyncio.Lock())
+            async with lock:
+                try:
+                    await self._update_one_memory(st, summarizer, target_kid_id, event)
+                except Exception as e:
+                    log.warning("LLM memory update failed (%s): %s", lock_key, type(e).__name__)
+
+    async def _update_one_memory(
+        self,
+        st: AppState,
+        summarizer: Any,
+        target_kid_id: str | None,
+        event: dict[str, Any],
+    ) -> None:
+        def read_current() -> str | None:
+            with session_scope(st.sessions) as db:
+                if target_kid_id is None:
+                    return get_settings(db).learned_summary or ""
+                kid = db.get(Kid, target_kid_id)
+                return (kid.learned_summary or "") if kid is not None else None
+
+        current = await run_in_threadpool(read_current)
+        if current is None:
+            return
+        updated = await summarizer({"current_summary": current, "event": event})
+        if not isinstance(updated, str):
+            return
+        updated = updated.strip()[:4000]
+
+        def write_summary() -> None:
+            with session_scope(st.sessions) as db:
+                if target_kid_id is None:
+                    s = get_settings(db)
+                    s.learned_summary = updated
+                    return
+                kid = db.get(Kid, target_kid_id)
+                if kid is not None:
+                    kid.learned_summary = updated
+
+        await run_in_threadpool(write_summary)

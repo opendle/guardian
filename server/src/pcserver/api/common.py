@@ -25,8 +25,9 @@ Action = Literal["allow", "block", "challenge", "llm"]
 Decision = Literal["allow", "block", "challenge"]
 Source = Literal["rule", "llm", "default", "grant"]
 DeviceStatus = Literal["pairing", "online", "asleep", "off", "stopped", "silent", "unpaired", "revoked"]
-ScopeKind = Literal["subject", "app", "domain", "youtube_channel", "group", "unlock"]
+ScopeKind = Literal["subject", "app", "domain", "youtube_channel", "group", "unlock", "unpair"]
 UNLOCK_BUNDLE_ID = "guardian.unlock"
+UNPAIR_BUNDLE_ID = "guardian.unpair"
 
 
 def ts(dt: datetime | None) -> str | None:
@@ -83,7 +84,7 @@ class Ctx:
             cached = self.st.cached_rules()
             if cached is None:
                 version = self.st.rules_version
-                cached = load_rules(self.db)
+                cached = load_rules(self.db, public_url=self.st.config.public_url)
                 self.st.store_rules(version, cached)
             self._rules = cached
         return self._rules
@@ -149,6 +150,7 @@ class KidOut(BaseModel):
     birthdate: date | None
     age: int | None
     instructions: str
+    learned_summary: str
     color: str
     created_at: str
 
@@ -161,6 +163,7 @@ def kid_out(st: AppState, db: Session, k: Kid) -> KidOut:
         birthdate=k.birthdate,
         age=age_on(k.birthdate, today),
         instructions=k.instructions,
+        learned_summary=k.learned_summary or "",
         color=k.color,
         created_at=fmt_ts(k.created_at),
     )
@@ -241,7 +244,7 @@ def device_out(st: AppState, db: Session, d: Device) -> DeviceOut:
         paired_at=ts(d.paired_at),
         last_seen_at=ts(d.last_seen_at),
         pairing_expires_at=ts(d.pairing_expires_at)
-        if d.token_hash is None and d.pairing_expires_at and d.pairing_expires_at > now
+        if d.pairing_expires_at and d.pairing_expires_at > now
         else None,
         screen=screen if screen in ("active", "locked", "asleep") else None,
         unlocked_until=ts(d.unlocked_until) if d.unlocked_until and d.unlocked_until > now else None,
@@ -301,6 +304,8 @@ def scope_options(ctx: Ctx, s: Subject) -> list[GrantScopeOut]:
     info = info_from_row(s)
     if info.kind == "app" and info.bundle_id == UNLOCK_BUNDLE_ID:
         return [GrantScopeOut(kind="unlock", value=UNLOCK_BUNDLE_ID, label="Full unlock")]
+    if info.kind == "app" and info.bundle_id == UNPAIR_BUNDLE_ID:
+        return [GrantScopeOut(kind="unpair", value=UNPAIR_BUNDLE_ID, label="Unpair device")]
     out = [GrantScopeOut(kind="subject", value=s.key, label=subject_label(s))]
     if info.kind == "app" and info.bundle_id:
         app = GrantScopeOut(kind="app", value=info.bundle_id, label=info.app_name or info.bundle_id)

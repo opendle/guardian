@@ -104,6 +104,7 @@ class Kid(Base):
     name: Mapped[str] = mapped_column(String(100))
     birthdate: Mapped[date | None] = mapped_column(Date, nullable=True)
     instructions: Mapped[str] = mapped_column(Text, default="")
+    learned_summary: Mapped[str] = mapped_column(Text, default="", server_default="")
     color: Mapped[str] = mapped_column(String(20), default="")
     created_at: Mapped[datetime] = Ts()
     devices: Mapped[list[Device]] = relationship(back_populates="kid", cascade="all, delete-orphan")
@@ -266,6 +267,7 @@ class Settings(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
     timezone: Mapped[str] = mapped_column(String(60), default="UTC")
     global_instructions: Mapped[str] = mapped_column(Text, default="")
+    learned_summary: Mapped[str] = mapped_column(Text, default="", server_default="")
     default_app_action: Mapped[str] = mapped_column(String(10), default="allow")
     default_web_action: Mapped[str] = mapped_column(String(10), default="allow")
     offline_default_action: Mapped[str] = mapped_column(String(10), default="challenge")
@@ -379,5 +381,7 @@ class AccessRequest(Base):
     resolved_by_adult_id: Mapped[str | None] = mapped_column(
         ForeignKey("adult.id", ondelete="SET NULL"), nullable=True
     )
+    resolution_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    permanent_action: Mapped[str | None] = mapped_column(String(10), nullable=True)
     grant_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     subject: Mapped[Subject] = relationship()

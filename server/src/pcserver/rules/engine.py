@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from ..subjects import SubjectInfo
@@ -18,8 +19,15 @@ MAX_TTL = 900
 MIN_TTL = 5
 PERIOD_WORD = {"day": "today", "week": "this week", "month": "this month"}
 PERIOD_ADJ = {"day": "Daily", "week": "Weekly", "month": "Monthly"}
-# Core macOS shell apps that must stay reachable so the kid can open apps and ask for access.
-EXEMPT_APPS = frozenset({"com.apple.finder"})
+# Core macOS shell apps and Guardian itself must stay reachable and never trigger AI alerts.
+EXEMPT_APPS = frozenset(
+    {
+        "com.apple.finder",
+        "io.github.tubededentifrice.parentalcontrol",
+        "io.github.tubededentifrice.parentalcontrol.dev",
+    }
+)
+LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
 @dataclass(frozen=True)
@@ -64,6 +72,7 @@ class GroupSpec:
     name: str
     matchers: tuple[MatcherSpec, ...] = ()
     policies: tuple[PolicySpec, ...] = ()
+    seed_key: str | None = None
 
     @property
     def is_global(self) -> bool:
@@ -95,6 +104,8 @@ class RuleSet:
     default_app_action: str = "allow"
     default_web_action: str = "allow"
     timezone: str = "UTC"
+    exempt_origins: frozenset[str] = frozenset()
+    exempt_hosts: frozenset[str] = frozenset()
 
     @property
     def tz(self) -> ZoneInfo:
@@ -254,6 +265,27 @@ def _schedule_reason(action: str, group: str, w: timeutil.ActiveWindow, tz: Zone
     return None
 
 
+def _subject_origin(url: str | None) -> str | None:
+    if not url:
+        return None
+    p = urlsplit(url)
+    if not p.scheme or not p.netloc:
+        return None
+    return f"{p.scheme}://{p.netloc}".lower()
+
+
+def _is_exempt_web(rules: RuleSet, subject: SubjectInfo) -> bool:
+    if subject.kind != "web":
+        return False
+    if rules.exempt_hosts and (subject.host or "").lower() in rules.exempt_hosts:
+        return True
+    if rules.exempt_origins:
+        origin = _subject_origin(subject.url)
+        if origin is not None and origin in rules.exempt_origins:
+            return True
+    return False
+
+
 def evaluate(
     rules: RuleSet,
     kid_id: str,
@@ -264,7 +296,9 @@ def evaluate(
 ) -> Evaluation:
     tz = rules.tz
     groups = rules.matching_groups(subject)
-    if subject.kind == "app" and (subject.bundle_id or "").lower() in EXEMPT_APPS:
+    if (subject.kind == "app" and (subject.bundle_id or "").lower() in EXEMPT_APPS) or _is_exempt_web(
+        rules, subject
+    ):
         return Evaluation(groups, [RuleAction("allow", "rule")], None, False, "rule", [])
     eval_groups = rules.matching_groups(subject, include_global=True)
     ttl_until: list[tuple[str, float]] = []
@@ -279,6 +313,9 @@ def evaluate(
     # 2–3. Actions from active schedules and usage limits of matching groups (including global "all" groups).
     actions: list[RuleAction] = []
     usage_seen: dict[str, dict[str, float]] = {}
+    always_allow_actions: list[RuleAction] = []
+    always_allow_ttl: list[tuple[str, float]] = []
+    always_blocked = False
     for group in eval_groups:
         for p in group.policies:
             if not p.applies_to(kid_id):
@@ -286,22 +323,28 @@ def evaluate(
             for e in p.schedule:
                 nb = timeutil.next_boundary(e.weekdays, e.start, e.end, now, tz)
                 if nb is not None:
-                    ttl_until.append((f"schedule:{e.id}", (nb - now).total_seconds()))
+                    bound = (f"schedule:{e.id}", (nb - now).total_seconds())
+                    ttl_until.append(bound)
+                    if group.seed_key == "always_allow":
+                        always_allow_ttl.append(bound)
                 w = timeutil.active_window(e.weekdays, e.start, e.end, now, tz)
                 if w is None:
                     continue
-                actions.append(
-                    RuleAction(
-                        e.action,
-                        "schedule",
-                        group.id,
-                        group.name,
-                        p.id,
-                        e.id,
-                        {"start": e.start, "end": e.end, "weekdays": e.weekdays},
-                        _schedule_reason(e.action, group.name, w, tz),
-                    )
+                ra = RuleAction(
+                    e.action,
+                    "schedule",
+                    group.id,
+                    group.name,
+                    p.id,
+                    e.id,
+                    {"start": e.start, "end": e.end, "weekdays": e.weekdays},
+                    _schedule_reason(e.action, group.name, w, tz),
                 )
+                actions.append(ra)
+                if group.seed_key == "always_allow" and e.action == "allow":
+                    always_allow_actions.append(ra)
+                elif group.seed_key == "always_block" and e.action == "block":
+                    always_blocked = True
             for lim in p.limits:
                 pa, pb = timeutil.period_bounds(lim.period, now, tz)
                 used = usage(group, lim.period, pa, now)
@@ -336,12 +379,18 @@ def evaluate(
                                 reason,
                             )
                         )
+                        if group.seed_key == "always_block" and act == "block":
+                            always_blocked = True
                         break  # block wins over challenge for the same limit
                 for thr in (lim.challenge_after_minutes, lim.block_after_minutes):
                     if thr is not None and used < thr * 60:
                         ttl_until.append((f"limit:{lim.id}", thr * 60 - used))
                 if reached:
                     ttl_until.append((f"period_end:{lim.id}", (pb - now).total_seconds()))
+
+    # Explicit "Always allowed" overrides category rules, AI review and defaults (unless also "Always blocked").
+    if always_allow_actions and not always_blocked:
+        return Evaluation(groups, always_allow_actions, None, False, "rule", always_allow_ttl, usage_seen)
 
     # 4. Defaults.
     base_source = "rule"

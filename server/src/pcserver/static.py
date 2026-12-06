@@ -26,6 +26,7 @@ BASE=__BASE_Q__
 APP="/Applications/Guardian.app"
 OLD="/Applications/Parental Control.app"
 EXE="Parental Control"
+DOMAIN=io.github.tubededentifrice.ParentalControl
 LABEL=io.github.tubededentifrice.ParentalControl.agent
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
@@ -56,6 +57,7 @@ $SUDO rm -rf "$APP" "$OLD"
 $SUDO ditto "$NEW" "$APP"
 [ -z "$SUDO" ] || $SUDO chown -R "$(id -un)" "$APP"  # Sparkle updates run as this user
 xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
+defaults write "$DOMAIN" last_server_url -string "$BASE" 2>/dev/null || true
 
 echo "Starting Guardian…"
 open "$APP"

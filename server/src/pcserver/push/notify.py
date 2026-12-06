@@ -50,8 +50,18 @@ def subject_label(s: Subject) -> str:
 def access_request_payload(r: AccessRequest, kid: Kid) -> PushPayload:
     if r.subject.bundle_id == "guardian.unlock":
         title = f"{kid.name} asks to unlock this Mac"[:120]
+    elif r.subject.bundle_id == "guardian.unpair":
+        title = f"{kid.name} asks to unpair this Mac"[:120]
     else:
         title = f"{kid.name} asks for {subject_label(r.subject)}"[:120]
+    actions = (
+        [PushAction(action="deny", title="Deny")]
+        if r.subject.bundle_id == "guardian.unpair"
+        else [
+            PushAction(action="approve:30", title="Allow 30 min"),
+            PushAction(action="deny", title="Deny"),
+        ]
+    )
     return PushPayload(
         type="access_request",
         title=title,
@@ -60,10 +70,7 @@ def access_request_payload(r: AccessRequest, kid: Kid) -> PushPayload:
         tag=f"request-{r.id}",
         kid_id=kid.id,
         request_id=r.id,
-        actions=[
-            PushAction(action="approve:30", title="Allow 30 min"),
-            PushAction(action="deny", title="Deny"),
-        ],
+        actions=actions,
     )
 
 

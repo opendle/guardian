@@ -19,7 +19,7 @@ from pcserver.db import session_scope
 from pcserver.demo import demo_seed
 from pcserver.state import AppState
 
-from .conftest import LiveServer, add_kid, bearer, group_id, login, pair_device, read_sse
+from .conftest import LiveServer, add_kid, bearer, group_id, login, pair_device, read_sse, set_policy
 
 
 def test_requires_session(client: TestClient) -> None:
@@ -526,6 +526,7 @@ def test_static_spa_and_updates(client: TestClient, st: AppState) -> None:
     r = client.get("/install.sh")
     assert r.status_code == 200 and r.text.startswith("#!/bin/bash")
     assert f"BASE={st.config.public_url}" in r.text
+    assert 'defaults write "$DOMAIN" last_server_url -string "$BASE"' in r.text
     assert client.get("/api/chrome-policy.mobileconfig").status_code == 200
     assert client.get("/updates/../app.db").status_code == 404
     assert client.get("/updates/macos/%2e%2e/%2e%2e/app.db").status_code == 404
@@ -651,3 +652,185 @@ def test_config_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
         "https://pc.example.org",
         True,
     )
+
+
+def test_unpair_request_and_re_pair(
+    parent: TestClient,
+    published: list[tuple[str, str, dict[str, Any]]],
+    pushes: Any,
+    llm: Any,
+) -> None:
+    kid = add_kid(parent)
+    did, tok = pair_device(parent, kid["id"])
+    # Subscribe push so access_request_payload is tested too.
+    parent.post(
+        "/api/push/subscriptions",
+        json={"endpoint": "https://push.test/1", "keys": {"p256dh": "k", "auth": "a"}},
+    )
+    unpair_subj = {"kind": "app", "bundle_id": "guardian.unpair", "app_name": "Unpair Mac"}
+    r = parent.post(
+        "/api/device/v1/access-requests",
+        json={"id": "req-unpair-1", "subject": unpair_subj},
+        headers=bearer(tok),
+    )
+    assert r.status_code == 201
+    assert any("unpair" in p["title"].lower() for p in pushes)
+
+    # Deny keeps the device paired.
+    denied = parent.post("/api/requests/req-unpair-1/deny", json={"reason": "Keep protection on"}).json()
+    assert denied["status"] == "denied" and denied["resolution_reason"] == "Keep protection on"
+    assert parent.get("/api/device/v1/config", headers=bearer(tok)).status_code == 200
+    assert not llm.memory_calls  # system requests do not pollute AI memory
+
+    # New unpair request, then approve.
+    r2 = parent.post(
+        "/api/device/v1/access-requests",
+        json={"id": "req-unpair-2", "subject": unpair_subj},
+        headers=bearer(tok),
+    )
+    assert r2.status_code == 201
+    published.clear()
+    approved = parent.post("/api/requests/req-unpair-2/approve", json={}).json()
+    assert approved["status"] == "approved" and approved["grant"] is None
+    assert (f"device:{did}", "unpaired", {}) in published
+    assert parent.get("/api/device/v1/config", headers=bearer(tok)).status_code == 401
+    dev = parent.get(f"/api/devices/{did}").json()
+    assert dev["status"] == "unpaired" and dev["paired_at"] is not None
+
+    # Generate a new pairing code for the unpaired device: pairing_expires_at is exposed and clears on re-pair.
+    code_res = parent.post(f"/api/devices/{did}/pairing-code").json()
+    assert code_res["code"] and code_res["device"]["pairing_expires_at"] == code_res["expires_at"]
+    dev_waiting = parent.get(f"/api/devices/{did}").json()
+    assert dev_waiting["status"] == "unpaired"
+    assert dev_waiting["pairing_expires_at"] == code_res["expires_at"]
+
+    paired = parent.post(
+        "/api/device/v1/pair",
+        json={"code": code_res["code"], "platform": "macos", "os_version": "15.2", "client_version": "1.0"},
+    )
+    assert paired.status_code == 200
+    dev_after = parent.get(f"/api/devices/{did}").json()
+    assert dev_after["status"] == "online" and dev_after["pairing_expires_at"] is None
+
+
+def test_self_host_is_exempt_from_llm(
+    parent: TestClient, st: AppState, llm: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(st.config, "public_url", "https://guardian.opendle.build")
+    st.invalidate_rules()
+    parent.patch("/api/settings", json={"default_web_action": "llm"})
+    llm.answer = ("block_ask", "Ask a parent.", "Unfamiliar install page.")
+    kid = add_kid(parent)
+    _did, tok = pair_device(parent, kid["id"])
+    r = parent.post(
+        "/api/device/v1/check",
+        json={
+            "subject": {
+                "kind": "web",
+                "url": "https://guardian.opendle.build/install",
+                "title": "Guardian",
+            }
+        },
+        headers=bearer(tok),
+    ).json()
+    assert r["decision"] == "allow" and r["source"] == "rule"
+    assert len(llm.calls) == 0
+
+
+def test_always_allow_always_block_and_ai_memory(parent: TestClient, llm: Any) -> None:
+    set_policy(
+        parent,
+        "Video streaming",
+        schedule=[{"weekdays": 127, "start": "00:00", "end": "00:00", "action": "llm"}],
+    )
+    kid1 = add_kid(parent, name="Alice")
+    kid2 = add_kid(parent, name="Bob")
+    _did, tok = pair_device(parent, kid1["id"])
+    llm.answer = ("block", "Not now.", "Blocked by AI.")
+
+    yt = {
+        "kind": "web",
+        "url": "https://www.youtube.com/watch?v=mr1",
+        "title": "Glitter Bomb - YouTube",
+        "meta": {
+            "site": "youtube",
+            "page": "watch",
+            "video_id": "mr1",
+            "channel_id": "UCY1kMZp36IQSyNx_9h4mpCg",
+            "channel_name": "Mark Rober",
+        },
+    }
+    assert (
+        parent.post("/api/device/v1/check", json={"subject": yt}, headers=bearer(tok)).json()["decision"]
+        == "block"
+    )
+
+    # Kid asks for access; parent clicks Always allow for the channel with a reason (saved to all kids by default).
+    parent.post(
+        "/api/device/v1/access-requests",
+        json={"id": "req-mr", "subject": yt, "message": "Science video"},
+        headers=bearer(tok),
+    )
+    approved = parent.post(
+        "/api/requests/req-mr/approve",
+        json={
+            "always": True,
+            "scope": {"kind": "youtube_channel", "value": "UCY1kMZp36IQSyNx_9h4mpCg"},
+            "reason": "Mark Rober is great science content",
+        },
+    ).json()
+    assert approved["status"] == "approved"
+    assert approved["permanent_action"] == "allow"
+    assert approved["resolution_reason"] == "Mark Rober is great science content"
+    assert approved["grant"] is None
+
+    # Channel is now always allowed, overriding Video streaming's LLM rule!
+    llm.calls.clear()
+    chk = parent.post("/api/device/v1/check", json={"subject": yt}, headers=bearer(tok)).json()
+    assert chk["decision"] == "allow" and chk["source"] == "rule"
+    assert len(llm.calls) == 0
+
+    # Global learned summary was updated.
+    settings = parent.get("/api/settings").json()
+    assert "Mark Rober" in settings["learned_summary"]
+    assert "great science content" in settings["learned_summary"]
+
+    # Another request denied with Always block and saved only to kid1.
+    site = {"kind": "web", "url": "https://brainrot.example/home", "title": "Brainrot"}
+    parent.post(
+        "/api/device/v1/access-requests",
+        json={"id": "req-br", "subject": site},
+        headers=bearer(tok),
+    )
+    denied = parent.post(
+        "/api/requests/req-br/deny",
+        json={
+            "always": True,
+            "scope": {"kind": "domain", "value": "brainrot.example"},
+            "reason": "Too distracting",
+            "remember_all_kids": False,
+            "remember_kid_ids": [kid1["id"]],
+        },
+    ).json()
+    assert denied["status"] == "denied"
+    assert denied["permanent_action"] == "block"
+    assert denied["resolution_reason"] == "Too distracting"
+    assert (
+        parent.post("/api/device/v1/check", json={"subject": site}, headers=bearer(tok)).json()["decision"]
+        == "block"
+    )
+    k1 = parent.get(f"/api/kids/{kid1['id']}").json()
+    k2 = parent.get(f"/api/kids/{kid2['id']}").json()
+    assert "Too distracting" in k1["learned_summary"]
+    assert k2["learned_summary"] == ""
+
+    # Next LLM check receives both global and kid learned_preferences.
+    other_yt = {
+        "kind": "web",
+        "url": "https://www.youtube.com/watch?v=other",
+        "title": "Other - YouTube",
+        "meta": {"site": "youtube", "page": "watch", "video_id": "other", "channel_id": "UCother"},
+    }
+    parent.post("/api/device/v1/check", json={"subject": other_yt}, headers=bearer(tok))
+    assert llm.calls[-1]["learned_preferences"] == settings["learned_summary"]
+    assert llm.calls[-1]["kid"]["learned_preferences"] == k1["learned_summary"]

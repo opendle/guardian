@@ -115,6 +115,8 @@ class RequestEntry(BaseModel):
     message: str | None
     status: Literal["pending", "approved", "denied", "expired"]
     resolved_at: str | None
+    resolution_reason: str | None = None
+    permanent_action: Literal["allow", "block"] | None = None
     grant: GrantOut | None
 
 
@@ -289,6 +291,7 @@ def build_timeline(
             )
         ):
             g = db.get(Grant, r.grant_id) if r.grant_id else None
+            perm = r.permanent_action if r.permanent_action in ("allow", "block") else None
             entries.append(
                 RequestEntry(
                     id=r.id,
@@ -298,6 +301,8 @@ def build_timeline(
                     message=r.message,
                     status=r.status,  # type: ignore[arg-type]
                     resolved_at=ts(r.resolved_at),
+                    resolution_reason=r.resolution_reason,
+                    permanent_action=perm,  # type: ignore[arg-type]
                     grant=grant_out(g) if g else None,
                 )
             )

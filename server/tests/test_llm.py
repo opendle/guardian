@@ -221,3 +221,28 @@ def test_kid_profile_edit_clears_device_caches(
     published.clear()
     parent.patch(f"/api/kids/{kid['id']}", json={"birthdate": "2012-01-01"})
     assert published[-1] == ("device:" + did, "invalidate_cache", {"all": True})
+    published.clear()
+    parent.patch(f"/api/kids/{kid['id']}", json={"learned_summary": "- Approved science channels."})
+    assert published[-1] == ("device:" + did, "invalidate_cache", {"all": True})
+
+
+def test_client_summarize_memory() -> None:
+    seen: list[dict[str, Any]] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(req.content))
+        return httpx.Response(200, json=completion(json.dumps({"summary": "- Allow science videos."})))
+
+    c = LlmClient(
+        "http://llm.test/v1",
+        "k",
+        "m",
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    out = asyncio.run(
+        c.summarize_memory(
+            {"current_summary": "", "event": {"outcome": "approved", "subject": {"label": "Science"}}}
+        )
+    )
+    assert out == "- Allow science videos."
+    assert seen[0]["response_format"]["json_schema"]["name"] == "memory_summary"

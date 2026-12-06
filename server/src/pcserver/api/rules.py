@@ -394,6 +394,7 @@ def delete_policy(
 class SettingsOut(BaseModel):
     timezone: str
     global_instructions: str
+    learned_summary: str
     default_app_action: Action
     default_web_action: Action
     offline_default_action: Decision
@@ -411,6 +412,7 @@ class SettingsOut(BaseModel):
 class SettingsPatch(BaseModel):
     timezone: str | None = None
     global_instructions: str | None = Field(default=None, max_length=8000)
+    learned_summary: str | None = Field(default=None, max_length=8000)
     default_app_action: Action | None = None
     default_web_action: Action | None = None
     offline_default_action: Decision | None = None
@@ -437,6 +439,7 @@ def settings_out(st: AppState, db: Session) -> SettingsOut:
     return SettingsOut(
         timezone=s.timezone,
         global_instructions=s.global_instructions,
+        learned_summary=s.learned_summary or "",
         default_app_action=s.default_app_action,  # type: ignore[arg-type]
         default_web_action=s.default_web_action,  # type: ignore[arg-type]
         offline_default_action=s.offline_default_action,  # type: ignore[arg-type]
@@ -453,7 +456,13 @@ def settings_out(st: AppState, db: Session) -> SettingsOut:
 
 
 DEVICE_CONFIG_FIELDS = {"offline_default_action", "idle_seconds", "extension_missing_seconds"}
-RULE_FIELDS = {"timezone", "default_app_action", "default_web_action", "global_instructions"}
+RULE_FIELDS = {
+    "timezone",
+    "default_app_action",
+    "default_web_action",
+    "global_instructions",
+    "learned_summary",
+}
 
 
 @router.get("/settings", response_model=SettingsOut, tags=["settings"])

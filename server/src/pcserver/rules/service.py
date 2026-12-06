@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import UTC, datetime
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import case, func, literal, select
@@ -13,6 +14,7 @@ from ..db import UTCDateTime
 from ..models import Grant, Group, Matcher, Policy, Segment, Settings, Subject
 from ..subjects import SubjectInfo, info_from_row
 from .engine import (
+    LOOPBACK_HOSTS,
     GrantSpec,
     GroupSpec,
     LimitSpec,
@@ -48,7 +50,17 @@ def watched_processes(db: Session) -> list[tuple[str, str]]:
     return [(n, lab or n) for n, lab in out.items()]
 
 
-def load_rules(db: Session) -> RuleSet:
+def _exempt_self(public_url: str) -> tuple[frozenset[str], frozenset[str]]:
+    if not public_url:
+        return frozenset(), frozenset()
+    p = urlsplit(public_url)
+    origins = frozenset({f"{p.scheme}://{p.netloc}".lower()}) if p.scheme and p.netloc else frozenset()
+    host = (p.hostname or "").lower()
+    hosts = frozenset({host}) if host and host not in LOOPBACK_HOSTS else frozenset()
+    return origins, hosts
+
+
+def load_rules(db: Session, *, public_url: str = "") -> RuleSet:
     st = get_settings(db)
     groups = db.scalars(
         select(Group)
@@ -81,10 +93,19 @@ def load_rules(db: Session) -> RuleSet:
                 )
                 for p in g.policies
             ),
+            seed_key=g.seed_key,
         )
         for g in groups
     )
-    return RuleSet(specs, st.default_app_action, st.default_web_action, st.timezone or "UTC")
+    exempt_origins, exempt_hosts = _exempt_self(public_url)
+    return RuleSet(
+        specs,
+        st.default_app_action,
+        st.default_web_action,
+        st.timezone or "UTC",
+        exempt_origins=exempt_origins,
+        exempt_hosts=exempt_hosts,
+    )
 
 
 def active_grants(db: Session, kid_id: str, now: datetime) -> list[GrantSpec]:
