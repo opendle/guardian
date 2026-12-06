@@ -18,7 +18,7 @@ Conventions: primary keys are UUID strings unless noted. Times are UTC (`*_at`).
 
 ## Kids and devices
 
-**kid**: `id`, `name`, `birthdate` (date), `instructions` (text, to the LLM), `color` (UI accent), `created_at`. Age is computed from `birthdate`; the birthdate never goes to the LLM.
+**kid**: `id`, `name`, `birthdate` (date), `instructions` (text, to the LLM), `learned_summary` (text, evolving AI summary from request decisions for this kid), `color` (UI accent), `created_at`. Age is computed from `birthdate`; the birthdate never goes to the LLM.
 
 **device**: `id`, `kid_id`, `name`, `platform` (`macos`), `token_hash?` (unique), `pairing_code_hash?`, `pairing_expires_at?`, `paired_at?`, `revoked_at?`, `client_version?`, `os_version?`, `hardware_model?`, `extension_version?`, `session_id?` (current app session), `boot_time?`, `last_seen_at?`, `last_state` (JSON, last heartbeat state), `unlocked_until?` (parent unlock code), `created_at`. A new pairing code replaces the old one; pairing sets `token_hash` and clears the code.
 
@@ -50,6 +50,7 @@ Conventions: primary keys are UUID strings unless noted. Times are UTC (`*_at`).
 |---|---|
 | `timezone` | `TZ` env or `UTC` |
 | `global_instructions` | empty |
+| `learned_summary` | empty (evolving AI summary from request decisions for all kids) |
 | `default_app_action` | `allow` |
 | `default_web_action` | `allow` |
 | `offline_default_action` | `challenge` |
@@ -74,7 +75,7 @@ Conventions: primary keys are UUID strings unless noted. Times are UTC (`*_at`).
 
 **challenge_response**: `id` (client UUID), `check_id?`, `device_id`, `kid_id`, `subject_id`, `choice` (`continue|go_back`), `at`.
 
-**access_request**: `id` (client UUID), `kid_id`, `device_id`, `subject_id`, `check_id?`, `message?`, `status` (`pending|approved|denied|expired`), `created_at`, `expires_at`, `resolved_at?`, `resolved_by_adult_id?`, `grant_id?`.
+**access_request**: `id` (client UUID), `kid_id`, `device_id`, `subject_id`, `check_id?`, `message?`, `status` (`pending|approved|denied|expired`), `created_at`, `expires_at`, `resolved_at?`, `resolved_by_adult_id?`, `resolution_reason?` (optional parent reason), `permanent_action?` (`allow|block`), `grant_id?`.
 
 ## Retention
 

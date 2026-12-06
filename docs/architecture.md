@@ -82,10 +82,10 @@ Input: kid, subject (see device protocol), now (in `settings.timezone`). Output:
 
 ### Evaluation
 
-0. Exempt shell app (`com.apple.finder`) → `allow`, source `rule`, TTL 900 s. Stop.
+0. Exempt shell apps (`com.apple.finder`, Guardian itself) and Guardian's own server origin/host (`PUBLIC_URL`) → `allow`, source `rule`, TTL 900 s. Stop.
 1. Active grant matches the subject → `allow`, source `grant`. Stop.
 2. G = groups with a matcher that matches the subject.
-3. A = actions from policies of G that apply to the kid: each schedule entry active now gives its action; each usage limit gives `block` if usage ≥ `block_after`, else `challenge` if usage ≥ `challenge_after`.
+3. A = actions from policies of G that apply to the kid: each schedule entry active now gives its action; each usage limit gives `block` if usage ≥ `block_after`, else `challenge` if usage ≥ `challenge_after`. An active `allow` from `"Always allowed"` (`seed_key = "always_allow"`) wins over category rules, `llm` and defaults unless `"Always blocked"` (`seed_key = "always_block"`) also blocks the subject.
 4. A empty → A = {default action for the subject kind}; source `default`. Otherwise source `rule`.
 5. R = A without `llm`. Order: `block` > `challenge` > `allow`.
    - `block` ∈ R → `block`. The LLM does not run.
@@ -174,6 +174,7 @@ Add one line per architecture decision change: `YYYY-MM-DD: decision (why)`.
 - 2026-12-04: The Mac app is published once, signed and notarized, on GitHub Releases. Self-hosting families do not build it. Servers proxy the official appcast (`MAC_APPCAST_URL`); a local appcast in `$DATA_DIR/updates/macos/` still wins, for own builds. The Mac app needs no change: its feed stays `{server_url}/updates/macos/appcast.xml`.
 - 2026-12-03: The Mac app version is the only version source. The app build stamps `<MARKETING_VERSION>.<build number>` into the bundled extension manifest (a fixed manifest version never updated installed extensions).
 - 2026-12-05: Five AI review statuses (`allow`, `allow_notify`, `challenge`, `block_ask`, `block`). Pending checks and `allow` decisions stay non-blocking (small corner pill/toast only, no full-screen page); LLM timeout returns `allow` with `llm_pending: true` until `invalidate_cache` delivers the verdict. DarkWake heartbeats with `screen: "asleep"` keep devices in `asleep` state and never raise `silent` push alerts.
+- 2026-12-06: Unpairing sends an access request (`guardian.unpair`) instead of unpairing directly; Guardian's own server origin/host is exempt from rules/LLM; permanent request actions (`Always allowed` / `Always blocked`) and evolving LLM request memory (`settings.learned_summary`, `kid.learned_summary`) are stored on the server.
 
 ## Open issues
 

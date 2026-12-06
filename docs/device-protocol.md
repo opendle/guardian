@@ -163,7 +163,7 @@ Request: `{id, check_id?, subject, message?}` (`message` max 300 chars) → `201
 
 `GET /access-requests/{request_id}` → `{request_id, status: "pending"|"approved"|"denied"|"expired", grant?: {ends_at, scope}}`. Use after a stream reconnect for requests still shown as pending.
 
-`grant.scope`: `{kind: "subject"|"app"|"domain"|"youtube_channel"|"group", value, label}`.
+`grant.scope`: `{kind: "subject"|"app"|"domain"|"youtube_channel"|"group"|"unlock"|"unpair", value, label}`. Special system requests use app bundle IDs `guardian.unlock` (full unlock) and `guardian.unpair` (request to unpair this Mac; approving sends `unpaired` and clears the device token).
 
 ## Unlock
 
@@ -230,7 +230,7 @@ Response 200: `{server_time, config_version}`. Updates `device.last_seen_at`; no
 | `wake` | `{}` | `NSWorkspace.didWakeNotification` |
 | `extension_missing` | `{since}` | Chrome frontmost and no extension instance reported a focused window for `extension_missing_seconds` |
 | `extension_ok` | `{version}` | first good extension state after `extension_missing` |
-| `unpair` | `{}` | user unpaired from the menu (needs no parent approval; the parent is notified) |
+| `unpair` | `{}` | legacy client self-unpair (current Mac app requests unpair via `/access-requests` instead) |
 | `relocked` | `{}` | "Lock Now" ended an unlock early (see [Unlock](#unlock)) |
 
 `clean_exit`: the client writes a "running" marker at launch and removes it after sending `stopping`. Marker present at launch → `clean_exit: false`. Same `boot_time` as the previous run + `clean_exit: false` = app killed; different `boot_time` = Mac crashed or lost power. The server shows both, notifies `killed` for both.
@@ -245,3 +245,4 @@ Sparkle feed: `{server_url}/updates/macos/appcast.xml`. No auth.
 - 2026-12-03: app subject `is_browser`; segment `background`; final `open: false` segment version wins (may shrink); stable access request `id` on retries; late `sleep` closes `silent` (mac must act; server done).
 - 2026-12-03: app subject `process` and `process_name` (terminal commands), subject key `app:<bundle_id>/<process>`; config `processes` (server and mac must act).
 - 2026-12-03: `POST /unlock`, event `relocked` (server and mac done).
+- 2026-12-06: unpair requests via `/access-requests` (`bundle_id: "guardian.unpair"`, scope `unpair`); approving sends `request_resolved` + `unpaired` (server, web and mac done).
