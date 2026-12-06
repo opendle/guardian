@@ -72,6 +72,7 @@ public final class SafariRuntime {
     private var nextHeartbeatAt = Date.distantPast
     private var heartbeatInFlight = false
     private var uploading = false
+    private var pendingUpload = false
     private var nextUploadAt = Date.distantPast
     private var uploadBackoff = Backoff.requests
 
@@ -828,15 +829,26 @@ public final class SafariRuntime {
 
     private func kickUpload() {
         nextUploadAt = .distantPast
+        if uploading {
+            pendingUpload = true
+            return
+        }
         uploadIfDue()
     }
 
     private func uploadIfDue() {
         guard !uploading, outbox.count > 0, let api, now() >= nextUploadAt else { return }
         uploading = true
+        pendingUpload = false
         Task { @MainActor [weak self] in
             guard let self else { return }
-            defer { self.uploading = false }
+            defer {
+                self.uploading = false
+                if self.pendingUpload {
+                    self.pendingUpload = false
+                    self.kickUpload()
+                }
+            }
             do {
                 while true {
                     let eventBatch = self.outbox.eventBatch()
