@@ -1,6 +1,7 @@
 // Chrome MV3 service worker entry: wires the Mac app WebSocket connection and Chrome-specific hooks.
 import { ext } from "../shared/browser";
 import { Connection, type AppConfig } from "./connection";
+import { WINDOW_NONE } from "./core";
 import { resolveInstallMode, type InstallMode } from "./install";
 import { startRuntime } from "./runtime";
 
@@ -54,13 +55,16 @@ async function reload(target: string): Promise<void> {
 ext.runtime.onUpdateAvailable?.addListener(() => ext.runtime.reload());
 
 startRuntime({
-  windowTypes: WINDOW_TYPES,
   keepalivePeriodMinutes: 0.5,
   loadMode: async () => {
     const mode = await loadInstallMode();
     return mode ? { failClosed: mode.failClosed } : null;
   },
   loadBrowserVersion: loadChromeVersion,
+  getFocusedWindow: async () => {
+    const win = await ext.windows?.getLastFocused({ windowTypes: WINDOW_TYPES }).catch(() => null);
+    return win?.focused && win.id !== undefined ? win.id : WINDOW_NONE;
+  },
   createTransport: (hooks, getHelloMeta, heartbeat) =>
     new Connection(
       {

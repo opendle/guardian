@@ -28,10 +28,11 @@ export interface HelloMeta {
 }
 
 export interface PlatformAdapter {
-  readonly windowTypes: chrome.windows.WindowType[];
   readonly keepalivePeriodMinutes: number;
+  readonly inferFocusFromTabs?: boolean;
   loadMode(): Promise<RuntimeMode | null>;
   loadBrowserVersion(): Promise<string>;
+  getFocusedWindow(): Promise<number>;
   createTransport(hooks: TransportHooks, getHelloMeta: () => HelloMeta, heartbeat: () => ExtToApp): Transport;
   addFocusListener(listener: (windowId: number) => void): void;
   onReload?(targetVersion: string): Promise<void> | void;
@@ -41,7 +42,7 @@ function snapshot(t: chrome.tabs.Tab): TabSnapshot | null {
   if (t.id === undefined || t.id < 0) return null;
   return {
     id: t.id,
-    windowId: t.windowId,
+    windowId: t.windowId ?? 0,
     url: t.url,
     title: t.title,
     audible: t.audible,
@@ -198,20 +199,21 @@ export function startRuntime(adapter: PlatformAdapter): void {
     managed = true;
     failClosed = mode.failClosed;
     ext.alarms?.create("keepalive", { periodInMinutes: adapter.keepalivePeriodMinutes });
-    const [tabs, win, stored] = await Promise.all([
+    const [tabs, initialFocused, stored] = await Promise.all([
       ext.tabs.query({}),
-      ext.windows?.getLastFocused({ windowTypes: adapter.windowTypes }).catch(() => null) ?? Promise.resolve(null),
+      adapter.getFocusedWindow().catch(() => WINDOW_NONE),
       sessionArea()
         .get("accepted")
         .catch(() => ({})) as Promise<{ accepted?: [string, number][] }>,
     ]);
     [instanceId, browserVersion] = await Promise.all([loadInstanceId(), adapter.loadBrowserVersion()]);
-    const focused = win?.focused && win.id !== undefined ? win.id : WINDOW_NONE;
-    core.init(
-      tabs.map(snapshot).filter((s): s is TabSnapshot => !!s),
-      focused,
-      stored.accepted ?? [],
-    );
+    const snaps = tabs.map(snapshot).filter((s): s is TabSnapshot => !!s);
+    let focused = initialFocused;
+    if (focused === WINDOW_NONE && adapter.inferFocusFromTabs) {
+      const active = snaps.find((s) => s.active && isWebUrl(s.url)) ?? snaps.find((s) => s.active);
+      if (active) focused = active.windowId;
+    }
+    core.init(snaps, focused, stored.accepted ?? []);
     if (failClosed) await markDisconnected();
     void transport.start();
   })();
@@ -219,14 +221,22 @@ export function startRuntime(adapter: PlatformAdapter): void {
   // ---- Browser events (registered synchronously, as MV3 requires) ----
 
   adapter.addFocusListener((windowId) => void initialized.then(() => managed && core.onFocus(windowId)));
-  ext.tabs.onActivated.addListener(
-    ({ tabId, windowId }) => void initialized.then(() => managed && core.onActivated(tabId, windowId)),
-  );
+  ext.tabs.onActivated.addListener(({ tabId, windowId }) => {
+    void initialized.then(() => {
+      if (!managed) return;
+      const wid = windowId ?? 0;
+      if (adapter.inferFocusFromTabs && !core.windowFocused()) core.onFocus(wid);
+      core.onActivated(tabId, wid);
+    });
+  });
   ext.tabs.onUpdated.addListener((_id, change, tab) => {
     void initialized.then(() => {
       if (!managed) return;
       const s = snapshot(tab);
-      if (s) core.onUpdated(s);
+      if (s) {
+        if (adapter.inferFocusFromTabs && s.active && !core.windowFocused()) core.onFocus(s.windowId);
+        core.onUpdated(s);
+      }
       if (change.url && isWebUrl(change.url) && tab.id !== undefined) void sendContent(tab.id, { type: "refresh" }, 0);
     });
   });
@@ -287,9 +297,14 @@ export function startRuntime(adapter: PlatformAdapter): void {
     if ((msg.type === "access_request" || msg.type === "block_choice") && !fromOwnPage) return undefined;
     switch (msg.type) {
       case "page":
-        if (sender.frameId === 0) core.onPage(tab.id, tab.windowId, msg.info, msg.media_playing, msg.visible);
+        if ((sender.frameId ?? 0) === 0) {
+          const wid = tab.windowId ?? 0;
+          if (adapter.inferFocusFromTabs && msg.visible && !core.windowFocused()) core.onFocus(wid);
+          core.onPage(tab.id, wid, msg.info, msg.media_playing, msg.visible);
+        }
         return true;
       case "media":
+        if (adapter.inferFocusFromTabs && msg.visible && !core.windowFocused()) core.onFocus(tab.windowId ?? 0);
         core.onMedia(tab.id, msg.playing, msg.visible);
         return true;
       case "guard?":
