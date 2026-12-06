@@ -319,7 +319,7 @@ function Downloads() {
   const rel = useLatestRelease()
   return (
     <section className="section">
-      <h2>Install on a kid Mac</h2>
+      <h2>Install on a device</h2>
       <div className="list">
         <Link className="row" to="/install">
           <span className="dl-icon">

@@ -45,9 +45,14 @@
 
 .install-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 16px;
   margin-bottom: 28px;
+}
+
+.install-head .seg {
+  margin-left: auto;
 }
 
 .install-mark {

@@ -11,7 +11,7 @@ export const ALERT_TEXT: Record<string, string> = {
   quit: "App quit",
   silent: "Went silent",
   killed: "App was force-quit",
-  extension_missing: "Chrome extension missing",
+  extension_missing: "Extension missing",
   unpaired: "Unpaired",
 }
 

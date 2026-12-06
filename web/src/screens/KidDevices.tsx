@@ -1,19 +1,19 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Check, Copy, KeyRound, Laptop, LockOpen, Pencil, Plus, Trash2 } from "lucide-react"
+import { Check, Copy, KeyRound, Laptop, LockOpen, Pencil, Plus, Tablet, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 import { useLocation } from "react-router"
 import { api, data } from "../api/client"
 import { keys, useDevices } from "../api/queries"
-import type { Device, Pairing } from "../api/types"
+import type { Device, Pairing, Platform } from "../api/types"
 import { formatRelease, isOutdated, type Release } from "../lib/appcast"
 import { ago, clock, minutesLabel, timer } from "../lib/format"
 import { useNow } from "../lib/live"
-import { Empty } from "../ui/controls"
+import { Empty, Segmented } from "../ui/controls"
 import { ALERT_TEXT } from "../ui/Entry"
 import { Sheet } from "../ui/Sheet"
 import { useToast } from "../ui/Toast"
 import { useLatestRelease } from "./Install"
-import { deviceState } from "./status"
+import { deviceState, isIPad, isMac, platformExtensionLabel, platformOsLabel } from "./status"
 
 export function KidDevices({ kidId }: { kidId: string }) {
   const devices = useDevices(kidId)
@@ -112,7 +112,7 @@ function DeviceCard({
   const facts: [string, string | null | undefined][] = [
     ["Last seen", d.last_seen_at ? ago(d.last_seen_at) : null],
     [
-      "Chrome extension",
+      platformExtensionLabel(d),
       d.extension.status === "ok"
         ? (d.extension.version ?? "OK")
         : d.extension.status === "missing"
@@ -120,10 +120,10 @@ function DeviceCard({
           : null,
     ],
     ["App", d.client_version],
-    ["macOS", d.os_version],
+    [platformOsLabel(d), d.os_version],
     ["Model", d.hardware_model],
   ]
-  const outdated = isOutdated(d.client_version, latest)
+  const outdated = isMac(d) && isOutdated(d.client_version, latest)
   const visibleFacts = facts.filter(([, v]) => v)
   return (
     <article
@@ -135,7 +135,7 @@ function DeviceCard({
     >
       <header className="device-head">
         <span className={`device-icon tone-${s.tone}`}>
-          <Laptop size={22} />
+          {isIPad(d) ? <Tablet size={22} /> : <Laptop size={22} />}
         </span>
         <div className="grow">
           <h2>{d.name}</h2>
@@ -184,7 +184,7 @@ function DeviceCard({
 
 const UNLOCK_MINUTES = [15, 30, 60, 120]
 
-/** One-time code: entered in the Mac app menu, it turns off protection on that Mac. */
+/** One-time code: entered on a device, it turns off protection on that device. */
 function UnlockSheet({ kidId, open, onClose }: { kidId: string; open: boolean; onClose: () => void }) {
   const now = useNow()
   const toast = useToast()
@@ -217,7 +217,7 @@ function UnlockSheet({ kidId, open, onClose }: { kidId: string; open: boolean; o
             <span className="pc-value">{out.code.replace(/^(\d{3})(\d{3})$/, "$1 $2")}</span>
             <span className="pc-exp num">{left > 0 ? timer(left) : "Expired"}</span>
           </div>
-          <p className="muted">On the Mac: menu bar icon &gt; Unlock This Mac.</p>
+          <p className="muted">Enter in Guardian on the Mac or iPad.</p>
         </div>
       ) : (
         <div className="unlock-durations" role="group" aria-label="Unlock for">
@@ -244,6 +244,7 @@ function AddDevice({
   onCreated: (p: Pairing) => void
 }) {
   const [name, setName] = useState("")
+  const [platform, setPlatform] = useState<Platform>("macos")
   const [busy, setBusy] = useState(false)
   const qc = useQueryClient()
   const toast = useToast()
@@ -258,12 +259,13 @@ function AddDevice({
             const p = await data(
               api.POST("/api/kids/{kid_id}/devices", {
                 params: { path: { kid_id: kidId } },
-                body: { name: name.trim() },
+                body: { name: name.trim(), platform },
               }),
             )
             qc.setQueryData(keys.device(p.device.id), p.device)
             void qc.invalidateQueries({ queryKey: ["devices"] })
             setName("")
+            setPlatform("macos")
             onCreated(p)
           } catch (err) {
             toast({ text: (err as Error).message, tone: "error" })
@@ -272,6 +274,15 @@ function AddDevice({
           }
         }}
       >
+        <Segmented
+          label="Platform"
+          value={platform}
+          onChange={setPlatform}
+          options={[
+            { value: "macos", label: "Mac" },
+            { value: "ipados", label: "iPad" },
+          ]}
+        />
         <div className="field">
           <label htmlFor="dev-name">Device name</label>
           <input
@@ -279,7 +290,7 @@ function AddDevice({
             className="input big"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="MacBook Air"
+            placeholder={platform === "ipados" ? "iPad" : "MacBook Air"}
             required
           />
         </div>

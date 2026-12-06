@@ -54,7 +54,7 @@ export function SignIn() {
       {a.error && <p className="error-line">{a.error}</p>}
       <Link className="btn ghost auth-install" to="/install">
         <Laptop size={18} />
-        Install on a Mac
+        Install
       </Link>
     </div>
   )

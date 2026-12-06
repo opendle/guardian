@@ -537,7 +537,7 @@ export interface paths {
     put?: never
     /**
      * Create Unlock Code
-     * @description One-time code. Entered in the Mac app menu, it turns off protection on that Mac for `minutes`.
+     * @description One-time code. Entered on a device, it turns off protection on that device for `minutes`.
      */
     post: operations["create_unlock_code_api_kids__kid_id__unlock_codes_post"]
     delete?: never
@@ -1525,6 +1525,12 @@ export interface components {
     DeviceIn: {
       /** Name */
       name: string
+      /**
+       * Platform
+       * @default macos
+       * @enum {string}
+       */
+      platform?: "macos" | "ipados"
     }
     /** DeviceOut */
     DeviceOut: {
@@ -1534,8 +1540,11 @@ export interface components {
       kid_id: string
       /** Name */
       name: string
-      /** Platform */
-      platform: string
+      /**
+       * Platform
+       * @enum {string}
+       */
+      platform: "macos" | "ipados"
       /**
        * Status
        * @enum {string}
@@ -1966,8 +1975,9 @@ export interface components {
       /**
        * Platform
        * @default macos
+       * @enum {string}
        */
-      platform?: string
+      platform?: "macos" | "ipados"
       /** Os Version */
       os_version?: string | null
       /** Client Version */

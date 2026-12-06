@@ -3,6 +3,22 @@ import { clock, since } from "../lib/format"
 
 export type Tone = "ok" | "warn" | "bad" | "idle"
 
+export function isIPad(d: Pick<Device, "platform">): boolean {
+  return d.platform === "ipados"
+}
+
+export function isMac(d: Pick<Device, "platform">): boolean {
+  return d.platform === "macos"
+}
+
+export function platformOsLabel(d: Pick<Device, "platform">): string {
+  return isIPad(d) ? "iPadOS" : "macOS"
+}
+
+export function platformExtensionLabel(d: Pick<Device, "platform">): string {
+  return isIPad(d) ? "Safari extension" : "Chrome extension"
+}
+
 export const STATUS_LABEL: Record<Device["status"], string> = {
   pairing: "Waiting to pair",
   online: "Online",
@@ -25,7 +41,7 @@ const STATUS_TONE: Record<Device["status"], Tone> = {
   revoked: "idle",
 }
 
-/** One device: the worst of app status and Chrome extension. */
+/** One device: the worst of app status and browser extension. */
 export function deviceState(d: Device): { tone: Tone; label: string } {
   const tone = STATUS_TONE[d.status]
   if (d.status === "online" && d.extension.status === "missing")

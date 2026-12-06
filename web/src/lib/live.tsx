@@ -69,21 +69,22 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       void qc.invalidateQueries({ queryKey: ["requests"] })
       if (ev.status !== "pending") return
       void data(api.GET("/api/requests/{request_id}", { params: { path: { request_id: ev.request_id } } }))
-        .then((r) =>
+        .then((r) => {
+          const device = r.device_name || "this device"
           toastRef.current({
             text: (
               <>
                 <b>{r.kid_name}</b>{" "}
                 {r.subject.bundle_id === "guardian.unpair"
-                  ? "asks to unpair this Mac"
+                  ? `asks to unpair ${device}`
                   : r.subject.bundle_id === "guardian.unlock"
-                    ? "asks to unlock this Mac"
+                    ? `asks to unlock ${device}`
                     : `asks for ${subjectTitle(r.subject)}`}
               </>
             ),
             action: { label: "Review", run: () => navRef.current(`/requests/${r.id}`) },
-          }),
-        )
+          })
+        })
         .catch(() => {})
     })
     es.addEventListener("alert", () => {
