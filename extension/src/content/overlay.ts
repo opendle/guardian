@@ -1,5 +1,6 @@
 // In-page guard: pending, challenge and offline states in a closed shadow root.
 // It blocks input to the page and comes back if page scripts remove it.
+import { ext } from "../shared/browser";
 import type { Guard } from "../shared/messages";
 import { FONT_FAMILY, FONT_FILE, ICONS, themeCss } from "../ui/theme";
 
@@ -134,7 +135,7 @@ function loadFont(): void {
   if (fontLoaded) return;
   fontLoaded = true;
   try {
-    const face = new FontFace(FONT_FAMILY, `url("${chrome.runtime.getURL(FONT_FILE)}")`, { weight: "200 1000" });
+    const face = new FontFace(FONT_FAMILY, `url("${ext.runtime.getURL(FONT_FILE)}")`, { weight: "200 1000" });
     document.fonts.add(face);
     void face.load().catch(() => undefined);
   } catch {

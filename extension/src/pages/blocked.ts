@@ -1,5 +1,6 @@
 // blocked.html: block page with "Ask a parent", and the challenge for pages without content scripts.
 import { decodeJson } from "../shared/b64";
+import { ext, sessionArea, sessionAreaName } from "../shared/browser";
 import { displayHost, displayTitle } from "../shared/display";
 import { requestKey, type AccessRequestResult, type BlockPayload, type ToBackground } from "../shared/messages";
 import type { RequestStatus } from "../shared/protocol";
@@ -113,7 +114,7 @@ let expiryTimer: ReturnType<typeof setTimeout> | undefined;
 let draft = "";
 
 function send(msg: ToBackground): Promise<unknown> {
-  return chrome.runtime.sendMessage(msg).catch(() => undefined);
+  return Promise.resolve(ext.runtime.sendMessage(msg)).catch(() => undefined);
 }
 
 function esc(s: string): string {
@@ -133,8 +134,8 @@ async function openOriginal(): Promise<void> {
     location.replace(payload.url);
     return;
   }
-  const tab = await chrome.tabs.getCurrent();
-  if (tab?.id !== undefined) await chrome.tabs.update(tab.id, { url: payload.url });
+  const tab = await ext.tabs.getCurrent().catch(() => undefined);
+  if (tab?.id !== undefined) await ext.tabs.update(tab.id, { url: payload.url }).catch(() => undefined);
 }
 
 function statusHtml(status: RequestStatus | "error"): string {
@@ -293,8 +294,8 @@ function setStatus(status: RequestStatus | "error"): void {
 // Focus rings only after keyboard navigation.
 document.addEventListener("keydown", (e) => e.key === "Tab" && document.documentElement.classList.add("kbd"));
 
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== "session" || !requestId) return;
+ext.storage.onChanged.addListener((changes, area) => {
+  if (area !== sessionAreaName() || !requestId) return;
   const change = changes[requestKey(requestId)];
   if (change?.newValue) setStatus(change.newValue as RequestStatus);
 });
@@ -305,7 +306,9 @@ async function restore(): Promise<void> {
     if (payload?.request_id) {
       requestId = payload.request_id;
       const key = requestKey(requestId);
-      const stored = (await chrome.storage.session.get(key)) as Record<string, RequestStatus | undefined>;
+      const stored = (await sessionArea()
+        .get(key)
+        .catch(() => ({}))) as Record<string, RequestStatus | undefined>;
       const status = stored[key] ?? "pending";
       if (status === "pending" && payload.request_expires_at && Date.parse(payload.request_expires_at) < Date.now()) {
         setStatus("expired");
@@ -320,7 +323,9 @@ async function restore(): Promise<void> {
     const r = JSON.parse(saved) as { request_id: string; expires_at: string };
     requestId = r.request_id;
     const key = requestKey(r.request_id);
-    const stored = (await chrome.storage.session.get(key)) as Record<string, RequestStatus | undefined>;
+    const stored = (await sessionArea()
+      .get(key)
+      .catch(() => ({}))) as Record<string, RequestStatus | undefined>;
     const status = stored[key] ?? "pending";
     if (status === "pending" && Date.parse(r.expires_at) < Date.now()) setStatus("expired");
     else {

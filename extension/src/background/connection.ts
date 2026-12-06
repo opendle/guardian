@@ -1,5 +1,6 @@
 // WebSocket client to the Mac app (docs/extension-protocol.md > Transport).
-import { parseAppMessage, type AppToExt, type ExtToApp, type HelloAck } from "../shared/protocol";
+import { parseAppMessage, type AppToExt, type ExtToApp } from "../shared/protocol";
+import type { Transport, TransportHooks } from "./transport";
 
 export interface AppConfig {
   port: number;
@@ -7,12 +8,9 @@ export interface AppConfig {
   channel?: string;
 }
 
-export interface ConnectionHooks {
+export interface ConnectionHooks extends TransportHooks {
   loadConfig(): Promise<AppConfig | null>;
   hello(id: string, token: string): ExtToApp;
-  onReady(ack: HelloAck): void;
-  onClosed(): void;
-  onMessage(msg: AppToExt): void;
 }
 
 const HELLO_TIMEOUT_MS = 5000;
@@ -21,7 +19,7 @@ const BACKOFF_MS = [500, 1000, 2000, 5000, 10_000];
 
 type Waiter = { resolve: (m: AppToExt) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> };
 
-export class Connection {
+export class Connection implements Transport {
   private ws: WebSocket | null = null;
   private ready = false;
   private connecting = false;

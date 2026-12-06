@@ -8,20 +8,24 @@ TypeScript (strict), esbuild, pnpm, Vitest (+ happy-dom), Playwright (Chromium w
 
 ## Layout
 
-| Path                           | What                                                                                             |
-| ------------------------------ | ------------------------------------------------------------------------------------------------ |
-| `public/`                      | `manifest.json` (fixed `key`), `blocked.html`, icons. Copied as is into `dist/`.                 |
-| `src/background/core.ts`       | Tab tracking and enforcement state machine. No `chrome.*`: unit tests drive it.                  |
-| `src/background/connection.ts` | WebSocket to the Mac app: hello, heartbeat (10 s), reconnect backoff, request/reply.             |
-| `src/background/index.ts`      | Service worker: Chrome events, fail-closed timer, reload, injection into open tabs.              |
-| `src/content/index.ts`         | Content script (all frames). Top frame: metadata, media state, overlay. Sub frames: pause media. |
-| `src/content/extract.ts`       | Pure metadata extractors (generic, OpenGraph, YouTube).                                          |
-| `src/content/youtube-main.ts`  | YouTube main-world script: fresh player and channel data after SPA navigation.                   |
-| `src/content/overlay.ts`       | Pending, challenge and offline overlay (closed shadow root, top layer, re-attach).               |
-| `src/pages/blocked.ts`         | Block page (`blocked.html#<base64url JSON>`): "Ask a parent", live status, challenge fallback.   |
-| `src/ui/theme.ts`              | Shared tokens and components (light/dark) for overlay and block page.                            |
-| `test/unit/`                   | Canonical URL vectors, extractors on `test/fixtures/*.html`, state machine, contract shapes.     |
-| `test/e2e/`                    | Playwright with a fake Mac app (`harness.ts`).                                                   |
+| Path                                  | What                                                                                             |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `public/`                             | `manifest.json` (fixed `key`), `blocked.html`, icons. Copied as is into `dist/`.                 |
+| `src/background/core.ts`              | Tab tracking and enforcement state machine. No `chrome.*`: unit tests drive it.                  |
+| `src/background/transport.ts`         | Shared transport interface for WebSocket (Chrome) and native messaging (Safari).                 |
+| `src/background/connection.ts`        | WebSocket to the Mac app: hello, heartbeat (10 s), reconnect backoff, request/reply.             |
+| `src/background/native-connection.ts` | Safari native bridge: `sendNativeMessage` request/reply + long-poll push loop.                   |
+| `src/background/runtime.ts`           | Shared MV3 background runtime: browser events, fail-closed timer, open-tab injection.            |
+| `src/background/index.ts`             | Chrome service worker entry: WebSocket transport, install mode, update reload.                   |
+| `src/background/index-safari.ts`      | Safari MV3 background entry (iPadOS 17+): native bridge and Safari-safe listeners.               |
+| `src/content/index.ts`                | Content script (all frames). Top frame: metadata, media state, overlay. Sub frames: pause media. |
+| `src/content/extract.ts`              | Pure metadata extractors (generic, OpenGraph, YouTube).                                          |
+| `src/content/youtube-main.ts`         | YouTube main-world script: fresh player and channel data after SPA navigation.                   |
+| `src/content/overlay.ts`              | Pending, challenge and offline overlay (closed shadow root, top layer, re-attach).               |
+| `src/pages/blocked.ts`                | Block page (`blocked.html#<base64url JSON>`): "Ask a parent", live status, challenge fallback.   |
+| `src/ui/theme.ts`                     | Shared tokens and components (light/dark) for overlay and block page.                            |
+| `test/unit/`                          | Canonical URL vectors, extractors on `test/fixtures/*.html`, state machine, contract shapes.     |
+| `test/e2e/`                           | Playwright with a fake Mac app (`harness.ts`).                                                   |
 
 ## Rules
 
@@ -41,19 +45,20 @@ TypeScript (strict), esbuild, pnpm, Vitest (+ happy-dom), Playwright (Chromium w
 
 ## Commands (keep `Makefile` in sync)
 
-| Target             | Does                                                                                                                                                       |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `make setup`       | `pnpm install`                                                                                                                                             |
-| `make dev`         | esbuild watch into `dist/` (inline source maps)                                                                                                            |
-| `make build`       | production `dist/`                                                                                                                                         |
-| `make test`        | Vitest                                                                                                                                                     |
-| `make e2e`         | build, then Playwright with a fake Mac app (about 45 s)                                                                                                    |
-| `make screenshots` | overlay and block page, light and dark, into `out/screenshots/`                                                                                            |
-| `make lint`        | `tsc --noEmit`, ESLint, Prettier check                                                                                                                     |
-| `make fmt`         | Prettier write, ESLint fix                                                                                                                                 |
-| `make package`     | deterministic zip of `dist/` into `out/`                                                                                                                   |
-| `make store`       | Chrome Web Store zip (no `key`, `STORE_VERSION`), store icon, promo tile and 1280×800 screenshots in `out/store/` ([listing](../docs/chrome-web-store.md)) |
-| `make icons`       | render `public/icons/*.png`                                                                                                                                |
-| `make e2e-live`    | real YouTube (network): SPA metadata, challenge over the player                                                                                            |
+| Target              | Does                                                                                                                                                       |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `make setup`        | `pnpm install`                                                                                                                                             |
+| `make dev`          | esbuild watch into `dist/` (inline source maps)                                                                                                            |
+| `make build`        | production Chrome `dist/`                                                                                                                                  |
+| `make build-safari` | production Safari `dist-safari/` (iPadOS 17+)                                                                                                              |
+| `make test`         | Vitest                                                                                                                                                     |
+| `make e2e`          | build, then Playwright with a fake Mac app (about 45 s)                                                                                                    |
+| `make screenshots`  | overlay and block page, light and dark, into `out/screenshots/`                                                                                            |
+| `make lint`         | `tsc --noEmit`, ESLint, Prettier check                                                                                                                     |
+| `make fmt`          | Prettier write, ESLint fix                                                                                                                                 |
+| `make package`      | deterministic zip of `dist/` into `out/`                                                                                                                   |
+| `make store`        | Chrome Web Store zip (no `key`, `STORE_VERSION`), store icon, promo tile and 1280×800 screenshots in `out/store/` ([listing](../docs/chrome-web-store.md)) |
+| `make icons`        | render `public/icons/*.png`                                                                                                                                |
+| `make e2e-live`     | real YouTube (network): SPA metadata, challenge over the player                                                                                            |
 
 Manual test in a real browser: `pnpm exec playwright` Chromium or Chrome for Testing with `--user-data-dir=<temp dir>` and `--load-extension=<copy of dist with config.json>`. Never load it into the developer's own Chrome profile.

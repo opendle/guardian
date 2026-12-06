@@ -126,12 +126,16 @@ const APP_TYPES = new Set([
   "error",
 ]);
 
+export function asAppMessage(value: unknown): AppToExt | null {
+  if (value && typeof value === "object" && APP_TYPES.has((value as { type?: string }).type ?? "")) {
+    return value as AppToExt;
+  }
+  return null;
+}
+
 export function parseAppMessage(text: string): AppToExt | null {
   try {
-    const msg: unknown = JSON.parse(text);
-    if (msg && typeof msg === "object" && APP_TYPES.has((msg as { type?: string }).type ?? "")) {
-      return msg as AppToExt;
-    }
+    return asAppMessage(JSON.parse(text));
   } catch {
     // Ignore malformed frames.
   }

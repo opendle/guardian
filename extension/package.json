@@ -6,6 +6,7 @@
   "packageManager": "pnpm@10.18.3",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:safari": "node scripts/build.mjs --target=safari",
     "dev": "node scripts/build.mjs --watch",
     "test": "vitest run",
     "e2e": "playwright test",

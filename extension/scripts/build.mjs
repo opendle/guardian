@@ -1,26 +1,44 @@
-// Builds the unpacked extension into dist/ (stable path: the Mac app bundles it).
-// Usage: node scripts/build.mjs [--watch]
+// Builds the unpacked extension into dist/ (Chrome) or dist-safari/ (Safari).
+// Usage: node scripts/build.mjs [--target=chrome|safari] [--watch]
 import * as esbuild from "esbuild";
-import { cpSync, mkdirSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildSafariManifest } from "./safari-manifest.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const dist = join(root, "dist");
 const watch = process.argv.includes("--watch");
+const targetArg = process.argv.find((a) => a.startsWith("--target="));
+const target = targetArg ? targetArg.slice("--target=".length) : "chrome";
+
+if (target !== "chrome" && target !== "safari") {
+  console.error(`Unknown --target=${target} (expected chrome or safari)`);
+  process.exit(1);
+}
+
+const isSafari = target === "safari";
+const outDir = join(root, isSafari ? "dist-safari" : "dist");
 
 function copyStatic() {
-  cpSync(join(root, "public"), dist, { recursive: true });
-  mkdirSync(join(dist, "fonts"), { recursive: true });
+  if (isSafari) {
+    cpSync(join(root, "public/blocked.html"), join(outDir, "blocked.html"));
+    cpSync(join(root, "public/icons"), join(outDir, "icons"), { recursive: true });
+    const chromeManifest = JSON.parse(readFileSync(join(root, "public/manifest.json"), "utf8"));
+    const safariManifest = buildSafariManifest(chromeManifest);
+    writeFileSync(join(outDir, "manifest.json"), `${JSON.stringify(safariManifest, null, 2)}\n`);
+  } else {
+    cpSync(join(root, "public"), outDir, { recursive: true });
+  }
+  mkdirSync(join(outDir, "fonts"), { recursive: true });
   cpSync(
     join(root, "node_modules/@fontsource-variable/nunito/files/nunito-latin-wght-normal.woff2"),
-    join(dist, "fonts/nunito.woff2"),
+    join(outDir, "fonts/nunito.woff2"),
   );
 }
 
 const common = {
   bundle: true,
-  target: "chrome120",
+  target: isSafari ? "safari17" : "chrome120",
   charset: "utf8",
   legalComments: "none",
   logLevel: watch ? "info" : "warning",
@@ -28,14 +46,17 @@ const common = {
 };
 
 const builds = [
-  { entryPoints: { background: "src/background/index.ts" }, format: "esm" },
+  {
+    entryPoints: { background: isSafari ? "src/background/index-safari.ts" : "src/background/index.ts" },
+    format: isSafari ? "iife" : "esm",
+  },
   { entryPoints: { content: "src/content/index.ts" }, format: "iife" },
   { entryPoints: { "youtube-main": "src/content/youtube-main.ts" }, format: "iife" },
   { entryPoints: { blocked: "src/pages/blocked.ts" }, format: "iife" },
-].map((b) => ({ ...common, ...b, absWorkingDir: root, outdir: dist }));
+].map((b) => ({ ...common, ...b, absWorkingDir: root, outdir: outDir }));
 
-rmSync(dist, { recursive: true, force: true });
-mkdirSync(dist, { recursive: true });
+rmSync(outDir, { recursive: true, force: true });
+mkdirSync(outDir, { recursive: true });
 copyStatic();
 
 if (watch) {

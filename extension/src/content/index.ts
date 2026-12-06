@@ -1,5 +1,6 @@
 // Content script (all frames). Top frame: page metadata, media state, guard overlay.
 // Sub frames: only pause media while a guard is shown.
+import { ext } from "../shared/browser";
 import type { Guard, ToBackground, ToContent } from "../shared/messages";
 import { extractPage, isYouTubeHost, type YouTubeLive } from "./extract";
 import { Overlay } from "./overlay";
@@ -9,7 +10,7 @@ const isTop = window === window.top;
 
 function send(msg: ToBackground): Promise<unknown> {
   try {
-    return chrome.runtime.sendMessage(msg).catch(() => undefined);
+    return Promise.resolve(ext.runtime.sendMessage(msg)).catch(() => undefined);
   } catch {
     // Extension context invalidated (extension reloaded): stop this instance.
     dispose();
@@ -39,10 +40,10 @@ function startFrame(): void {
     guarded = msg.guard.mode === "challenge" || msg.guard.mode === "offline";
     if (guarded) for (const m of Array.from(document.querySelectorAll<HTMLMediaElement>("video, audio"))) m.pause();
   };
-  chrome.runtime.onMessage.addListener(onMsg);
+  ext.runtime.onMessage.addListener(onMsg);
   disposers.push(() => {
     document.removeEventListener("play", onPlay, true);
-    chrome.runtime.onMessage.removeListener(onMsg);
+    ext.runtime.onMessage.removeListener(onMsg);
   });
 }
 
@@ -178,7 +179,7 @@ function startTop(): void {
         return;
     }
   };
-  chrome.runtime.onMessage.addListener(onMsg);
+  ext.runtime.onMessage.addListener(onMsg);
 
   void send({ type: "guard?" }).then((g) => {
     if (g && typeof g === "object" && "mode" in g) applyGuard(g as Guard);
@@ -188,7 +189,7 @@ function startTop(): void {
     clearInterval(poll);
     clearInterval(ytPoll);
     clearTimeout(reportTimer);
-    chrome.runtime.onMessage.removeListener(onMsg);
+    ext.runtime.onMessage.removeListener(onMsg);
     document.removeEventListener("pc-yt-data", onYtData);
     for (const t of mediaEvents) document.removeEventListener(t, onMedia, true);
     document.removeEventListener("visibilitychange", onMedia);

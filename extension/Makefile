@@ -1,7 +1,7 @@
 # extension tasks. The root Makefile calls setup, dev, test, lint, fmt, build.
 # Output: dist/ (unpacked extension, stable path: the Mac app bundles it).
 
-.PHONY: setup dev test e2e lint fmt build package store icons clean screenshots e2e-live
+.PHONY: setup dev test e2e lint fmt build build-safari package store icons clean screenshots e2e-live
 
 VERSION := $(shell node -p "require('./public/manifest.json').version")
 
@@ -29,6 +29,9 @@ fmt:
 build:
 	node scripts/build.mjs
 
+build-safari:
+	node scripts/build.mjs --target=safari
+
 # Zip of dist/ with fixed timestamps (same input, same bytes).
 # Chrome Web Store upload: zip without "key", version STORE_VERSION; 1280×800 screenshots from `make screenshots`.
 store: build
@@ -51,7 +54,7 @@ icons:
 	node scripts/icons.mjs
 
 clean:
-	rm -rf dist out test-results playwright-report .e2e
+	rm -rf dist dist-safari out test-results playwright-report .e2e
 
 # Design review screenshots (light and dark) into out/screenshots/.
 screenshots: build
