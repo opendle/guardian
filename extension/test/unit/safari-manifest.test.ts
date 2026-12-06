@@ -17,6 +17,7 @@ describe("buildSafariManifest", () => {
     expect(safari.version).toBe("1.0.0");
     expect(safari.key).toBeUndefined();
     expect(safari.minimum_chrome_version).toBeUndefined();
+    expect(safari.description).toBe("Applies family screen-time rules in Safari, connected to Guardian.");
     expect(safari.background).toEqual({ scripts: ["background.js"], persistent: false });
     expect(safari.permissions).toEqual(["tabs", "storage", "alarms", "scripting", "nativeMessaging"]);
     expect(safari.host_permissions).toEqual(chromeManifest.host_permissions);
