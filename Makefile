@@ -1,7 +1,7 @@
 # Root tasks. Each target delegates to the component Makefiles.
 # Do not put component logic here: edit <component>/Makefile instead.
 
-COMPONENTS := server web extension macos site
+COMPONENTS := server web extension macos ipados site
 .DEFAULT_GOAL := help
 
 .PHONY: help setup dev server-dev web-dev test lint fmt build docker docker-up docker-down openapi check-secrets e2e-stack \
@@ -11,7 +11,7 @@ help:
 	@echo "make setup          install hooks and all component deps"
 	@echo "make dev            server :8787 + web :5173"
 	@echo "make test|lint|fmt|build   run on all components"
-	@echo "make <component>-<target>  one component (server, web, extension, macos, site)"
+	@echo "make <component>-<target>  one component (server, web, extension, macos, ipados, site)"
 	@echo "make openapi        export server/openapi.json, regenerate web types"
 	@echo "make docker         build the Docker image"
 	@echo "make docker-up|docker-down   run the image with deploy/docker-compose.yml"

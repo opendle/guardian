@@ -10,7 +10,8 @@ Self-hosted parental control: server + parent PWA (Docker), macOS menu-bar agent
 | `deploy/` | Dockerfile, docker-compose, `.env.example` | server | [deploy/AGENTS.md](deploy/AGENTS.md) |
 | `web/` | Parent PWA (React, Vite) | web | [web/AGENTS.md](web/AGENTS.md) |
 | `macos/` | Mac menu-bar agent (SwiftUI, XcodeGen, Sparkle) | mac | [macos/AGENTS.md](macos/AGENTS.md) |
-| `extension/` | Chrome MV3 extension | extension | [extension/AGENTS.md](extension/AGENTS.md) |
+| `ipados/` | iPadOS companion app + Safari Web Extension (SwiftUI, XcodeGen) | ipados | [ipados/AGENTS.md](ipados/AGENTS.md) |
+| `extension/` | Chrome MV3 and Safari Web Extension | extension | [extension/AGENTS.md](extension/AGENTS.md) |
 | `e2e/` | Full-stack test: Docker image, web UI, dev Mac app, extension | shared | [e2e/AGENTS.md](e2e/AGENTS.md) |
 | `site/` | Public website guardian.opendle.com (Hugo, nginx image) | site | [site/AGENTS.md](site/AGENTS.md) |
 | `docs/` | Spec, architecture, protocols, data model, [self-hosting guide](docs/guide/README.md) (published on the site) | shared | |
@@ -32,7 +33,7 @@ Root `Makefile` delegates to `<component>/Makefile`. Targets every component kee
 make setup            # git hooks + all deps
 make dev              # server :8787 + web :5173
 make test | lint | fmt | build
-make server-test      # one component: <server|web|extension|macos|site>-<setup|test|lint|build>
+make server-test      # one component: <server|web|extension|macos|ipados|site>-<setup|test|lint|build>
 make openapi          # export server/openapi.json, regenerate web types
 make docker           # build the image; make docker-up / docker-down
 make e2e-stack        # full stack: image + web UI + dev Mac app + extension (skill full-stack-e2e)

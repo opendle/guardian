@@ -29,7 +29,8 @@ Product requirements: [spec.md](spec.md). Contracts: [device-protocol.md](device
 | `deploy/` | Dockerfile, docker-compose, `.env.example` | server |
 | `web/` | React, Vite, TypeScript, PWA (manifest + service worker), `openapi-typescript`, Vitest, Playwright, pnpm | web |
 | `macos/` | Swift 6, SwiftUI, XcodeGen (`project.yml`), Sparkle 2, Network.framework | mac |
-| `extension/` | Chrome MV3, TypeScript, esbuild, Vitest, Playwright (Chromium), pnpm | extension |
+| `ipados/` | Swift 6, SwiftUI, XcodeGen (`project.yml`), Safari Web Extension, shares `macos/PCKit` | ipados |
+| `extension/` | Chrome MV3 + Safari MV3 (`dist-safari/`), TypeScript, esbuild, Vitest, Playwright (Chromium), pnpm | extension |
 | `docs/`, `contracts/` | Shared contracts | all (see AGENTS.md) |
 
 `web/` and `extension/` have separate lockfiles on purpose (no root pnpm workspace): parallel agents never edit the same lockfile.
@@ -157,6 +158,13 @@ Server-side alert kinds (one open alert per device and kind; push to parents on 
 - Decision cache expiry uses a monotonic clock (wall time at launch + `CLOCK_MONOTONIC`). A clock change also clears fresh entries. After a load from disk, no entry stays fresh more than `max_ttl_seconds`.
 - Dev safety: dev builds never register the LaunchAgent and enforce only on bundle IDs in `PC_DEV_ENFORCE` (default `com.apple.TextEdit`) and in Chrome for Testing profiles. They never install anything into the developer's Chrome.
 
+## iPadOS app
+
+- Companion SwiftUI app (`ipados/Guardian/`) + Safari Web Extension (`ipados/SafariExtension/`) + shared framework (`ipados/GuardianShared/`), reusing `macos/PCKit` for protocol models, decision cache, segments, outbox, unlock state, API client and SSE stream.
+- Native bridge: the Safari extension (`extension/dist-safari/`) talks to `SafariWebExtensionHandler` via `sendNativeMessage` (request/reply + 20 s long-poll `poll` for server pushes). Credentials stay in Keychain / App Group (`group.io.github.tubededentifrice.ParentalControl[.dev]`).
+- Background suspension: iPadOS suspends background execution when Safari is inactive. The server uses device capabilities (`heartbeat_liveness = false`) so `ipados` devices never raise `silent` alerts and show as `asleep` when inactive.
+- Native app blocking uses Apple's built-in Screen Time for now (Option A). `GuardianShared` (`ShieldPolicyStore`, App Group container, Darwin notifications) and server capability / `publish_device` seams prepare for Option B (`FamilyControls` + `ManagedSettings` + `DeviceActivity` + APNs).
+
 ## Decisions log
 
 Add one line per architecture decision change: `YYYY-MM-DD: decision (why)`.
@@ -175,6 +183,7 @@ Add one line per architecture decision change: `YYYY-MM-DD: decision (why)`.
 - 2026-12-03: The Mac app version is the only version source. The app build stamps `<MARKETING_VERSION>.<build number>` into the bundled extension manifest (a fixed manifest version never updated installed extensions).
 - 2026-12-05: Five AI review statuses (`allow`, `allow_notify`, `challenge`, `block_ask`, `block`). Pending checks and `allow` decisions stay non-blocking (small corner pill/toast only, no full-screen page); LLM timeout returns `allow` with `llm_pending: true` until `invalidate_cache` delivers the verdict. DarkWake heartbeats with `screen: "asleep"` keep devices in `asleep` state and never raise `silent` push alerts.
 - 2026-12-06: Unpairing sends an access request (`guardian.unpair`) instead of unpairing directly; Guardian's own server origin/host is exempt from rules/LLM; permanent request actions (`Always allowed` / `Always blocked`) and evolving LLM request memory (`settings.learned_summary`, `kid.learned_summary`) are stored on the server.
+- 2026-12-06: iPadOS Option A uses a SwiftUI companion app + Safari Web Extension (`ipados/` + `extension/dist-safari/`) over `sendNativeMessage` + long-poll backed by shared `PCKit`; server device liveness is capability-driven (`heartbeat_liveness = false` for `ipados`, no `silent` alerts). `GuardianShared` (`ShieldPolicyStore`, App Group, Darwin notifications) and server `publish_device` seams prepare for Option B (`FamilyControls` shields + APNs).
 
 ## Open issues
 

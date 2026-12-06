@@ -22,18 +22,22 @@ server/.data/
 # Node (web, extension)
 node_modules/
 dist/
+dist-safari/
 coverage/
 playwright-report/
 test-results/
 *.tsbuildinfo
 
-# macOS app
+# macOS / iPadOS apps
 macos/*.xcodeproj/
 macos/build/
+ipados/*.xcodeproj/
+ipados/build/
 DerivedData/
 xcuserdata/
 *.xcuserstate
 macos/Config/Local.xcconfig
+ipados/Config/Local.xcconfig
 
 # Deploy
 deploy/data/
