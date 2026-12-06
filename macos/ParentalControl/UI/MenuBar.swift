@@ -56,7 +56,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
                 add("Check for Updates…") { $0.checkForUpdates() }
             }
             menu.addItem(.separator())
-            add("Unpair…") { $0.confirmUnpair() }
+            add("Unpair…") { $0.showUnpair() }
         } else {
             if app.canCheckForUpdates {
                 add("Check for Updates…") { $0.checkForUpdates() }

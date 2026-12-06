@@ -55,6 +55,8 @@
                         $0.error = "Wrong or expired code."
                     }
                 ),
+                ("unpair", .unpair, { _ in }),
+                ("unpair-waiting", .unpair, { $0.unpairRequest = .waiting }),
             ]
             for (name, step, configure) in setups {
                 let m = SetupModel()

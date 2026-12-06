@@ -73,10 +73,13 @@ final class Agent {
 
     static let unlockBundleID = "guardian.unlock"
     static let unlockSubject = Subject.app(bundleID: unlockBundleID, name: "Full Unlock")
+    static let unpairBundleID = "guardian.unpair"
+    static let unpairSubject = Subject.app(bundleID: unpairBundleID, name: "Unpair Mac")
 
     var onUnpaired: (() -> Void)?
     var onStateChange: (() -> Void)?
     var onUnlockRequestChanged: ((AccessRequestState) -> Void)?
+    var onUnpairRequestChanged: ((AccessRequestState) -> Void)?
     private var stopHint = StopReasonHint()
 
     /// A notice that the app will exit soon for this reason (power off, update).
@@ -200,12 +203,13 @@ final class Agent {
 
     // MARK: Pairing
 
-    func unpairByUser() async {
-        if let api {
-            let e = DeviceEvent(type: .unpair, at: Date(), sessionID: lifecycle.sessionID)
-            _ = try? await api.events(EventsRequest(sentAt: Date(), events: [e]), timeout: 3)
-        }
-        resetPairing()
+    func requestUnpair(id: String) async throws -> AccessRequestCreated {
+        guard let api else { throw APIError.transport("not paired") }
+        let req = AccessRequestCreate(id: id, checkID: nil, subject: Self.unpairSubject, message: nil)
+        let r = try await api.createAccessRequest(req)
+        requests[Self.unpairSubject.key] = AccessRequestInfo(
+            requestID: r.requestID, subjectKey: Self.unpairSubject.key, phase: phase(r.status))
+        return r
     }
 
     private func handleUnpaired() {
@@ -683,6 +687,21 @@ final class Agent {
                 Log.info("unlocked by parent request for \(minutes) min")
             }
             onUnlockRequestChanged?(status.status)
+            return
+        }
+        let isUnpair =
+            status.grant?.scope.kind == "unpair"
+            || requests[Self.unpairSubject.key]?.requestID == status.requestID
+        if isUnpair {
+            if let existing = requests[Self.unpairSubject.key] {
+                var info = existing
+                info.phase = phase(status.status)
+                requests[Self.unpairSubject.key] = info
+            }
+            onUnpairRequestChanged?(status.status)
+            if status.status == .approved {
+                handleUnpaired()
+            }
             return
         }
         guard let (key, found) = requests.first(where: { $0.value.requestID == status.requestID }) else { return }

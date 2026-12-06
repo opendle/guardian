@@ -4,7 +4,7 @@ import SwiftUI
 
 @MainActor
 final class SetupModel: ObservableObject {
-    enum Step { case pair, paired, chrome, unlock }
+    enum Step { case pair, paired, chrome, unlock, unpair }
     enum ChromeInstallMode: Hashable { case profile, store }
 
     @Published var step: Step = .pair
@@ -17,6 +17,7 @@ final class SetupModel: ObservableObject {
     @Published var extensionConnected = false
     @Published var unlockCode = ""
     @Published var unlockRequest: RequestPhase = .idle
+    @Published var unpairRequest: RequestPhase = .idle
 
     var onPair: ((URL, String) -> Void)?
     var onDownloadProfile: (() -> Void)?
@@ -25,6 +26,7 @@ final class SetupModel: ObservableObject {
     var onDone: (() -> Void)?
     var onUnlock: ((String) -> Void)?
     var onRequestUnlock: (() -> Void)?
+    var onRequestUnpair: (() -> Void)?
 
     var canUnlock: Bool { !busy && String.normalizedUnlockCode(unlockCode).count == 6 }
 
@@ -57,6 +59,7 @@ struct SetupRoot: View {
             case .paired: PairedView(model: model)
             case .chrome: ChromeView(model: model)
             case .unlock: UnlockView(model: model)
+            case .unpair: UnpairView(model: model)
             }
         }
         .frame(width: 450)
@@ -159,7 +162,7 @@ private struct UnlockView: View {
                 .disabled(!model.canUnlock)
             }
             if model.unlockRequest != .idle {
-                UnlockRequestStatus(phase: model.unlockRequest) { model.onRequestUnlock?() }
+                RequestStatusPill(phase: model.unlockRequest) { model.onRequestUnlock?() }
             }
         }
         .padding(36)
@@ -168,7 +171,26 @@ private struct UnlockView: View {
     }
 }
 
-private struct UnlockRequestStatus: View {
+private struct UnpairView: View {
+    @ObservedObject var model: SetupModel
+
+    var body: some View {
+        VStack(spacing: 24) {
+            Hero(symbol: "shield.slash.fill", tint: Theme.warm, title: "Unpair This Mac")
+            if model.unpairRequest == .idle {
+                Button("Ask a parent") { model.onRequestUnpair?() }
+                    .buttonStyle(PillButtonStyle(kind: .primary, minWidth: 160))
+                    .keyboardShortcut(.defaultAction)
+            } else {
+                RequestStatusPill(phase: model.unpairRequest) { model.onRequestUnpair?() }
+            }
+        }
+        .padding(36)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.unpairRequest)
+    }
+}
+
+private struct RequestStatusPill: View {
     let phase: RequestPhase
     let onRetry: () -> Void
 

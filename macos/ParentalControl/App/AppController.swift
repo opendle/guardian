@@ -19,6 +19,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var signalSources: [DispatchSourceSignal] = []
     private var terminating = false
     private var unlockRequestClientID: String?
+    private var unpairRequestClientID: String?
 
     static func main() {
         let app = NSApplication.shared
@@ -78,6 +79,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         agent.onUnpaired = { [weak self] in self?.showPairing() }
         agent.onStateChange = { [weak self] in self?.stateChanged() }
         agent.onUnlockRequestChanged = { [weak self] s in self?.handleUnlockRequestStatus(s) }
+        agent.onUnpairRequestChanged = { [weak self] s in self?.handleUnpairRequestStatus(s) }
         updater.willInstall = { [weak self] in self?.agent.noteStopReason(.update) }
         agent.startExtensionServer()
         menuBar = MenuBar(app: self)
@@ -187,12 +189,18 @@ final class AppController: NSObject, NSApplicationDelegate {
         m.onDone = { [weak self] in self?.setup.close() }
         m.onUnlock = { [weak self] code in self?.unlock(code: code) }
         m.onRequestUnlock = { [weak self] in self?.requestFullUnlock() }
+        m.onRequestUnpair = { [weak self] in self?.requestUnpair() }
     }
 
     func showPairing() {
         setup.model.busy = false
+        if setup.model.server.isEmpty, let last = PairingStore.lastServerURL {
+            setup.model.server = last
+        }
         setup.model.code = ""
         setup.model.error = nil
+        unpairRequestClientID = nil
+        setup.model.unpairRequest = .idle
         setup.show(.pair)
     }
 
@@ -336,14 +344,37 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
     }
 
-    func confirmUnpair() {
-        let alert = NSAlert()
-        alert.messageText = "Unpair this Mac?"
-        alert.addButton(withTitle: "Unpair")
-        alert.addButton(withTitle: "Cancel")
-        alert.buttons.first?.hasDestructiveAction = true
-        NSApp.activate()
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        Task { await agent.unpairByUser() }
+    func showUnpair() {
+        setup.model.error = nil
+        if setup.model.unpairRequest != .waiting {
+            unpairRequestClientID = nil
+            setup.model.unpairRequest = .idle
+        }
+        setup.show(.unpair)
+    }
+
+    private func requestUnpair() {
+        let id = unpairRequestClientID ?? UUID().uuidString.lowercased()
+        unpairRequestClientID = id
+        setup.model.error = nil
+        setup.model.unpairRequest = .sending
+        Task {
+            do {
+                let r = try await agent.requestUnpair(id: id)
+                unpairRequestClientID = nil
+                handleUnpairRequestStatus(r.status)
+            } catch {
+                setup.model.unpairRequest = .failed
+            }
+        }
+    }
+
+    private func handleUnpairRequestStatus(_ status: AccessRequestState) {
+        switch status {
+        case .pending: setup.model.unpairRequest = .waiting
+        case .approved: setup.model.unpairRequest = .approved
+        case .denied: setup.model.unpairRequest = .denied
+        case .expired: setup.model.unpairRequest = .expired
+        }
     }
 }
