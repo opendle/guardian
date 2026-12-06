@@ -115,9 +115,13 @@ public final class SafariRuntime {
         config = configStore.load()
         unlock = unlockStore.load()
         var loadedOutbox = outboxStore.load() ?? Outbox()
+        let beforePrune = loadedOutbox
         loadedOutbox.closeOrphanSegments()
         loadedOutbox.prune(now: now())
         outbox = loadedOutbox
+        if loadedOutbox != beforePrune {
+            outboxStore.save(loadedOutbox)
+        }
         applyTiming()
 
         decisions.onUnpaired = { [weak self] in self?.handleUnpaired() }
@@ -657,13 +661,22 @@ public final class SafariRuntime {
         pushEvent(.recheck(subjectKeys: nil, all: true))
     }
 
+    private func validSubject(_ subject: Subject?) -> Subject? {
+        guard let subject else { return nil }
+        switch subject.kind {
+        case .web: return (subject.url ?? "").isEmpty ? nil : subject
+        case .app: return (subject.bundleID ?? "").isEmpty ? nil : subject
+        }
+    }
+
     private func recordSafariStatus() {
+        let activeKey = windowFocused ? validSubject(activeTab?.subject)?.key : nil
         let status = SafariExtensionStatus(
             extensionVersion: lastExtensionVersion ?? extensionVersion,
             instanceID: lastInstanceID,
             lastSeenAt: now(),
             windowFocused: windowFocused,
-            activeSubjectKey: windowFocused ? activeTab?.subject.key : nil)
+            activeSubjectKey: activeKey)
         safariStatusStore.save(status)
     }
 
@@ -749,8 +762,8 @@ public final class SafariRuntime {
             closeOpenSegments(at: timestamp)
             return
         }
-        let activeSubject = windowFocused ? activeTab?.subject : nil
-        let activeMedia = windowFocused ? (activeTab?.mediaPlaying ?? false) : false
+        let activeSubject = windowFocused ? validSubject(activeTab?.subject) : nil
+        let activeMedia = activeSubject != nil ? (activeTab?.mediaPlaying ?? false) : false
         var added = false
         for seg in segments.update(subject: activeSubject, now: timestamp, endAt: timestamp, mediaPlaying: activeMedia)
         {
@@ -791,11 +804,14 @@ public final class SafariRuntime {
     private func currentBackgroundSubjects(excluding activeKey: String?) -> [Subject] {
         var seen: Set<String> = activeKey.map { [$0] } ?? []
         var list: [Subject] = []
-        for tab in mediaTabs where seen.insert(tab.subject.key).inserted {
-            list.append(tab.subject)
+        for tab in mediaTabs {
+            guard let subject = validSubject(tab.subject), seen.insert(subject.key).inserted else { continue }
+            list.append(subject)
         }
-        if !windowFocused, let tab = activeTab, tab.mediaPlaying, seen.insert(tab.subject.key).inserted {
-            list.append(tab.subject)
+        if !windowFocused, let tab = activeTab, tab.mediaPlaying, let subject = validSubject(tab.subject),
+            seen.insert(subject.key).inserted
+        {
+            list.append(subject)
         }
         return list
     }
@@ -885,7 +901,7 @@ public final class SafariRuntime {
         guard let api, !heartbeatInFlight, current >= nextHeartbeatAt else { return }
         heartbeatInFlight = true
         nextHeartbeatAt = current + timing.heartbeatSeconds
-        let subjectKey = isUnlocked ? nil : (windowFocused ? activeTab?.subject.key : nil)
+        let subjectKey = isUnlocked ? nil : (windowFocused ? validSubject(activeTab?.subject)?.key : nil)
         let req = HeartbeatRequest(
             sentAt: current,
             sessionID: sessionID,

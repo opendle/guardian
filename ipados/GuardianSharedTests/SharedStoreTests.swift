@@ -124,4 +124,16 @@ final class SharedStoreTests: XCTestCase {
         XCTAssertEqual(reply["reply_to"] as? String, "req-1")
         XCTAssertEqual((withReply["events"] as? [Any])?.count, 0)
     }
+
+    func testOutboxPrunesEmptyURLWebSegments() {
+        var outbox = Outbox()
+        let now = Date()
+        outbox.add(UsageSegment(id: "bad", subject: .web(url: "", title: ""), startedAt: now, endedAt: now, open: true))
+        outbox.add(
+            UsageSegment(
+                id: "ok", subject: .web(url: "https://example.com/", title: "Example"), startedAt: now, endedAt: now,
+                open: true))
+        outbox.prune(now: now)
+        XCTAssertEqual(outbox.segmentBatch().map(\.value.id), ["ok"])
+    }
 }
