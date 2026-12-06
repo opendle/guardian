@@ -1,6 +1,6 @@
 # Device protocol v1
 
-Contract between a paired device (Mac app today, maybe iPad later) and the server. Platform-neutral. Example payloads: [`contracts/device/v1/`](../contracts/device/v1). Change procedure: `.claude/skills/api-contract-change`.
+Contract between a paired device (Mac app or iPad app) and the server. Platform-neutral. Example payloads: [`contracts/device/v1/`](../contracts/device/v1). Change procedure: `.claude/skills/api-contract-change`.
 
 ## Conventions
 
@@ -69,11 +69,15 @@ Test vectors: `contracts/url-canonicalization.json`.
 
 `POST /pair` (no auth). Codes: 8 chars from `23456789ABCDEFGHJKMNPQRSTVWXYZ`, shown as `XXXX-XXXX`; input is case-insensitive and ignores `-` and spaces; valid 15 min; single use. Rate limit: 10 failed attempts per IP per 10 min.
 
-Request: `{code, platform: "macos", os_version, client_version, hardware_model?}`
+Request: `{code, platform: "macos"|"ipados", os_version, client_version, hardware_model?}`
 Response 200: `{device_id, device_token, device_name, kid: {id, name}, server_time}`
 Errors: `404 code_invalid` (unknown, used or expired).
 
 The client stores `server_url`, `device_id`, `device_token` (Keychain). One pairing per app install; a new pairing replaces the old one.
+
+Platform behavior:
+- `macos`: continuous heartbeat and lifecycle events (`started`, `stopping`, `sleep`, `wake`, `extension_missing`, `extension_ok`). Missing heartbeats open a `silent` alert.
+- `ipados`: iPadOS suspends background execution when Safari or the app is not active. The server does not open `silent` alerts when heartbeats stop; the device shows as `asleep` after `silent_after_minutes`. Option B (future) may add `capabilities` on `/pair` and a push token route for native app shields.
 
 ## Config
 
@@ -247,3 +251,4 @@ Sparkle feed: `{server_url}/updates/macos/appcast.xml`. No auth.
 - 2026-12-03: `POST /unlock`, event `relocked` (server and mac done).
 - 2026-12-06: unpair requests via `/access-requests` (`bundle_id: "guardian.unpair"`, scope `unpair`); approving sends `request_resolved` + `unpaired` (server, web and mac done).
 - 2026-12-06: app segments split on `window_title` change; the server stores and shows `window_title` per segment (server and mac done).
+- 2026-12-06: `platform` adds `"ipados"` (`pair-ipados.json`); `ipados` devices do not open `silent` alerts when suspended (server, web, mac, ipados must act).
