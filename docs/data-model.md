@@ -34,6 +34,8 @@ Conventions: primary keys are UUID strings unless noted. Times are UTC (`*_at`).
 
 **matcher**: `id`, `group_id`, `kind` (`app|domain|url_prefix|url_pattern|youtube_channel|browser|process`), `value` (`*` for `browser`; lowercase executable name for `process`), `label?` (display name, for example the channel name). Unique (`group_id`, `kind`, `value`).
 
+**ignored_item**: `kind`, `value` (PK together, same values as a matcher), `label?`, `ignored_at`. Hidden from the "Not in any group" list. Adding the same matcher to a group deletes the row.
+
 **policy**: `id`, `group_id`, `all_kids` (bool), `enabled` (bool), `created_at`.
 
 **policy_kid**: (`policy_id`, `kid_id`) PK. Used when `all_kids = false`.
