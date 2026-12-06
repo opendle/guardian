@@ -1,0 +1,130 @@
+name: Guardian
+options:
+  bundleIdPrefix: io.github.tubededentifrice
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+configFiles:
+  Debug: Config/Debug.xcconfig
+  Release: Config/Release.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    TARGETED_DEVICE_FAMILY: "2"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    DEAD_CODE_STRIPPING: YES
+targets:
+  PCKit:
+    type: framework
+    platform: iOS
+    sources: [../macos/PCKit]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.tubededentifrice.PCKit
+        GENERATE_INFOPLIST_FILE: YES
+        SKIP_INSTALL: YES
+        DEFINES_MODULE: YES
+  GuardianShared:
+    type: framework
+    platform: iOS
+    sources: [GuardianShared]
+    dependencies:
+      - target: PCKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.tubededentifrice.GuardianShared
+        GENERATE_INFOPLIST_FILE: YES
+        SKIP_INSTALL: YES
+        DEFINES_MODULE: YES
+  SafariExtension:
+    type: app-extension
+    platform: iOS
+    sources: [SafariExtension]
+    dependencies:
+      - target: PCKit
+        embed: false
+      - target: GuardianShared
+        embed: false
+    info:
+      path: SafariExtension/Info.plist
+      properties:
+        CFBundleDisplayName: $(PC_APP_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        PCAppGroup: $(PC_APP_GROUP)
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.Safari.web-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SafariWebExtensionHandler
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PC_APP_BUNDLE_ID).safari
+        PRODUCT_MODULE_NAME: SafariExtension
+        CODE_SIGN_ENTITLEMENTS: SafariExtension/SafariExtension.entitlements
+        SKIP_INSTALL: YES
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
+    postCompileScripts:
+      - name: Embed Safari extension
+        script: "\"${SRCROOT}/scripts/embed-extension.sh\""
+        basedOnDependencyAnalysis: false
+  Guardian:
+    type: application
+    platform: iOS
+    sources: [Guardian]
+    dependencies:
+      - target: PCKit
+      - target: GuardianShared
+      - target: SafariExtension
+        embed: true
+    info:
+      path: Guardian/Info.plist
+      properties:
+        CFBundleDisplayName: $(PC_APP_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        PCAppGroup: $(PC_APP_GROUP)
+        UILaunchScreen: {}
+        UIRequiresFullScreen: false
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+    settings:
+      base:
+        PRODUCT_NAME: $(PC_APP_NAME)
+        PRODUCT_BUNDLE_IDENTIFIER: $(PC_APP_BUNDLE_ID)
+        PRODUCT_MODULE_NAME: Guardian
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_ENTITLEMENTS: Guardian/Guardian.entitlements
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
+  GuardianSharedTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [GuardianSharedTests]
+    dependencies:
+      - target: PCKit
+      - target: GuardianShared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.tubededentifrice.GuardianSharedTests
+        GENERATE_INFOPLIST_FILE: YES
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @loader_path/Frameworks"
+schemes:
+  Guardian:
+    build:
+      targets:
+        Guardian: all
+        GuardianSharedTests: [test]
+    test:
+      config: Debug
+      targets: [GuardianSharedTests]
+    run:
+      config: Debug
+    archive:
+      config: Release

@@ -1,0 +1,6 @@
+#include "Base.xcconfig"
+PC_APP_NAME = Guardian Dev
+PC_APP_BUNDLE_ID = io.github.tubededentifrice.ParentalControl.dev
+PC_APP_GROUP = group.io.github.tubededentifrice.ParentalControl.dev
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG $(inherited)
+#include? "Local.xcconfig"

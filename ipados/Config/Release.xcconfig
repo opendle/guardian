@@ -1,0 +1,5 @@
+#include "Base.xcconfig"
+PC_APP_NAME = Guardian
+PC_APP_BUNDLE_ID = io.github.tubededentifrice.ParentalControl
+PC_APP_GROUP = group.io.github.tubededentifrice.ParentalControl
+#include? "Local.xcconfig"
