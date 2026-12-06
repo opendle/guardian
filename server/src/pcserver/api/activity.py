@@ -9,13 +9,25 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, joinedload
 
 from ..auth.sessions import current_adult
 from ..clock import fmt_ts, parse_ts
+from ..db import insert_ignore
 from ..errors import ErrorResponse, bad_request, not_found
-from ..models import AccessRequest, Alert, ChallengeResponse, Check, Device, Grant, Kid, Segment, Subject
+from ..models import (
+    AccessRequest,
+    Alert,
+    ChallengeResponse,
+    Check,
+    Device,
+    Grant,
+    IgnoredItem,
+    Kid,
+    Segment,
+    Subject,
+)
 from ..rules import timeutil
 from ..rules.service import group_seconds, screen_seconds, subject_seconds, tz_of
 from ..state import AppState, get_db, get_state
@@ -523,16 +535,43 @@ class MatcherSuggestion(BaseModel):
 class UnknownItem(BaseModel):
     matcher: MatcherSuggestion
     seconds: int
+    visits: int = Field(
+        description="Visits in the interval: consecutive on-screen segments of one subject count once"
+    )
     kid_ids: list[str]
     last_seen_at: str
     example: str | None = Field(description="A title or URL seen for this item")
 
 
+def visit_counts(db: Session, kid_id: str, a: datetime, b: datetime) -> dict[str, int]:
+    """Visits per subject id, with the timeline merge rule (same subject, gap ≤ 120 s: one visit)."""
+    rows = db.execute(
+        select(Segment.subject_id, Segment.started_at, Segment.ended_at)
+        .where(
+            Segment.kid_id == kid_id,
+            Segment.background.is_(False),
+            Segment.ended_at > a,
+            Segment.started_at < b,
+        )
+        .order_by(Segment.started_at)
+    ).all()
+    out: dict[str, int] = defaultdict(int)
+    prev: tuple[str, datetime] | None = None
+    for sid, start, end in rows:
+        if prev is None or prev[0] != sid or start - prev[1] > MERGE_GAP:
+            out[sid] += 1
+        prev = (sid, max(end, prev[1]) if prev and prev[0] == sid else end)
+    return out
+
+
 @router.get("/unknown", response_model=list[UnknownItem], tags=["rules"])
 def unknown(
-    days: int = Query(default=7, ge=1, le=90),
+    days: int = Query(default=7, ge=1, le=400),
     kid_id: str | None = None,
-    limit: int = Query(default=50, ge=1, le=200),
+    ignored: bool = Query(
+        default=False, description="true: only ignored items; false: ignored items left out"
+    ),
+    limit: int = Query(default=50, ge=1, le=500),
     st: AppState = Depends(get_state),
     db: Session = Depends(get_db),
 ) -> list[UnknownItem]:
@@ -542,9 +581,11 @@ def unknown(
     ctx = Ctx(st, db)
     kids = [kid_id] if kid_id else list(db.scalars(select(Kid.id)))
     channel_values = {m.value for g in ctx.rules.groups for m in g.matchers if m.kind == "youtube_channel"}
+    hidden = {(i.kind, i.value) for i in db.scalars(select(IgnoredItem))}
     items: dict[tuple[str, str], dict[str, Any]] = {}
     for k in kids:
         per_subject = subject_seconds(db, k, a, now)
+        visits = visit_counts(db, k, a, now)
         rows = {s.id: s for s in db.scalars(select(Subject).where(Subject.id.in_(list(per_subject))))}
         for sid, secs in per_subject.items():
             row = rows.get(sid)
@@ -571,11 +612,14 @@ def unknown(
                     )
                 )
             for m in sugg:
+                if ((m.kind, m.value) in hidden) != ignored:
+                    continue
                 it = items.setdefault(
                     (m.kind, m.value),
                     {
                         "matcher": m,
                         "seconds": 0.0,
+                        "visits": 0,
                         "kids": set(),
                         "last": row.last_seen_at,
                         "example": None,
@@ -583,6 +627,7 @@ def unknown(
                     },
                 )
                 it["seconds"] += secs
+                it["visits"] += visits.get(sid, 0)
                 it["kids"].add(k)
                 it["last"] = max(it["last"], row.last_seen_at)
                 if m.kind != "app" and secs > it["best"]:
@@ -592,6 +637,7 @@ def unknown(
         UnknownItem(
             matcher=v["matcher"],
             seconds=round(v["seconds"]),
+            visits=v["visits"],
             kid_ids=sorted(v["kids"]),
             last_seen_at=fmt_ts(v["last"]),
             example=v["example"],
@@ -601,6 +647,31 @@ def unknown(
     ]
     out.sort(key=lambda x: -x.seconds)
     return out[:limit]
+
+
+class IgnoreIn(BaseModel):
+    matchers: list[MatcherSuggestion] = Field(min_length=1, max_length=500)
+
+
+@router.post("/unknown/ignore", status_code=204, tags=["rules"])
+def ignore(body: IgnoreIn, st: AppState = Depends(get_state), db: Session = Depends(get_db)) -> None:
+    """Hide items from GET /api/unknown. They show with `ignored=true`."""
+    now = st.clock.now()
+    for m in body.matchers:
+        insert_ignore(
+            db,
+            IgnoredItem,
+            {"kind": m.kind, "value": m.value, "label": m.label, "ignored_at": now},
+            ["kind", "value"],
+        )
+    db.commit()
+
+
+@router.post("/unknown/unignore", status_code=204, tags=["rules"])
+def unignore(body: IgnoreIn, db: Session = Depends(get_db)) -> None:
+    for m in body.matchers:
+        db.execute(delete(IgnoredItem).where(IgnoredItem.kind == m.kind, IgnoredItem.value == m.value))
+    db.commit()
 
 
 # Check details

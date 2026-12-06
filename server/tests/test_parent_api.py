@@ -11,12 +11,14 @@ from typing import Any
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import func, select
 
 from pcserver.cli import main as admin
 from pcserver.clock import FrozenClock, fmt_ts
 from pcserver.config import Config
 from pcserver.db import session_scope
 from pcserver.demo import demo_seed
+from pcserver.models import IgnoredItem
 from pcserver.state import AppState
 
 from .conftest import LiveServer, add_kid, bearer, group_id, login, pair_device, read_sse, set_policy
@@ -433,7 +435,7 @@ def test_timeline_windows_new_tab_and_live_folding(parent: TestClient, clock: Fr
     assert [(e["type"], e.get("count")) for e in recent][:2] == [("challenge", 4), ("activity", None)]
 
 
-def test_timeline_stats_unknown(parent: TestClient, clock: FrozenClock) -> None:
+def test_timeline_stats_unknown(parent: TestClient, clock: FrozenClock, st: AppState) -> None:
     kid = add_kid(parent)
     _d, tok = pair_device(parent, kid["id"])
     t = clock.now() - timedelta(hours=2)
@@ -470,19 +472,19 @@ def test_timeline_stats_unknown(parent: TestClient, clock: FrozenClock) -> None:
     detail = parent.get(f"/api/checks/{dec[0]['id']}").json()
     assert detail["trace"]["groups"][0]["name"] == "Other browsers"
 
-    st = parent.get(f"/api/kids/{kid['id']}/stats").json()
-    assert st["total_seconds"] == 900 + 1200 + 3 + 480 + 300
-    assert {g["name"]: g["seconds"] for g in st["by_group"]} == {"Video streaming": 1200}
-    assert st["by_app"] == [{"bundle_id": "com.figma.Desktop", "name": "Figma", "seconds": 1200}]
-    assert st["by_site"][0] == {"host": "youtube.com", "seconds": 1200}
-    assert st["by_youtube_channel"] == [
+    stats = parent.get(f"/api/kids/{kid['id']}/stats").json()
+    assert stats["total_seconds"] == 900 + 1200 + 3 + 480 + 300
+    assert {g["name"]: g["seconds"] for g in stats["by_group"]} == {"Video streaming": 1200}
+    assert stats["by_app"] == [{"bundle_id": "com.figma.Desktop", "name": "Figma", "seconds": 1200}]
+    assert stats["by_site"][0] == {"host": "youtube.com", "seconds": 1200}
+    assert stats["by_youtube_channel"] == [
         {"channel_id": "UCrober", "channel_name": "Mark Rober", "seconds": 1200}
     ]
-    assert st["by_day"] == [{"date": "2026-12-03", "seconds": st["total_seconds"]}]
+    assert stats["by_day"] == [{"date": "2026-12-03", "seconds": stats["total_seconds"]}]
     week = parent.get(
         f"/api/kids/{kid['id']}/stats", params={"from": "2026-11-30T00:00:00Z", "to": "2026-12-07T00:00:00Z"}
     ).json()
-    assert len(week["by_day"]) == 7 and week["total_seconds"] == st["total_seconds"]
+    assert len(week["by_day"]) == 7 and week["total_seconds"] == stats["total_seconds"]
     assert (
         parent.get(
             f"/api/kids/{kid['id']}/stats",
@@ -498,10 +500,28 @@ def test_timeline_stats_unknown(parent: TestClient, clock: FrozenClock) -> None:
         ("domain", "lichess.org", 483),
     }
     assert unk[2]["example"] == "Chess game"
+    assert {u["matcher"]["value"]: u["visits"] for u in unk} == {
+        "com.figma.Desktop": 1,
+        "UCrober": 2,  # a1 + a2 merge
+        "lichess.org": 2,
+    }
     # Classify: it leaves the list.
     figma = next(u["matcher"] for u in unk if u["matcher"]["kind"] == "app")
     parent.post(f"/api/groups/{group_id(parent, 'Dev tools')}/matchers", json=figma)
     assert [u["matcher"]["value"] for u in parent.get("/api/unknown").json()] == ["UCrober", "lichess.org"]
+
+    # Ignore: it moves to the ignored list. Adding it to a group clears the ignore.
+    chess = next(u["matcher"] for u in unk if u["matcher"]["kind"] == "domain")
+    assert parent.post("/api/unknown/ignore", json={"matchers": [chess, chess]}).status_code == 204
+    assert [u["matcher"]["value"] for u in parent.get("/api/unknown").json()] == ["UCrober"]
+    ign = parent.get("/api/unknown", params={"ignored": "true"}).json()
+    assert [(u["matcher"]["value"], u["seconds"]) for u in ign] == [("lichess.org", 483)]
+    assert parent.post("/api/unknown/unignore", json={"matchers": [chess]}).status_code == 204
+    assert parent.get("/api/unknown", params={"ignored": "true"}).json() == []
+    parent.post("/api/unknown/ignore", json={"matchers": [chess]})
+    parent.post(f"/api/groups/{group_id(parent, 'Dev tools')}/matchers", json=chess)
+    with session_scope(st.sessions) as db:
+        assert db.scalar(select(func.count()).select_from(IgnoredItem)) == 0
 
 
 def test_live_snapshot_and_stream(app: Any, st: AppState, clock: FrozenClock) -> None:

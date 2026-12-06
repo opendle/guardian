@@ -3464,7 +3464,7 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 90,
+              "maximum": 400,
               "minimum": 1,
               "default": 7,
               "title": "Days"
@@ -3487,12 +3487,24 @@
             }
           },
           {
+            "name": "ignored",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "true: only ignored items; false: ignored items left out",
+              "default": false,
+              "title": "Ignored"
+            },
+            "description": "true: only ignored items; false: ignored items left out"
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 200,
+              "maximum": 500,
               "minimum": 1,
               "default": 50,
               "title": "Limit"
@@ -3543,6 +3555,115 @@
               }
             },
             "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/unknown/ignore": {
+      "post": {
+        "tags": [
+          "rules"
+        ],
+        "summary": "Ignore",
+        "description": "Hide items from GET /api/unknown. They show with `ignored=true`.",
+        "operationId": "ignore_api_unknown_ignore_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IgnoreIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/unknown/unignore": {
+      "post": {
+        "tags": [
+          "rules"
+        ],
+        "summary": "Unignore",
+        "operationId": "unignore_api_unknown_unignore_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IgnoreIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -6198,6 +6319,24 @@
         "type": "object",
         "title": "HeartbeatState"
       },
+      "IgnoreIn": {
+        "properties": {
+          "matchers": {
+            "items": {
+              "$ref": "#/components/schemas/MatcherSuggestion"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Matchers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "matchers"
+        ],
+        "title": "IgnoreIn"
+      },
       "InviteIn": {
         "properties": {
           "name": {
@@ -8384,6 +8523,11 @@
             "type": "integer",
             "title": "Seconds"
           },
+          "visits": {
+            "type": "integer",
+            "title": "Visits",
+            "description": "Visits in the interval: consecutive on-screen segments of one subject count once"
+          },
           "kid_ids": {
             "items": {
               "type": "string"
@@ -8412,6 +8556,7 @@
         "required": [
           "matcher",
           "seconds",
+          "visits",
           "kid_ids",
           "last_seen_at",
           "example"

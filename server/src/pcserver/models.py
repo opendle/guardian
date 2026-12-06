@@ -207,6 +207,16 @@ class Matcher(Base):
     __table_args__ = (UniqueConstraint("group_id", "kind", "value"),)
 
 
+class IgnoredItem(Base):
+    """An app, site, channel or command hidden from the "Not in any group" list."""
+
+    __tablename__ = "ignored_item"
+    kind: Mapped[str] = mapped_column(String(20), primary_key=True)
+    value: Mapped[str] = mapped_column(String(500), primary_key=True)
+    label: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    ignored_at: Mapped[datetime] = Ts()
+
+
 class Policy(Base):
     __tablename__ = "policy"
     id: Mapped[str] = Id()

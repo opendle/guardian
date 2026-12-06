@@ -7,13 +7,13 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field, field_validator, model_validator
-from sqlalchemy import inspect, select
+from sqlalchemy import delete, inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from ..auth.sessions import current_adult
 from ..errors import ApiError, ErrorResponse, bad_request, not_found
-from ..models import Group, Kid, Matcher, Policy, PolicyKid, ScheduleEntry, UsageLimit
+from ..models import Group, IgnoredItem, Kid, Matcher, Policy, PolicyKid, ScheduleEntry, UsageLimit
 from ..rules import timeutil
 from ..rules.check import run_check
 from ..rules.matching import normalize_value
@@ -274,6 +274,7 @@ def add_matcher(
 ) -> MatcherOut:
     _load_group(db, group_id)
     m = _clean_matcher(body)
+    db.execute(delete(IgnoredItem).where(IgnoredItem.kind == m.kind, IgnoredItem.value == m.value))
     row = Matcher(group_id=group_id, kind=m.kind, value=m.value, label=m.label)
     db.add(row)
     _commit(st, db, "This matcher is already in the group.")
