@@ -6,5 +6,9 @@
 	<array>
 		<string>$(PC_APP_GROUP)</string>
 	</array>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)$(PC_APP_BUNDLE_ID)</string>
+	</array>
 </dict>
 </plist>
