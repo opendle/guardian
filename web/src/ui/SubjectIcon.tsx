@@ -1,4 +1,4 @@
-import { LockOpen } from "lucide-react"
+import { LockOpen, Unlink } from "lucide-react"
 import { useState } from "react"
 import type { Subject } from "../api/types"
 import { appIconUrl, faviconUrl, hostFavicon, monogram, subjectTitle } from "../lib/subject"
@@ -19,6 +19,23 @@ export function SubjectIcon({ subject, size = 40 }: { subject: Subject; size?: n
         aria-hidden
       >
         <LockOpen size={Math.round(size * 0.5)} strokeWidth={2.2} />
+      </span>
+    )
+  }
+  if (subject.bundle_id === "guardian.unpair") {
+    return (
+      <span
+        className="sicon app"
+        style={{
+          width: size,
+          height: size,
+          borderRadius: size * 0.26,
+          background: "var(--block-soft)",
+          color: "var(--block)",
+        }}
+        aria-hidden
+      >
+        <Unlink size={Math.round(size * 0.5)} strokeWidth={2.2} />
       </span>
     )
   }

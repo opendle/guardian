@@ -24,8 +24,16 @@ export function KidForm({
   value,
   onChange,
 }: {
-  value: { name: string; birthdate: string; color: string; instructions?: string }
-  onChange: (v: Partial<{ name: string; birthdate: string; color: string; instructions: string }>) => void
+  value: { name: string; birthdate: string; color: string; instructions?: string; learned_summary?: string }
+  onChange: (
+    v: Partial<{
+      name: string
+      birthdate: string
+      color: string
+      instructions: string
+      learned_summary: string
+    }>,
+  ) => void
 }) {
   return (
     <>
@@ -79,6 +87,17 @@ export function KidForm({
           />
         </div>
       )}
+      {value.learned_summary !== undefined && (
+        <div className="field">
+          <label htmlFor="kid-learned">Learned from requests</label>
+          <AutoTextarea
+            id="kid-learned"
+            placeholder="None yet"
+            value={value.learned_summary}
+            onChange={(e) => onChange({ learned_summary: e.target.value })}
+          />
+        </div>
+      )}
     </>
   )
 }
@@ -89,6 +108,7 @@ export function KidProfile({ kid }: { kid: Kid }) {
     birthdate: kid.birthdate ?? "",
     color: kid.color,
     instructions: kid.instructions,
+    learned_summary: kid.learned_summary,
   }
   const [v, setV] = useState(init)
   const [busy, setBusy] = useState(false)

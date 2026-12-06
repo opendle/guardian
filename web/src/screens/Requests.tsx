@@ -1,16 +1,29 @@
 import { useQueries, useQueryClient } from "@tanstack/react-query"
-import { Bell, CirclePlay, Globe, Inbox, X } from "lucide-react"
+import {
+  Bell,
+  Check,
+  CirclePlay,
+  FolderPlus,
+  Globe,
+  Inbox,
+  ShieldBan,
+  Sparkles,
+  Unlink,
+  X,
+} from "lucide-react"
 import { useEffect, useState } from "react"
 import { Link, useParams } from "react-router"
 import { api, data } from "../api/client"
 import { keys, useGroups, useKids, useRequests } from "../api/queries"
-import type { ChallengeEntry, GrantScope, Kid, RequestItem } from "../api/types"
+import type { ChallengeEntry, GrantScope, Kid, MatcherIn, RequestItem } from "../api/types"
 import { ago, localDate, minutesLabel, until, getZone } from "../lib/format"
 import { useNow } from "../lib/live"
 import { enablePush, pushState, type PushState } from "../lib/push"
 import { httpUrl, isYouTubeVideo, subjectTitle, subjectWhere } from "../lib/subject"
 import { Empty } from "../ui/controls"
+import { GroupPicker } from "../ui/GroupPicker"
 import { KidAvatar } from "../ui/Kid"
+import { Sheet } from "../ui/Sheet"
 import { SubjectIcon } from "../ui/SubjectIcon"
 import { useToast } from "../ui/Toast"
 
@@ -97,30 +110,78 @@ function PushButton() {
   )
 }
 
+function matcherForScope(o: GrantScope, r: RequestItem): MatcherIn | null {
+  if (o.kind === "app") return { kind: "app", value: o.value, label: o.label }
+  if (o.kind === "domain") return { kind: "domain", value: o.value }
+  if (o.kind === "youtube_channel") return { kind: "youtube_channel", value: o.value, label: o.label }
+  if (o.kind === "subject") {
+    const s = r.subject
+    if (s.kind === "app" && s.process)
+      return { kind: "process", value: s.process, label: s.process_name ?? s.process }
+    if (s.kind === "app" && s.bundle_id)
+      return { kind: "app", value: s.bundle_id, label: s.app_name ?? s.bundle_id }
+    if (s.kind === "web" && s.url) return { kind: "url_prefix", value: s.url, label: subjectTitle(s) }
+  }
+  return null
+}
+
 function RequestCard({ r, focused }: { r: RequestItem; focused: boolean }) {
   const qc = useQueryClient()
   const toast = useToast()
   const now = useNow(15_000)
+  const kids = useKids()
   const [scope, setScope] = useState(r.default_scope.kind + ":" + r.default_scope.value)
+  const [reason, setReason] = useState("")
+  const [memAll, setMemAll] = useState(true)
+  const [memKids, setMemKids] = useState<string[]>([])
+  const [grouping, setGrouping] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
-  const where = r.subject.bundle_id === "guardian.unlock" ? r.device_name : subjectWhere(r.subject)
+  const isUnpair = r.subject.bundle_id === "guardian.unpair"
+  const isUnlock = r.subject.bundle_id === "guardian.unlock"
+  const isSystem = isUnpair || isUnlock
+  const where = isSystem ? r.device_name : subjectWhere(r.subject)
   const kid = { name: r.kid_name, color: "" }
-  const kidColor = qc.getQueryData<Kid[]>(keys.kids)?.find((k) => k.id === r.kid_id)?.color
+  const kidColor = kids.data?.find((k) => k.id === r.kid_id)?.color
   if (kidColor) kid.color = kidColor
+
+  const opt = r.scope_options.find((o) => o.kind + ":" + o.value === scope) ?? r.default_scope
+  const matcher =
+    matcherForScope(opt, r) ??
+    r.scope_options.map((o) => matcherForScope(o, r)).find((m): m is MatcherIn => m !== null) ??
+    null
+  const canPermanent = !isSystem && opt.kind !== "group"
+
+  const memoryBody = () => ({
+    reason: reason.trim() || null,
+    remember_all_kids: memAll,
+    remember_kid_ids: memAll ? null : memKids,
+  })
+
+  const toggleMemKid = (kidId: string) => {
+    const next = memAll
+      ? [kidId]
+      : memKids.includes(kidId)
+        ? memKids.filter((id) => id !== kidId)
+        : [...memKids, kidId]
+    setMemAll(false)
+    setMemKids(next)
+  }
 
   const done = (out: RequestItem, text: string) => {
     qc.setQueryData<RequestItem[]>(keys.requests("pending"), (xs) => xs?.filter((x) => x.id !== out.id))
     void qc.invalidateQueries({ queryKey: ["requests"] })
+    void qc.invalidateQueries({ queryKey: keys.groups })
+    void qc.invalidateQueries({ queryKey: keys.settings })
+    void qc.invalidateQueries({ queryKey: keys.kids })
     toast({ text, tone: "ok" })
   }
   const approve = async (minutes: number) => {
     setBusy("a" + minutes)
-    const opt = r.scope_options.find((o) => o.kind + ":" + o.value === scope) ?? r.default_scope
     try {
       const out = await data(
         api.POST("/api/requests/{request_id}/approve", {
           params: { path: { request_id: r.id } },
-          body: { minutes, scope: { kind: opt.kind, value: opt.value } },
+          body: { minutes, scope: { kind: opt.kind, value: opt.value }, ...memoryBody() },
         }),
       )
       done(out, `${r.kid_name}: ${opt.label} allowed for ${minutesLabel(minutes)}`)
@@ -129,13 +190,51 @@ function RequestCard({ r, focused }: { r: RequestItem; focused: boolean }) {
       setBusy(null)
     }
   }
-  const deny = async () => {
-    setBusy("d")
+  const approveUnpair = async () => {
+    setBusy("unpair")
     try {
       const out = await data(
-        api.POST("/api/requests/{request_id}/deny", { params: { path: { request_id: r.id } } }),
+        api.POST("/api/requests/{request_id}/approve", {
+          params: { path: { request_id: r.id } },
+          body: { scope: { kind: opt.kind, value: opt.value }, reason: reason.trim() || null },
+        }),
       )
-      done(out, `${r.kid_name}: request denied`)
+      void qc.invalidateQueries({ queryKey: ["devices"] })
+      done(out, `${r.device_name} unpaired`)
+    } catch (e) {
+      toast({ text: (e as Error).message, tone: "error" })
+      setBusy(null)
+    }
+  }
+  const alwaysAllow = async () => {
+    setBusy("always-allow")
+    try {
+      const out = await data(
+        api.POST("/api/requests/{request_id}/approve", {
+          params: { path: { request_id: r.id } },
+          body: { always: true, scope: { kind: opt.kind, value: opt.value }, ...memoryBody() },
+        }),
+      )
+      done(out, `${opt.label} always allowed`)
+    } catch (e) {
+      toast({ text: (e as Error).message, tone: "error" })
+      setBusy(null)
+    }
+  }
+  const deny = async (always = false) => {
+    setBusy(always ? "always-block" : "d")
+    try {
+      const out = await data(
+        api.POST("/api/requests/{request_id}/deny", {
+          params: { path: { request_id: r.id } },
+          body: {
+            always,
+            scope: always ? { kind: opt.kind, value: opt.value } : null,
+            ...memoryBody(),
+          },
+        }),
+      )
+      done(out, always ? `${opt.label} always blocked` : `${r.kid_name}: request denied`)
     } catch (e) {
       toast({ text: (e as Error).message, tone: "error" })
       setBusy(null)
@@ -194,7 +293,7 @@ function RequestCard({ r, focused }: { r: RequestItem; focused: boolean }) {
       </div>
       {r.message && <blockquote className="req-msg">{r.message}</blockquote>}
       {r.scope_options.length > 1 && (
-        <div className="req-scope" role="group" aria-label="Allow">
+        <div className="req-scope" role="group" aria-label="Scope">
           {r.scope_options.map((o) => {
             const k = o.kind + ":" + o.value
             return (
@@ -205,22 +304,132 @@ function RequestCard({ r, focused }: { r: RequestItem; focused: boolean }) {
           })}
         </div>
       )}
-      <div className="req-actions">
-        <button className="btn deny" onClick={deny} disabled={!!busy} aria-label="Deny">
-          <X size={18} strokeWidth={2.6} />
-          Deny
-        </button>
-        <div className="req-allow" role="group" aria-label="Allow for">
-          {DURATIONS.map((m) => (
-            <button key={m} className="btn allow" disabled={!!busy} onClick={() => approve(m)}>
-              {minutesLabel(m)}
+      <input
+        className="input req-reason"
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+        placeholder="Reason (optional)"
+        maxLength={500}
+        aria-label="Reason"
+        disabled={!!busy}
+      />
+      {!isSystem && (
+        <div className="req-mem" role="group" aria-label="AI memory">
+          <Sparkles size={14} className="faint" aria-hidden />
+          <button
+            type="button"
+            className="chip sm"
+            aria-pressed={memAll}
+            onClick={() => {
+              setMemAll(true)
+              setMemKids([])
+            }}
+          >
+            All kids
+          </button>
+          {(kids.data ?? []).map((k) => (
+            <button
+              key={k.id}
+              type="button"
+              className="chip sm"
+              aria-pressed={!memAll && memKids.includes(k.id)}
+              onClick={() => toggleMemKid(k.id)}
+            >
+              <span className="dot" style={{ "--c": k.color } as React.CSSProperties} />
+              {k.name}
             </button>
           ))}
-          <button className="btn allow" disabled={!!busy} onClick={() => approve(minutesToMidnight())}>
-            Today
+          <button
+            type="button"
+            className="chip sm"
+            aria-pressed={!memAll && memKids.length === 0}
+            onClick={() => {
+              setMemAll(false)
+              setMemKids([])
+            }}
+          >
+            Off
           </button>
         </div>
-      </div>
+      )}
+      {isUnpair ? (
+        <div className="req-unpair-actions">
+          <button className="btn deny" onClick={() => deny(false)} disabled={!!busy} aria-label="Deny">
+            <X size={18} strokeWidth={2.6} />
+            Deny
+          </button>
+          <button className="btn primary" onClick={approveUnpair} disabled={!!busy}>
+            <Unlink size={17} />
+            Unpair
+          </button>
+        </div>
+      ) : isUnlock ? (
+        <div className="req-actions">
+          <button className="btn deny" onClick={() => deny(false)} disabled={!!busy} aria-label="Deny">
+            <X size={18} strokeWidth={2.6} />
+            Deny
+          </button>
+          <div className="req-allow" role="group" aria-label="Allow for">
+            {DURATIONS.map((m) => (
+              <button key={m} className="btn allow" disabled={!!busy} onClick={() => approve(m)}>
+                {minutesLabel(m)}
+              </button>
+            ))}
+            <button className="btn allow" disabled={!!busy} onClick={() => approve(minutesToMidnight())}>
+              Today
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="req-allow" role="group" aria-label="Allow for">
+            {DURATIONS.map((m) => (
+              <button key={m} className="btn allow" disabled={!!busy} onClick={() => approve(m)}>
+                {minutesLabel(m)}
+              </button>
+            ))}
+            <button className="btn allow" disabled={!!busy} onClick={() => approve(minutesToMidnight())}>
+              Today
+            </button>
+          </div>
+          <div className="req-perm">
+            <button className="btn deny" onClick={() => deny(false)} disabled={!!busy} aria-label="Deny">
+              <X size={17} strokeWidth={2.5} />
+              Deny
+            </button>
+            <button className="btn deny" onClick={() => deny(true)} disabled={!!busy || !canPermanent}>
+              <ShieldBan size={16} />
+              Always block
+            </button>
+            <button className="btn allow" onClick={alwaysAllow} disabled={!!busy || !canPermanent}>
+              <Check size={17} strokeWidth={2.5} />
+              Always allow
+            </button>
+            {matcher && (
+              <button className="btn req-group-btn" onClick={() => setGrouping(true)} disabled={!!busy}>
+                <FolderPlus size={16} />
+                Add to group
+              </button>
+            )}
+          </div>
+          {matcher && (
+            <Sheet
+              open={grouping}
+              onClose={() => setGrouping(false)}
+              title={`Add ${matcher.label ?? matcher.value}`}
+            >
+              <GroupPicker
+                key={matcher.kind + ":" + matcher.value}
+                matcher={matcher}
+                onDone={() => {
+                  void qc.invalidateQueries({ queryKey: ["requests"] })
+                  setGrouping(false)
+                }}
+              />
+            </Sheet>
+          )}
+        </>
+      )}
     </article>
   )
 }
@@ -248,6 +457,9 @@ function ScopeLabel({ o, r }: { o: GrantScope; r: RequestItem }) {
 const STATUS_WORD = { approved: "Approved", denied: "Denied", expired: "Expired", pending: "Waiting" }
 
 function grantText(r: RequestItem) {
+  if (r.subject.bundle_id === "guardian.unpair" && r.status === "approved") return "Unpaired"
+  if (r.permanent_action === "allow") return "Always allowed"
+  if (r.permanent_action === "block") return "Always blocked"
   if (r.status !== "approved" || !r.grant) return STATUS_WORD[r.status]
   const m = Math.round((new Date(r.grant.ends_at).getTime() - new Date(r.grant.starts_at).getTime()) / 60000)
   return `Approved ${minutesLabel(m)}`
@@ -282,6 +494,7 @@ function ResolvedCard({ r }: { r: RequestItem }) {
           {r.resolved_by && ` by ${r.resolved_by}`}
         </span>
       </div>
+      {r.resolution_reason && <blockquote className="req-msg">{r.resolution_reason}</blockquote>}
     </div>
   )
 }
@@ -294,6 +507,7 @@ function HistoryRow({ r }: { r: RequestItem }) {
         <span className="title">{subjectTitle(r.subject)}</span>
         <span className="sub">
           {r.kid_name}, {ago(r.created_at)}
+          {r.resolution_reason ? ` · ${r.resolution_reason}` : ""}
         </span>
       </span>
       <span className={`rstatus ${r.status}`}>{grantText(r)}</span>

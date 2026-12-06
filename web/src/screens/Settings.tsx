@@ -196,8 +196,11 @@ function Instructions() {
   const m = useSettingsMutation()
   const toast = useToast()
   const [text, setText] = useState<string | null>(null)
+  const [learned, setLearned] = useState<string | null>(null)
   const value = text ?? s.data?.global_instructions ?? ""
+  const learnedValue = learned ?? s.data?.learned_summary ?? ""
   const dirty = text !== null && text !== s.data?.global_instructions
+  const learnedDirty = learned !== null && learned !== s.data?.learned_summary
   const zones =
     (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone") ?? []
   if (!s.data) return null
@@ -236,6 +239,61 @@ function Instructions() {
             <button className="btn ghost" onClick={() => setText(null)}>
               Discard
             </button>
+          </div>
+        )}
+        <div className="field learned-field">
+          <label htmlFor="global-learned">Learned from requests</label>
+          <AutoTextarea
+            id="global-learned"
+            aria-label="Learned from requests, all kids"
+            placeholder="None yet"
+            value={learnedValue}
+            onChange={(e) => setLearned(e.target.value)}
+          />
+        </div>
+        {(learnedDirty || !!s.data.learned_summary) && (
+          <div className="form-actions">
+            {learnedDirty && (
+              <>
+                <button
+                  className="btn primary"
+                  onClick={() =>
+                    m.mutate(
+                      { learned_summary: learnedValue },
+                      {
+                        onSuccess: () => {
+                          setLearned(null)
+                          toast({ text: "Saved", tone: "ok" })
+                        },
+                      },
+                    )
+                  }
+                >
+                  Save
+                </button>
+                <button className="btn ghost" onClick={() => setLearned(null)}>
+                  Discard
+                </button>
+              </>
+            )}
+            {s.data.learned_summary && !learnedDirty && (
+              <button
+                className="btn ghost sm"
+                onClick={() =>
+                  m.mutate(
+                    { learned_summary: "" },
+                    {
+                      onSuccess: () => {
+                        setLearned(null)
+                        toast({ text: "Cleared", tone: "ok" })
+                      },
+                    },
+                  )
+                }
+              >
+                Clear
+              </button>
+            )}
           </div>
         )}
       </section>

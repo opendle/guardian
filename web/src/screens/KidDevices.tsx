@@ -66,7 +66,11 @@ export function KidDevices({ kidId }: { kidId: string }) {
           setPairing(p)
         }}
       />
-      <PairingSheet pairing={pairing} onClose={() => setPairing(null)} />
+      <PairingSheet
+        key={pairing ? `${pairing.device.id}:${pairing.expires_at}` : "none"}
+        pairing={pairing}
+        onClose={() => setPairing(null)}
+      />
       <EditDevice key={editing?.id ?? "none"} device={editing} onClose={() => setEditing(null)} />
     </>
   )
@@ -92,6 +96,7 @@ function DeviceCard({
       const p = await data(
         api.POST("/api/devices/{device_id}/pairing-code", { params: { path: { device_id: d.id } } }),
       )
+      qc.setQueryData(keys.device(p.device.id), p.device)
       void qc.invalidateQueries({ queryKey: ["devices"] })
       onCode(p)
     } catch (e) {
@@ -244,6 +249,7 @@ function AddDevice({
                 body: { name: name.trim() },
               }),
             )
+            qc.setQueryData(keys.device(p.device.id), p.device)
             void qc.invalidateQueries({ queryKey: ["devices"] })
             setName("")
             onCreated(p)
@@ -277,14 +283,25 @@ function AddDevice({
 function PairingSheet({ pairing, onClose }: { pairing: Pairing | null; onClose: () => void }) {
   const now = useNow()
   const id = pairing?.device.id
+  const isPaired = (d: Device | undefined) =>
+    Boolean(
+      pairing &&
+      d &&
+      d.status !== "pairing" &&
+      d.status !== "unpaired" &&
+      d.status !== "revoked" &&
+      d.paired_at &&
+      d.pairing_expires_at !== pairing.expires_at,
+    )
   const dev = useQuery({
     queryKey: keys.device(id ?? ""),
     queryFn: () => data(api.GET("/api/devices/{device_id}", { params: { path: { device_id: id! } } })),
     enabled: !!id,
-    refetchInterval: (q) => (q.state.data && q.state.data.status !== "pairing" ? false : 3000),
+    initialData: pairing?.device,
+    refetchInterval: (q) => (isPaired(q.state.data) ? false : 3000),
   })
   const qc = useQueryClient()
-  const paired = dev.data && dev.data.status !== "pairing" && dev.data.paired_at
+  const paired = isPaired(dev.data)
   useEffect(() => {
     if (paired) void qc.invalidateQueries({ queryKey: ["devices"] })
   }, [paired, qc])

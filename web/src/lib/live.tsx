@@ -73,7 +73,12 @@ export function LiveProvider({ children }: { children: ReactNode }) {
           toastRef.current({
             text: (
               <>
-                <b>{r.kid_name}</b> asks for {subjectTitle(r.subject)}
+                <b>{r.kid_name}</b>{" "}
+                {r.subject.bundle_id === "guardian.unpair"
+                  ? "asks to unpair this Mac"
+                  : r.subject.bundle_id === "guardian.unlock"
+                    ? "asks to unlock this Mac"
+                    : `asks for ${subjectTitle(r.subject)}`}
               </>
             ),
             action: { label: "Review", run: () => navRef.current(`/requests/${r.id}`) },

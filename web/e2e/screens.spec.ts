@@ -75,7 +75,7 @@ test("all screens", async ({ browser, request }) => {
   await shoot(browser, "kid-profile", `/kids/${kid}/profile`)
   await shoot(browser, "kid-explain", `/kids/${kid}?date=${yesterday}`, true, async (page) => {
     await page.getByRole("button", { name: "Events" }).click()
-    await page.locator(".timeline .entry.k-decision").first().click()
+    await page.locator(".timeline .entry.k-decision time").first().click()
     await page.getByTestId("verdict").waitFor()
   })
   await shoot(browser, "rules", "/rules")

@@ -158,9 +158,15 @@ export function Entry({
   if (e.type === "request") {
     const url = httpUrl(e.subject.url)
     const st =
-      e.status === "approved" && e.grant
-        ? `Approved ${minutesLabel(grantMinutes(e.grant))}`
-        : { pending: "Waiting", approved: "Approved", denied: "Denied", expired: "Expired" }[e.status]
+      e.subject.bundle_id === "guardian.unpair" && e.status === "approved"
+        ? "Unpaired"
+        : e.permanent_action === "allow"
+          ? "Always allowed"
+          : e.permanent_action === "block"
+            ? "Always blocked"
+            : e.status === "approved" && e.grant
+              ? `Approved ${minutesLabel(grantMinutes(e.grant))}`
+              : { pending: "Waiting", approved: "Approved", denied: "Denied", expired: "Expired" }[e.status]
     return (
       <div className={`entry event k-request ${e.status}${clickable}`} {...rowProps}>
         <time className="t num">{clock(e.at)}</time>
@@ -173,6 +179,7 @@ export function Entry({
             {url ? urlLink(url, subjectTitle(e.subject), "url-link title-link") : subjectTitle(e.subject)}
           </span>
           {!compact && e.message && <span className="sub wrap">“{e.message}”</span>}
+          {!compact && e.resolution_reason && <span className="sub wrap">{e.resolution_reason}</span>}
         </span>
         <span className={`rstatus ${e.status}`}>{st}</span>
       </div>

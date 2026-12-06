@@ -19,7 +19,7 @@ test("timeline day view with durations, events and explanations", async ({ page,
   await page.getByRole("button", { name: "Events" }).click()
   await expect(list.locator(".entry.activity")).toHaveCount(0)
   const decision = list.locator(".entry.k-decision").first()
-  await decision.click()
+  await decision.locator("time").click()
   const sheet = page.getByRole("dialog")
   await expect(sheet.getByTestId("verdict")).toBeVisible()
   await expect(sheet.getByRole("heading", { name: "Add to a group" })).toBeVisible()

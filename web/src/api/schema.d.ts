@@ -1254,9 +1254,29 @@ export interface components {
     /** ApproveIn */
     ApproveIn: {
       /** Minutes */
-      minutes: number
+      minutes?: number | null
+      /**
+       * Always
+       * @default false
+       */
+      always?: boolean
       /** @description Default: `default_scope` of the request */
       scope?: components["schemas"]["ScopeIn"] | null
+      /**
+       * Reason
+       * @description Optional parent reason
+       */
+      reason?: string | null
+      /**
+       * Remember All Kids
+       * @default true
+       */
+      remember_all_kids?: boolean
+      /**
+       * Remember Kid Ids
+       * @description Kids whose AI memory should learn from this decision when `remember_all_kids` is false; empty list skips learning
+       */
+      remember_kid_ids?: string[] | null
     }
     /** AuthModeOut */
     AuthModeOut: {
@@ -1409,6 +1429,31 @@ export interface components {
       /** Parent Note */
       parent_note: string | null
     }
+    /** DenyIn */
+    DenyIn: {
+      /**
+       * Always
+       * @default false
+       */
+      always?: boolean
+      /** @description Scope to always block when `always` is true */
+      scope?: components["schemas"]["ScopeIn"] | null
+      /**
+       * Reason
+       * @description Optional parent reason
+       */
+      reason?: string | null
+      /**
+       * Remember All Kids
+       * @default true
+       */
+      remember_all_kids?: boolean
+      /**
+       * Remember Kid Ids
+       * @description Kids whose AI memory should learn from this decision when `remember_all_kids` is false; empty list skips learning
+       */
+      remember_kid_ids?: string[] | null
+    }
     /** DeviceEntry */
     DeviceEntry: {
       /**
@@ -1557,7 +1602,7 @@ export interface components {
        * Kind
        * @enum {string}
        */
-      kind: "subject" | "app" | "domain" | "youtube_channel" | "group" | "unlock"
+      kind: "subject" | "app" | "domain" | "youtube_channel" | "group" | "unlock" | "unpair"
       /** Value */
       value: string
       /** Label */
@@ -1569,7 +1614,7 @@ export interface components {
        * Kind
        * @enum {string}
        */
-      kind: "subject" | "app" | "domain" | "youtube_channel" | "group" | "unlock"
+      kind: "subject" | "app" | "domain" | "youtube_channel" | "group" | "unlock" | "unpair"
       /** Value */
       value: string
       /** Label */
@@ -1743,6 +1788,8 @@ export interface components {
       age: number | null
       /** Instructions */
       instructions: string
+      /** Learned Summary */
+      learned_summary: string
       /** Color */
       color: string
       /** Created At */
@@ -1756,6 +1803,8 @@ export interface components {
       birthdate?: string | null
       /** Instructions */
       instructions?: string | null
+      /** Learned Summary */
+      learned_summary?: string | null
       /** Color */
       color?: string | null
     }
@@ -2035,6 +2084,10 @@ export interface components {
       status: "pending" | "approved" | "denied" | "expired"
       /** Resolved At */
       resolved_at: string | null
+      /** Resolution Reason */
+      resolution_reason?: string | null
+      /** Permanent Action */
+      permanent_action?: ("allow" | "block") | null
       grant: components["schemas"]["pcserver__api__common__GrantOut"] | null
     }
     /** RequestOut */
@@ -2068,6 +2121,10 @@ export interface components {
        * @description Adult name
        */
       resolved_by: string | null
+      /** Resolution Reason */
+      resolution_reason?: string | null
+      /** Permanent Action */
+      permanent_action?: ("allow" | "block") | null
       grant: components["schemas"]["pcserver__api__common__GrantOut"] | null
       /**
        * Scope Options
@@ -2126,7 +2183,7 @@ export interface components {
        * Kind
        * @enum {string}
        */
-      kind: "subject" | "app" | "domain" | "youtube_channel" | "group" | "unlock"
+      kind: "subject" | "app" | "domain" | "youtube_channel" | "group" | "unlock" | "unpair"
       /** Value */
       value: string
     }
@@ -2156,6 +2213,8 @@ export interface components {
       timezone: string
       /** Global Instructions */
       global_instructions: string
+      /** Learned Summary */
+      learned_summary: string
       /**
        * Default App Action
        * @enum {string}
@@ -2196,6 +2255,8 @@ export interface components {
       timezone?: string | null
       /** Global Instructions */
       global_instructions?: string | null
+      /** Learned Summary */
+      learned_summary?: string | null
       /** Default App Action */
       default_app_action?: ("allow" | "block" | "challenge" | "llm") | null
       /** Default Web Action */
@@ -5620,9 +5681,9 @@ export interface operations {
       }
       cookie?: never
     }
-    requestBody: {
+    requestBody?: {
       content: {
-        "application/json": components["schemas"]["ApproveIn"]
+        "application/json": components["schemas"]["ApproveIn"] | null
       }
     }
     responses: {
@@ -5682,7 +5743,11 @@ export interface operations {
       }
       cookie?: never
     }
-    requestBody?: never
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["DenyIn"] | null
+      }
+    }
     responses: {
       /** @description Successful Response */
       200: {
