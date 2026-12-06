@@ -16,6 +16,8 @@ public enum GuardianBundle {
         return raw
     }
 
+    public static var safariExtensionBundleID: String { "\(appBundleID).safari" }
+
     public static var isDev: Bool { appBundleID != prodBundleID }
 
     public static var appGroupID: String {

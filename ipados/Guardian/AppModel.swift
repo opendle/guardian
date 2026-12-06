@@ -1,6 +1,7 @@
 import Foundation
 import GuardianShared
 import PCKit
+import SafariServices
 import SwiftUI
 import UIKit
 
@@ -417,9 +418,22 @@ final class AppModel: ObservableObject {
 
     // MARK: Settings
 
-    func openSettings() {
-        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
-        UIApplication.shared.open(url)
+    var canOpenSafariSettings: Bool {
+        if #available(iOS 26.2, *) { return true }
+        return false
+    }
+
+    func openSafariSettings() {
+        if #available(iOS 26.2, *) {
+            Task {
+                do {
+                    try await SFSafariSettings.openExtensionsSettings(
+                        forIdentifiers: [GuardianBundle.safariExtensionBundleID])
+                } catch {
+                    Log.info("open safari settings: \(error)")
+                }
+            }
+        }
     }
 
     // MARK: Stream & Request Polling

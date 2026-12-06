@@ -156,15 +156,18 @@ private struct PairedDashboard: View {
                 VStack(spacing: 0) {
                     StepRow(number: 1, text: "Open Settings")
                     Divider().padding(.leading, 56)
-                    StepRow(number: 2, text: "Safari > Extensions > Guardian")
+                    StepRow(number: 2, text: "Apps > Safari > Extensions > Guardian")
                     Divider().padding(.leading, 56)
                     StepRow(number: 3, text: "Allow on All Websites")
                 }
+                .padding(.bottom, model.canOpenSafariSettings ? 0 : 10)
 
-                Button("Open Settings", action: model.openSettings)
-                    .buttonStyle(PillButtonStyle(kind: .secondary, fullWidth: true))
-                    .padding(.horizontal, 18)
-                    .padding(.bottom, 18)
+                if model.canOpenSafariSettings {
+                    Button("Open Safari Settings", action: model.openSafariSettings)
+                        .buttonStyle(PillButtonStyle(kind: .secondary, fullWidth: true))
+                        .padding(.horizontal, 18)
+                        .padding(.bottom, 18)
+                }
             }
         }
         .background(
