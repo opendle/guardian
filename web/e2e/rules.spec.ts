@@ -1,6 +1,22 @@
 import { expect, test } from "@playwright/test"
 import { kids } from "./helpers"
 
+test("focus the group name when the dialog opens", async ({ page }) => {
+  await page.goto("/rules")
+  const open = page.getByRole("button", { name: "New group" })
+  const name = page.getByRole("dialog").getByRole("textbox", { name: "Name" })
+
+  await open.press("Enter")
+  await expect(name).toBeFocused()
+  await page.keyboard.type("Test group")
+  await expect(name).toHaveValue("Test group")
+
+  await page.keyboard.press("Escape")
+  await expect(open).toBeFocused()
+  await open.press("Enter")
+  await expect(name).toBeFocused()
+})
+
 test("edit a weekly schedule and a limit, then preview the decision", async ({ page, request }) => {
   await page.goto("/rules")
   await page.getByRole("link", { name: /^Games/ }).click()

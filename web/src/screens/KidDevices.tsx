@@ -248,7 +248,7 @@ function AddDevice({
   const qc = useQueryClient()
   const toast = useToast()
   return (
-    <Sheet open={open} onClose={onClose} title="Add device">
+    <Sheet open={open} onClose={onClose} title="Add device" initialFocus="#dev-name">
       <form
         className="form"
         onSubmit={async (e) => {
@@ -280,7 +280,6 @@ function AddDevice({
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="MacBook Air"
-            autoFocus
             required
           />
         </div>
@@ -387,7 +386,7 @@ function EditDevice({ device, onClose }: { device: Device | null; onClose: () =>
     onClose()
   }
   return (
-    <Sheet open onClose={onClose} title={device.name}>
+    <Sheet open onClose={onClose} title={device.name} initialFocus="#dev-rename">
       <form
         className="form"
         onSubmit={(e) => {

@@ -233,7 +233,7 @@ function NewGroup({ open, onClose }: { open: boolean; onClose: () => void }) {
   const nav = useNavigate()
   const toast = useToast()
   return (
-    <Sheet open={open} onClose={onClose} title="New group">
+    <Sheet open={open} onClose={onClose} title="New group" initialFocus="#g-name">
       <form
         className="form"
         onSubmit={async (e) => {
@@ -252,13 +252,7 @@ function NewGroup({ open, onClose }: { open: boolean; onClose: () => void }) {
       >
         <div className="field">
           <label htmlFor="g-name">Name</label>
-          <input
-            id="g-name"
-            className="input big"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            autoFocus
-          />
+          <input id="g-name" className="input big" value={name} onChange={(e) => setName(e.target.value)} />
         </div>
         <button className="btn primary big" disabled={!name.trim()}>
           Create

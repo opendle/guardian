@@ -95,7 +95,7 @@ function AddKid({ open, onClose }: { open: boolean; onClose: () => void }) {
   const qc = useQueryClient()
   const toast = useToast()
   return (
-    <Sheet open={open} onClose={onClose} title="Add a kid">
+    <Sheet open={open} onClose={onClose} title="Add a kid" initialFocus="#kid-name">
       <form
         className="form"
         onSubmit={async (e) => {
@@ -435,7 +435,12 @@ function InviteSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
     onClose()
   }
   return (
-    <Sheet open={open} onClose={close} title={link ? `Invite for ${name}` : "Invite an adult"}>
+    <Sheet
+      open={open}
+      onClose={close}
+      title={link ? `Invite for ${name}` : "Invite an adult"}
+      initialFocus="#inv-name"
+    >
       {link ? (
         <div className="form">
           <Copyable label="Link" value={link.url} />
@@ -468,7 +473,6 @@ function InviteSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
               className="input big"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              autoFocus
             />
           </div>
           <button className="btn primary big" disabled={!name.trim()}>

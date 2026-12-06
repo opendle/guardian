@@ -1,5 +1,5 @@
 import { X } from "lucide-react"
-import { useEffect, useRef, type ReactNode } from "react"
+import { useLayoutEffect, useRef, type ReactNode } from "react"
 
 /** Modal: bottom sheet on phones, centered dialog on wide screens. */
 export function Sheet({
@@ -8,20 +8,26 @@ export function Sheet({
   title,
   children,
   wide,
+  initialFocus,
 }: {
   open: boolean
   onClose: () => void
   title: ReactNode
   children: ReactNode
   wide?: boolean
+  initialFocus?: string
 }) {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const d = ref.current
     if (!d) return
-    if (open && !d.open) d.showModal()
+    if (open && !d.open) {
+      // React's autoFocus runs while the dialog is still closed.
+      if (initialFocus) d.querySelector(initialFocus)?.setAttribute("autofocus", "")
+      d.showModal()
+    }
     if (!open && d.open) d.close()
-  }, [open])
+  }, [open, initialFocus])
   return (
     <dialog
       ref={ref}
