@@ -266,7 +266,7 @@ export class Core {
     const id = this.activeTabId();
     const t = id === undefined ? undefined : this.tabs.get(id);
     const tab =
-      t && !this.isOwnPage(t.url)
+      t && t.url && !this.isOwnPage(t.url)
         ? {
             tab_id: t.id,
             window_id: t.windowId,
