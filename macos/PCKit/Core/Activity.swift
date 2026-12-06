@@ -62,9 +62,14 @@ public struct SegmentBuilder: Sendable {
     {
         var out: [UsageSegment] = []
         if var open = current {
-            if let subject, subject.key == open.subject.key {
-                if subject != open.subject {
-                    open.subject = subject
+            if let subject, subject.key == open.subject.key, !Self.newWindow(subject, open.subject) {
+                var next = subject
+                // A missing title (no focused window for a moment) keeps the segment's document.
+                if next.windowTitle == nil, let t = open.subject.fields["window_title"] {
+                    next.fields["window_title"] = t
+                }
+                if next != open.subject {
+                    open.subject = next
                     current = open
                 }
                 if mediaPlaying { lastMediaAt = now }
@@ -85,6 +90,12 @@ public struct SegmentBuilder: Sendable {
             out.append(seg)
         }
         return out
+    }
+
+    /// Another window or document of the same app: a new segment (device protocol > Usage).
+    static func newWindow(_ s: Subject, _ open: Subject) -> Bool {
+        guard s.kind == .app, let t = s.windowTitle, let o = open.windowTitle else { return false }
+        return t != o
     }
 
     /// The open segment with a later `ended_at`, every `interval`.

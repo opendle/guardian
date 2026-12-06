@@ -47,6 +47,7 @@ public struct Subject: Codable, Sendable, Hashable {
     public var processName: String? { fields["process_name"]?.stringValue }
     public var url: String? { fields["url"]?.stringValue }
     public var title: String? { fields["title"]?.stringValue }
+    public var windowTitle: String? { fields["window_title"]?.stringValue }
 
     /// Cache and log key: `app:<bundle_id>`, `app:<bundle_id>/<process>` or `web:<url>`.
     public var key: String {

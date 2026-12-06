@@ -358,6 +358,22 @@ final class SegmentBuilderTests: XCTestCase {
         XCTAssertEqual(sb.current?.subject.title, "Two")
         XCTAssertEqual(sb.current?.id, "s1")
     }
+
+    func testNewWindowTitleSplitsAppSegment() {
+        var sb = builder()
+        let doc1 = Subject.app(bundleID: "com.apple.Preview", name: "Preview", windowTitle: "Maths.pdf")
+        let doc2 = Subject.app(bundleID: "com.apple.Preview", name: "Preview", windowTitle: "Lego.pdf")
+        let none = Subject.app(bundleID: "com.apple.Preview", name: "Preview")
+        _ = sb.update(subject: none, now: t0)
+        XCTAssertEqual(sb.update(subject: doc1, now: t0 + 1), [])
+        XCTAssertEqual(sb.update(subject: none, now: t0 + 2), [])
+        XCTAssertEqual(sb.current?.subject.windowTitle, "Maths.pdf")
+        let out = sb.update(subject: doc2, now: t0 + 5)
+        XCTAssertEqual(out.map(\.id), ["s1", "s2"])
+        XCTAssertEqual(out[0].subject.windowTitle, "Maths.pdf")
+        XCTAssertEqual(out[0].endedAt, t0 + 5)
+        XCTAssertEqual(out[1].subject.windowTitle, "Lego.pdf")
+    }
 }
 
 final class OutboxTests: XCTestCase {
