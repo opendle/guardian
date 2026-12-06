@@ -46,7 +46,18 @@ public struct Outbox: Codable, Sendable, Equatable {
 
     public mutating func prune(now: Date) {
         events = events.filter { now.timeIntervalSince($0.value.value.at) < Self.maxAge }
-        segments = segments.filter { now.timeIntervalSince($0.value.value.endedAt) < Self.maxAge }
+        segments = segments.filter {
+            let s = $0.value.value
+            guard now.timeIntervalSince(s.endedAt) < Self.maxAge else { return false }
+            return Self.isValidSubject(s.subject)
+        }
+    }
+
+    private static func isValidSubject(_ subject: Subject) -> Bool {
+        switch subject.kind {
+        case .web: !(subject.url ?? "").isEmpty
+        case .app: !(subject.bundleID ?? "").isEmpty
+        }
     }
 
     /// Segments left open by a previous run (crash, kill) end at their last flush.
