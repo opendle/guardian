@@ -31,6 +31,15 @@ final class DeviceContractTests: XCTestCase {
         XCTAssertEqual(try JSONValue(encoding: req), c["request"])
     }
 
+    func testPairIPadOS() throws {
+        let c = try contract("device/v1/pair-ipados.json")
+        try assertRoundTrip(PairRequest.self, c["request"])
+        try assertRoundTrip(PairResponse.self, c["response"]?["body"])
+        let req = PairRequest(
+            code: "7KQM-4XPN", platform: "ipados", osVersion: "27.0", clientVersion: "1.0.1", hardwareModel: "iPad16,6")
+        XCTAssertEqual(try JSONValue(encoding: req), c["request"])
+    }
+
     func testPairInvalid() throws {
         let c = try contract("device/v1/pair-invalid.json")
         try assertRoundTrip(PairRequest.self, c["request"])

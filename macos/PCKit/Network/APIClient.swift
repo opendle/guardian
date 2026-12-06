@@ -36,7 +36,12 @@ public struct APIClient: DeviceAPI {
 
     public static func userAgent(clientVersion: String) -> String {
         let v = ProcessInfo.processInfo.operatingSystemVersion
-        return "ParentalControl/\(clientVersion) (macOS \(v.majorVersion).\(v.minorVersion).\(v.patchVersion))"
+        #if os(iOS)
+            let os = "iPadOS"
+        #else
+            let os = "macOS"
+        #endif
+        return "ParentalControl/\(clientVersion) (\(os) \(v.majorVersion).\(v.minorVersion).\(v.patchVersion))"
     }
 
     public func url(_ path: String) -> URL {

@@ -31,9 +31,11 @@ public struct PairRequest: Codable, Sendable, Equatable {
         case hardwareModel = "hardware_model"
     }
 
-    public init(code: String, osVersion: String, clientVersion: String, hardwareModel: String?) {
+    public init(
+        code: String, platform: String = "macos", osVersion: String, clientVersion: String, hardwareModel: String?
+    ) {
         self.code = code
-        self.platform = "macos"
+        self.platform = platform
         self.osVersion = osVersion
         self.clientVersion = clientVersion
         self.hardwareModel = hardwareModel

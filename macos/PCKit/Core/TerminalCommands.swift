@@ -90,64 +90,66 @@ public protocol ProcessSource {
     func lastInput(tty: dev_t) -> Date?
 }
 
-/// Reads the process table with `sysctl` (no permission needed for the current user's processes).
-public struct SystemProcessSource: ProcessSource {
-    public init() {}
+#if os(macOS)
+    /// Reads the process table with `sysctl` (no permission needed for the current user's processes).
+    public struct SystemProcessSource: ProcessSource {
+        public init() {}
 
-    public func processes() -> [ProcInfo] {
-        // All users: terminal sessions run under `login` (root), so a per-user list breaks the tree.
-        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0]
-        var size = 0
-        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 0 else { return [] }
-        size += size / 8  // processes started between the two calls
-        var buf = [kinfo_proc](repeating: kinfo_proc(), count: size / MemoryLayout<kinfo_proc>.stride)
-        guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0 else { return [] }
-        let n = size / MemoryLayout<kinfo_proc>.stride
-        return buf.prefix(n).map { k in
-            var comm = k.kp_proc.p_comm
-            let name = withUnsafeBytes(of: &comm) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-            let stat = Int32(k.kp_proc.p_stat)
-            let tdev = k.kp_eproc.e_tdev
-            // `SSTOP` (4) and `SZOMB` (5) from <sys/proc.h>; `NODEV` is -1.
-            return ProcInfo(
-                pid: k.kp_proc.p_pid, ppid: k.kp_eproc.e_ppid, comm: name, running: stat != 4 && stat != 5,
-                tty: tdev == -1 ? nil : tdev)
+        public func processes() -> [ProcInfo] {
+            // All users: terminal sessions run under `login` (root), so a per-user list breaks the tree.
+            var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0]
+            var size = 0
+            guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 0 else { return [] }
+            size += size / 8  // processes started between the two calls
+            var buf = [kinfo_proc](repeating: kinfo_proc(), count: size / MemoryLayout<kinfo_proc>.stride)
+            guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0 else { return [] }
+            let n = size / MemoryLayout<kinfo_proc>.stride
+            return buf.prefix(n).map { k in
+                var comm = k.kp_proc.p_comm
+                let name = withUnsafeBytes(of: &comm) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+                let stat = Int32(k.kp_proc.p_stat)
+                let tdev = k.kp_eproc.e_tdev
+                // `SSTOP` (4) and `SZOMB` (5) from <sys/proc.h>; `NODEV` is -1.
+                return ProcInfo(
+                    pid: k.kp_proc.p_pid, ppid: k.kp_eproc.e_ppid, comm: name, running: stat != 4 && stat != 5,
+                    tty: tdev == -1 ? nil : tdev)
+            }
+        }
+
+        public func arguments(pid: pid_t) -> (executable: String?, argv: [String])? {
+            var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+            var size = 0
+            guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return nil }
+            var buf = [UInt8](repeating: 0, count: size)
+            guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0 else { return nil }
+            return Self.parseProcArgs(Array(buf.prefix(size)))
+        }
+
+        /// `KERN_PROCARGS2` layout: argc (Int32), executable path, NUL padding, then argc NUL-terminated strings.
+        static func parseProcArgs(_ buf: [UInt8]) -> (executable: String?, argv: [String])? {
+            guard buf.count > 4 else { return nil }
+            let argc = Int(buf.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) })
+            var i = 4
+            func string() -> String {
+                let start = i
+                while i < buf.count, buf[i] != 0 { i += 1 }
+                return String(decoding: buf[start..<i], as: UTF8.self)
+            }
+            let exe = string()
+            while i < buf.count, buf[i] == 0 { i += 1 }
+            var argv: [String] = []
+            while argv.count < min(argc, 4), i < buf.count {
+                argv.append(string())
+                i += 1
+            }
+            return (exe.isEmpty ? nil : exe, argv)
+        }
+
+        public func lastInput(tty: dev_t) -> Date? {
+            guard let name = devname(tty, S_IFCHR) else { return nil }
+            var st = stat()
+            guard stat("/dev/" + String(cString: name), &st) == 0 else { return nil }
+            return Date(timeIntervalSince1970: TimeInterval(st.st_atimespec.tv_sec))
         }
     }
-
-    public func arguments(pid: pid_t) -> (executable: String?, argv: [String])? {
-        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
-        var size = 0
-        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return nil }
-        var buf = [UInt8](repeating: 0, count: size)
-        guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0 else { return nil }
-        return Self.parseProcArgs(Array(buf.prefix(size)))
-    }
-
-    /// `KERN_PROCARGS2` layout: argc (Int32), executable path, NUL padding, then argc NUL-terminated strings.
-    static func parseProcArgs(_ buf: [UInt8]) -> (executable: String?, argv: [String])? {
-        guard buf.count > 4 else { return nil }
-        let argc = Int(buf.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) })
-        var i = 4
-        func string() -> String {
-            let start = i
-            while i < buf.count, buf[i] != 0 { i += 1 }
-            return String(decoding: buf[start..<i], as: UTF8.self)
-        }
-        let exe = string()
-        while i < buf.count, buf[i] == 0 { i += 1 }
-        var argv: [String] = []
-        while argv.count < min(argc, 4), i < buf.count {
-            argv.append(string())
-            i += 1
-        }
-        return (exe.isEmpty ? nil : exe, argv)
-    }
-
-    public func lastInput(tty: dev_t) -> Date? {
-        guard let name = devname(tty, S_IFCHR) else { return nil }
-        var st = stat()
-        guard stat("/dev/" + String(cString: name), &st) == 0 else { return nil }
-        return Date(timeIntervalSince1970: TimeInterval(st.st_atimespec.tv_sec))
-    }
-}
+#endif
