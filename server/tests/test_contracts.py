@@ -60,10 +60,11 @@ def same_shape(expected: Any, actual: Any, path: str = "") -> None:
 
 def test_all_contract_files_are_covered() -> None:
     covered = {
-        "pair.json", "pair-invalid.json", "config.json", "check-app.json", "check-web-youtube.json",
-        "check-llm-timeout.json", "usage.json", "events.json", "heartbeat.json", "error-revoked.json",
-        "challenge-response.json", "access-request.json", "access-request-get.json", "stream.json",
-        "check-app-browser.json", "usage-background.json", "check-app-process.json", "unlock.json",
+        "pair.json", "pair-ipados.json", "pair-invalid.json", "config.json", "check-app.json",
+        "check-web-youtube.json", "check-llm-timeout.json", "usage.json", "events.json", "heartbeat.json",
+        "error-revoked.json", "challenge-response.json", "access-request.json", "access-request-get.json",
+        "stream.json", "check-app-browser.json", "usage-background.json", "check-app-process.json",
+        "unlock.json",
     }  # fmt: skip
     assert {p.name for p in Path(CONTRACTS).glob("*.json")} == covered
 
@@ -111,6 +112,29 @@ def call(client: TestClient, name: str, token: str | None) -> Any:
 
 def test_pair_invalid(client: TestClient) -> None:
     call(client, "pair-invalid.json", None)
+
+
+def test_pair_ipados(client: TestClient, st: AppState) -> None:
+    with session_scope(st.sessions) as db:
+        kid = Kid(name="Alice", instructions="", created_at=st.clock.now())
+        db.add(kid)
+        db.flush()
+        d = Device(
+            kid_id=kid.id,
+            name="Alice iPad",
+            platform="ipados",
+            pairing_code_hash=sha256("7KQM4XPN"),
+            pairing_expires_at=st.clock.now() + timedelta(minutes=15),
+            created_at=st.clock.now(),
+            last_state={},
+        )
+        db.add(d)
+    r = call(client, "pair-ipados.json", None)
+    with session_scope(st.sessions) as db:
+        stored = db.get(Device, r.json()["device_id"])
+        assert stored is not None
+        assert stored.platform == "ipados"
+        assert stored.hardware_model == "iPad16,6"
 
 
 def test_pair_code_single_use(client: TestClient, paired: dict[str, Any]) -> None:

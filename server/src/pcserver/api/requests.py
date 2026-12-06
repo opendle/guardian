@@ -16,7 +16,6 @@ from ..device.alerts import close_alert
 from ..device.routes import expire_if_due
 from ..device.routes import grant_out as device_grant_out
 from ..errors import ApiError, ErrorResponse, bad_request, not_found
-from ..hub import device_channel
 from ..models import (
     AccessRequest,
     Adult,
@@ -49,6 +48,7 @@ from .common import (
     get_kid,
     grant_out,
     kid_device_ids,
+    publish_device,
     publish_devices,
     rules_changed,
     scope_options,
@@ -393,10 +393,8 @@ def approve(
                 )
             )
         db.commit()
-        st.hub.publish(
-            device_channel(r.device_id), "request_resolved", {"request_id": r.id, "status": r.status}
-        )
-        st.hub.publish(device_channel(r.device_id), "unpaired", {})
+        publish_device(st, r.device_id, "request_resolved", {"request_id": r.id, "status": r.status})
+        publish_device(st, r.device_id, "unpaired", {})
         st.hub.publish("parents", "request", {"request_id": r.id, "kid_id": r.kid_id, "status": r.status})
         st.hub.publish("parents", "device", {"device_id": r.device_id, "kid_id": r.kid_id})
         return request_out(Ctx(st, db), r)

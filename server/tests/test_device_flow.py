@@ -108,7 +108,7 @@ def test_extension_missing(parent: TestClient, clock: FrozenClock, pushes: Pushe
     did, tok = pair_device(parent, kid["id"])
     events(parent, tok, clock, ("x1", "extension_missing", {"since": fmt_ts(clock.now())}))
     assert device(parent, did)["extension"]["status"] == "missing"
-    assert pushes[-1]["body"] == "The Chrome extension is missing or off."
+    assert pushes[-1]["body"] == "Extension is missing or off."
     events(parent, tok, clock, ("x2", "extension_ok", {"version": "1.2.0"}))
     d = device(parent, did)
     assert d["extension"] == {"status": "unknown", "version": "1.2.0"}
@@ -654,7 +654,7 @@ def test_full_unlock_access_request(
     created = parent.post("/api/device/v1/access-requests", json=body, headers=bearer(tok))
     assert created.status_code == 201
     req_id = created.json()["request_id"]
-    assert pushes[-1]["title"] == "Alice asks to unlock this Mac"
+    assert pushes[-1]["title"] == "Alice asks to unlock Alice MacBook"
     assert pushes[-1]["url"] == f"/requests/{req_id}"
 
     req = parent.get(f"/api/requests/{req_id}").json()
@@ -686,3 +686,92 @@ def test_access_request_retry_is_one_request(parent: TestClient, pushes: Pushes)
     assert ids == {body["id"]}
     assert sum(1 for p in pushes if p["type"] == "access_request") == 1
     assert len(parent.get("/api/requests?status=pending").json()) == 1
+
+
+def test_ipados_device_liveness_config_and_notifications(
+    parent: TestClient, st: AppState, clock: FrozenClock, pushes: Pushes
+) -> None:
+    subscribe(parent)
+    kid = add_kid(parent)
+
+    # Create with platform="ipados", rename preserves platform, pair with platform="ipados".
+    created = parent.post(f"/api/kids/{kid['id']}/devices", json={"name": "iPad", "platform": "ipados"})
+    assert created.status_code == 201, created.text
+    did = created.json()["device"]["id"]
+    assert created.json()["device"]["platform"] == "ipados"
+    assert created.json()["device"]["status"] == "pairing"
+
+    renamed = parent.patch(f"/api/devices/{did}", json={"name": "Alice iPad"})
+    assert renamed.status_code == 200
+    assert renamed.json()["platform"] == "ipados"
+
+    paired = parent.post(
+        "/api/device/v1/pair",
+        json={
+            "code": created.json()["code"],
+            "platform": "ipados",
+            "os_version": "27.0",
+            "client_version": "1.0.1",
+            "hardware_model": "iPad16,6",
+        },
+    )
+    assert paired.status_code == 200, paired.text
+    tok = paired.json()["device_token"]
+
+    # Config on iPadOS omits terminal processes; device starts online.
+    cfg = parent.get("/api/device/v1/config", headers=bearer(tok))
+    assert cfg.status_code == 200
+    assert cfg.json()["processes"] == []
+    assert device(parent, did)["status"] == "online"
+
+    # Heartbeat keeps it online.
+    clock.advance(minutes=2)
+    hb_at = clock.now()
+    assert parent.post("/api/device/v1/heartbeat", json={}, headers=bearer(tok)).status_code == 200
+    assert device(parent, did)["status"] == "online"
+
+    # Past silent_after_minutes (and even > 24h): asleep, never silent, zero alerts/pushes.
+    clock.advance(minutes=10)
+    tick(st)
+    d = device(parent, did)
+    assert d["status"] == "asleep"
+    assert d["status_since"] == fmt_ts(hb_at)
+    assert d["open_alerts"] == []
+    assert pushes == []
+
+    clock.advance(hours=30)
+    tick(st)
+    d = device(parent, did)
+    assert d["status"] == "asleep"
+    assert d["open_alerts"] == []
+    assert pushes == []
+
+    # Resuming heartbeat returns to online.
+    assert parent.post("/api/device/v1/heartbeat", json={}, headers=bearer(tok)).status_code == 200
+    assert device(parent, did)["status"] == "online"
+
+    # Unlock and unpair requests use device-neutral copy (device name, never hardcoded "Mac").
+    for req_id, bundle_id, verb in (
+        ("0193a6c7-0000-7000-8000-0000000000c1", "guardian.unlock", "unlock"),
+        ("0193a6c7-0000-7000-8000-0000000000c2", "guardian.unpair", "unpair"),
+    ):
+        r = parent.post(
+            "/api/device/v1/access-requests",
+            json={"id": req_id, "subject": {"kind": "app", "bundle_id": bundle_id, "app_name": verb}},
+            headers=bearer(tok),
+        )
+        assert r.status_code == 201, r.text
+        assert pushes[-1]["title"] == f"Alice asks to {verb} Alice iPad"
+        assert "Mac" not in pushes[-1]["title"]
+
+
+def test_access_request_payload_fallback_device_name() -> None:
+    from pcserver.models import AccessRequest, Kid, Subject
+    from pcserver.push.notify import access_request_payload
+
+    kid = Kid(id="k1", name="Alice")
+    for bundle_id, verb in (("guardian.unlock", "unlock"), ("guardian.unpair", "unpair")):
+        sub = Subject(id="s1", key=f"app:{bundle_id}", kind="app", bundle_id=bundle_id)
+        req = AccessRequest(id="r1", kid_id="k1", device_id="d1", subject_id="s1", subject=sub)
+        payload = access_request_payload(req, kid)
+        assert payload.title == f"Alice asks to {verb} this device"

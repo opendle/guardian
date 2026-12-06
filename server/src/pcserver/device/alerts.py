@@ -12,6 +12,7 @@ from ..clock import fmt_ts, parse_ts
 from ..models import Alert, Device, DeviceEvent, Kid
 from ..push.notify import PushPayload, alert_payload
 from ..rules.service import get_settings
+from .capabilities import device_capabilities
 
 if TYPE_CHECKING:
     from ..state import AppState
@@ -207,20 +208,23 @@ def device_state(
     quit_alert = open_alert(db, d, "quit")
     if quit_alert is not None:
         return "stopped", quit_alert.opened_at
+    caps = device_capabilities(d)
     ev = last_lifecycle(db, d.id)
     seen = d.last_seen_at
     if _is_off(ev, d):
         assert ev is not None
-        if open_alert(db, d, "silent") is not None:
+        if caps.heartbeat_liveness and open_alert(db, d, "silent") is not None:
             return "silent", ev.at
         return "off", ev.at
     if _is_asleep(ev, d):
         since = ev.at if ev is not None and ev.type == "sleep" else seen
-        if open_alert(db, d, "silent") is not None:
+        if caps.heartbeat_liveness and open_alert(db, d, "silent") is not None:
             return "silent", since
         return "asleep", since
     if seen is not None and now - seen <= timedelta(minutes=silent_after_minutes):
         return "online", None
+    if not caps.heartbeat_liveness:
+        return ("asleep", seen) if d.paired_at else ("pairing", None)
     return ("silent", seen) if d.paired_at else ("pairing", None)
 
 
@@ -239,6 +243,8 @@ def check_silent(st: AppState, db: Session) -> list[PushPayload]:
     ).all()
     new: list[Alert] = []
     for d in devices:
+        if not device_capabilities(d).heartbeat_liveness:
+            continue
         ev = last_lifecycle(db, d.id)
         if _is_off(ev, d):
             continue

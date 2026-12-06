@@ -47,11 +47,12 @@ def subject_label(s: Subject) -> str:
     return title or info.host or info.url or "Web page"
 
 
-def access_request_payload(r: AccessRequest, kid: Kid) -> PushPayload:
+def access_request_payload(r: AccessRequest, kid: Kid, device: Device | None = None) -> PushPayload:
+    target = (device.name.strip() if device and device.name else "") or "this device"
     if r.subject.bundle_id == "guardian.unlock":
-        title = f"{kid.name} asks to unlock this Mac"[:120]
+        title = f"{kid.name} asks to unlock {target}"[:120]
     elif r.subject.bundle_id == "guardian.unpair":
-        title = f"{kid.name} asks to unpair this Mac"[:120]
+        title = f"{kid.name} asks to unpair {target}"[:120]
     else:
         title = f"{kid.name} asks for {subject_label(r.subject)}"[:120]
     actions = (
@@ -104,7 +105,7 @@ ALERT_TEXT = {
     "quit": "The app was quit. Protection is off.",
     "silent": "No contact. Protection may be off.",
     "killed": "The app was stopped without a clean exit.",
-    "extension_missing": "The Chrome extension is missing or off.",
+    "extension_missing": "Extension is missing or off.",
     "unpaired": "The device was unpaired.",
 }
 

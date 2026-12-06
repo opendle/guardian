@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import date, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from ..clock import fmt_ts
 from ..device.alerts import device_state, open_alert
+from ..device.capabilities import Platform, normalize_platform
 from ..errors import not_found
 from ..hub import device_channel
 from ..llm.context import age_on
@@ -198,7 +200,7 @@ class DeviceOut(BaseModel):
     id: str
     kid_id: str
     name: str
-    platform: str
+    platform: Platform
     status: DeviceStatus
     status_since: str | None = Field(description="Start of asleep, off, stopped or silent")
     extension: ExtensionOut
@@ -237,7 +239,7 @@ def device_out(st: AppState, db: Session, d: Device) -> DeviceOut:
         id=d.id,
         kid_id=d.kid_id,
         name=d.name,
-        platform=d.platform,
+        platform=normalize_platform(d.platform),
         status=status,  # type: ignore[arg-type]
         status_since=ts(since),
         extension=ExtensionOut(status=ext, version=d.extension_version),  # type: ignore[arg-type]
@@ -262,9 +264,14 @@ def kid_device_ids(db: Session, kid_id: str | None = None) -> list[str]:
     return list(db.scalars(q))
 
 
-def publish_devices(st: AppState, device_ids: list[str], event: str, data: dict[str, object]) -> None:
+def publish_device(st: AppState, device_id: str, event: str, data: dict[str, Any]) -> None:
+    """Deliver a server → device event (SSE today; Option B APNs hook goes here)."""
+    st.hub.publish(device_channel(device_id), event, data)
+
+
+def publish_devices(st: AppState, device_ids: Iterable[str], event: str, data: dict[str, Any]) -> None:
     for did in device_ids:
-        st.hub.publish(device_channel(did), event, data)
+        publish_device(st, did, event, data)
 
 
 def rules_changed(st: AppState, db: Session) -> None:

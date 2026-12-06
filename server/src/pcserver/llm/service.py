@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from sqlalchemy import func, select
 from starlette.concurrency import run_in_threadpool
 
+from ..api.common import publish_devices
 from ..db import session_scope
 from ..models import Device, Kid, LlmAnswer
 from ..rules import timeutil
@@ -231,8 +232,7 @@ class LlmService:
             device_ids = await run_in_threadpool(store)
             if key in self.pending:
                 self.pending.discard(key)
-                for did in device_ids:
-                    st.hub.publish(f"device:{did}", "invalidate_cache", {"keys": [subject_key]})
+                publish_devices(st, device_ids, "invalidate_cache", {"keys": [subject_key]})
             return LlmResult(d.decision, d.kid_reason, d.parent_note, expires, False, d.model, d.latency_ms)
         except Exception:
             self.pending.discard(key)

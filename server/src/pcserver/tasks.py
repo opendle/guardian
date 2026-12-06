@@ -9,9 +9,9 @@ from datetime import timedelta
 from sqlalchemy import delete, select
 from starlette.concurrency import run_in_threadpool
 
+from .api.common import publish_devices
 from .db import session_scope
 from .device.alerts import check_silent
-from .hub import device_channel
 from .models import (
     AccessRequest,
     Alert,
@@ -46,12 +46,10 @@ def expire_requests(st: AppState) -> int:
             out.append((r.id, r.kid_id))
         db.flush()
         for rid, kid_id in out:
-            for did in db.scalars(
-                select(Device.id).where(Device.kid_id == kid_id, Device.token_hash.is_not(None))
-            ):
-                st.hub.publish(
-                    device_channel(did), "request_resolved", {"request_id": rid, "status": "expired"}
-                )
+            device_ids = list(
+                db.scalars(select(Device.id).where(Device.kid_id == kid_id, Device.token_hash.is_not(None)))
+            )
+            publish_devices(st, device_ids, "request_resolved", {"request_id": rid, "status": "expired"})
             st.hub.publish("parents", "request", {"request_id": rid, "kid_id": kid_id, "status": "expired"})
         return len(out)
 

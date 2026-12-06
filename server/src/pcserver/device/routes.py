@@ -39,6 +39,7 @@ from ..security import new_token, normalize_pairing_code, sha256
 from ..state import AppState, get_db, get_state
 from ..subjects import SubjectIn, to_info, upsert_subject
 from .alerts import apply_event, close_alert, notify_alerts
+from .capabilities import Platform, device_capabilities
 
 router = APIRouter(
     prefix="/api/device/v1",
@@ -111,7 +112,7 @@ def subject_info(s: SubjectIn) -> Any:
 
 class PairIn(In):
     code: str = Field(max_length=40)
-    platform: str = Field(default="macos", max_length=20)
+    platform: Platform = "macos"
     os_version: str | None = Field(default=None, max_length=40)
     client_version: str | None = Field(default=None, max_length=40)
     hardware_model: str | None = Field(default=None, max_length=60)
@@ -306,13 +307,16 @@ def config(device: Device = Depends(current_device), db: Session = Depends(get_d
         if s.offline_default_action in ("allow", "block", "challenge")
         else "challenge"
     )
+    caps = device_capabilities(device)
     return ConfigOut(
         config_version=s.config_version,
         device=DeviceRef(id=device.id, name=device.name),
         kid=KidRef(id=kid.id, name=kid.name),
         timing=Timing(idle_seconds=s.idle_seconds, extension_missing_seconds=s.extension_missing_seconds),
         offline_default_action=offline,  # type: ignore[arg-type]
-        processes=[WatchedProcess(name=n, label=lab) for n, lab in watched_processes(db)],
+        processes=[WatchedProcess(name=n, label=lab) for n, lab in watched_processes(db)]
+        if caps.terminal_processes
+        else [],
     )
 
 
@@ -591,7 +595,7 @@ def create_access_request(
         kid = db.get(Kid, device.kid_id)
         assert kid is not None
         st.hub.publish("parents", "request", {"request_id": r.id, "kid_id": kid.id, "status": "pending"})
-        send(st, access_request_payload(r, kid))
+        send(st, access_request_payload(r, kid, device))
     elif r.device_id != device.id:
         raise not_found()
     else:

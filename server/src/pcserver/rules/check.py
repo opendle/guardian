@@ -12,7 +12,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ..clock import fmt_ts
 from ..db import session_scope
-from ..models import AccessRequest, Check, Kid, new_id
+from ..models import AccessRequest, Check, Device, Kid, new_id
 from ..push.notify import PushPayload, access_request_payload, llm_notice_payload, send
 from ..subjects import SubjectInfo, upsert_subject
 from .engine import Evaluation, evaluate
@@ -209,7 +209,7 @@ async def run_check(
                             "request",
                             {"request_id": req.id, "kid_id": kid_id, "status": "pending"},
                         )
-                        pushes.append(access_request_payload(req, kid))
+                        pushes.append(access_request_payload(req, kid, db.get(Device, device_id)))
             if decision != "allow" or source == "llm":
                 st.hub.publish(
                     "parents",

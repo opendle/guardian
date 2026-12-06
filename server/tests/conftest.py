@@ -158,14 +158,16 @@ def add_kid(client: TestClient, name: str = "Alice", birthdate: str = "2014-05-1
     return r.json()
 
 
-def pair_device(client: TestClient, kid_id: str, name: str = "Alice MacBook") -> tuple[str, str]:
+def pair_device(
+    client: TestClient, kid_id: str, name: str = "Alice MacBook", platform: str = "macos"
+) -> tuple[str, str]:
     """Returns (device_id, bearer token)."""
-    r = client.post(f"/api/kids/{kid_id}/devices", json={"name": name})
+    r = client.post(f"/api/kids/{kid_id}/devices", json={"name": name, "platform": platform})
     assert r.status_code == 201, r.text
     code = r.json()["code"]
     r = client.post(
         "/api/device/v1/pair",
-        json={"code": code.lower(), "platform": "macos", "os_version": "27.2", "client_version": "1.0.0"},
+        json={"code": code.lower(), "platform": platform, "os_version": "27.2", "client_version": "1.0.0"},
     )
     assert r.status_code == 200, r.text
     return r.json()["device_id"], r.json()["device_token"]

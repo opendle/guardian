@@ -12,11 +12,20 @@ from sqlalchemy.orm import Session
 from ..auth.sessions import current_adult
 from ..clock import fmt_ts
 from ..errors import ApiError, ErrorResponse, not_found
-from ..hub import device_channel
 from ..models import Adult, Device, Kid, UnlockCode
 from ..security import format_pairing_code, new_pairing_code, new_unlock_code, sha256
 from ..state import AppState, get_db, get_state
-from .common import DeviceOut, KidOut, device_out, get_kid, kid_device_ids, kid_out, publish_devices
+from .common import (
+    DeviceOut,
+    KidOut,
+    Platform,
+    device_out,
+    get_kid,
+    kid_device_ids,
+    kid_out,
+    publish_device,
+    publish_devices,
+)
 
 router = APIRouter(
     prefix="/api",
@@ -94,8 +103,7 @@ def delete_kid(kid_id: str, st: AppState = Depends(get_state), db: Session = Dep
     db.delete(k)
     db.commit()
     st.invalidate_rules()
-    for did in ids:
-        st.hub.publish(device_channel(did), "unpaired", {})
+    publish_devices(st, ids, "unpaired", {})
     return Response(status_code=204)
 
 
@@ -120,7 +128,7 @@ def create_unlock_code(
     db: Session = Depends(get_db),
     adult: Adult = Depends(current_adult),
 ) -> UnlockCodeOut:
-    """One-time code. Entered in the Mac app menu, it turns off protection on that Mac for `minutes`."""
+    """One-time code. Entered on a device, it turns off protection on that device for `minutes`."""
     get_kid(db, kid_id)
     now = st.clock.now()
     active = select(UnlockCode.code_hash).where(UnlockCode.used_at.is_(None), UnlockCode.expires_at > now)
@@ -148,6 +156,7 @@ def create_unlock_code(
 
 class DeviceIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
+    platform: Platform = "macos"
 
 
 class PairingOut(BaseModel):
@@ -187,7 +196,13 @@ def create_device(
     kid_id: str, body: DeviceIn, st: AppState = Depends(get_state), db: Session = Depends(get_db)
 ) -> PairingOut:
     get_kid(db, kid_id)
-    d = Device(kid_id=kid_id, name=body.name.strip(), created_at=st.clock.now(), last_state={})
+    d = Device(
+        kid_id=kid_id,
+        name=body.name.strip(),
+        platform=body.platform,
+        created_at=st.clock.now(),
+        last_state={},
+    )
     db.add(d)
     db.flush()
     return _new_code(st, db, d)
@@ -246,5 +261,5 @@ def revoke_device(
     else:
         raise ApiError(409, "already_revoked", "This device is already removed.")
     db.commit()
-    st.hub.publish(device_channel(device_id), "unpaired", {})
+    publish_device(st, device_id, "unpaired", {})
     return Response(status_code=204)

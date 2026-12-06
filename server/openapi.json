@@ -1721,7 +1721,7 @@
           "kids"
         ],
         "summary": "Create Unlock Code",
-        "description": "One-time code. Entered in the Mac app menu, it turns off protection on that Mac for `minutes`.",
+        "description": "One-time code. Entered on a device, it turns off protection on that device for `minutes`.",
         "operationId": "create_unlock_code_api_kids__kid_id__unlock_codes_post",
         "parameters": [
           {
@@ -5571,6 +5571,15 @@
             "maxLength": 100,
             "minLength": 1,
             "title": "Name"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "macos",
+              "ipados"
+            ],
+            "title": "Platform",
+            "default": "macos"
           }
         },
         "type": "object",
@@ -5595,6 +5604,10 @@
           },
           "platform": {
             "type": "string",
+            "enum": [
+              "macos",
+              "ipados"
+            ],
             "title": "Platform"
           },
           "status": {
@@ -6951,7 +6964,10 @@
           },
           "platform": {
             "type": "string",
-            "maxLength": 20,
+            "enum": [
+              "macos",
+              "ipados"
+            ],
             "title": "Platform",
             "default": "macos"
           },
