@@ -19,6 +19,7 @@ import { useEffect, useState } from "react"
 import { Link } from "react-router"
 import { api, data } from "../api/client"
 import { keys, useAdults, useKids, useMe, useSettings, useSettingsMutation } from "../api/queries"
+import { formatRelease } from "../lib/appcast"
 import { age, ago, localDate } from "../lib/format"
 import { CHROME_WEB_STORE_URL, useLatestRelease } from "./Install"
 import { disablePush, enablePush, needsInstall, pushState, type PushState } from "../lib/push"
@@ -337,7 +338,7 @@ function Downloads() {
             </span>
             <span className="grow">
               <span className="title">Mac app</span>
-              <span className="sub num">Version {rel.data.version}</span>
+              <span className="sub num">Version {formatRelease(rel.data)}</span>
             </span>
             <Download size={18} className="faint" />
           </a>

@@ -5,16 +5,19 @@ import { useLocation } from "react-router"
 import { api, data } from "../api/client"
 import { keys, useDevices } from "../api/queries"
 import type { Device, Pairing } from "../api/types"
+import { formatRelease, isOutdated, type Release } from "../lib/appcast"
 import { ago, clock, minutesLabel, timer } from "../lib/format"
 import { useNow } from "../lib/live"
 import { Empty } from "../ui/controls"
 import { ALERT_TEXT } from "../ui/Entry"
 import { Sheet } from "../ui/Sheet"
 import { useToast } from "../ui/Toast"
+import { useLatestRelease } from "./Install"
 import { deviceState } from "./status"
 
 export function KidDevices({ kidId }: { kidId: string }) {
   const devices = useDevices(kidId)
+  const rel = useLatestRelease()
   const [adding, setAdding] = useState(false)
   const [pairing, setPairing] = useState<Pairing | null>(null)
   const [editing, setEditing] = useState<Device | null>(null)
@@ -32,6 +35,7 @@ export function KidDevices({ kidId }: { kidId: string }) {
             <DeviceCard
               key={d.id}
               d={d}
+              latest={rel.data}
               focused={d.id === hash}
               onCode={setPairing}
               onEdit={() => setEditing(d)}
@@ -78,11 +82,13 @@ export function KidDevices({ kidId }: { kidId: string }) {
 
 function DeviceCard({
   d,
+  latest,
   focused,
   onCode,
   onEdit,
 }: {
   d: Device
+  latest?: Release | null
   focused: boolean
   onCode: (p: Pairing) => void
   onEdit: () => void
@@ -117,6 +123,8 @@ function DeviceCard({
     ["macOS", d.os_version],
     ["Model", d.hardware_model],
   ]
+  const outdated = isOutdated(d.client_version, latest)
+  const visibleFacts = facts.filter(([, v]) => v)
   return (
     <article
       id={d.id}
@@ -150,21 +158,25 @@ function DeviceCard({
           ))}
         </ul>
       )}
-      {d.status === "pairing" || d.status === "unpaired" ? (
+      {visibleFacts.length > 0 && (
+        <dl className="facts">
+          {visibleFacts.map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd className="num">
+                {v}
+                {k === "App" && outdated && latest && (
+                  <span className="device-update">→ {formatRelease(latest)}</span>
+                )}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {(d.status === "pairing" || d.status === "unpaired") && (
         <button className="btn" onClick={newCode}>
           <KeyRound size={18} /> New pairing code
         </button>
-      ) : (
-        <dl className="facts">
-          {facts
-            .filter(([, v]) => v)
-            .map(([k, v]) => (
-              <div key={k}>
-                <dt>{k}</dt>
-                <dd className="num">{v}</dd>
-              </div>
-            ))}
-        </dl>
       )}
     </article>
   )

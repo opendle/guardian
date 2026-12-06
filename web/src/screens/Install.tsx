@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Download, ExternalLink } from "lucide-react"
 import type { ReactNode } from "react"
 import { Link } from "react-router"
-import { latestRelease } from "../lib/appcast"
+import { formatRelease, latestRelease } from "../lib/appcast"
 import { Copyable } from "./KidDevices"
 
 const APPCAST = "/updates/macos/appcast.xml"
@@ -39,7 +39,7 @@ export function InstallPage() {
           <Copyable label="Command" value={`curl -fsSL ${origin}/install.sh | bash`} />
           {rel.data && (
             <a className="btn ghost sm" href={rel.data.url} download>
-              <Download size={16} /> Download version {rel.data.version}
+              <Download size={16} /> Download version {formatRelease(rel.data)}
             </a>
           )}
           {rel.data === null && <p className="error-line">No release on this server.</p>}

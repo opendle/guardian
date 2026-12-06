@@ -1157,6 +1157,18 @@ a.esheet-url:hover {
   font-size: 0.9375rem;
 }
 
+.device-update {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--challenge-soft);
+  color: var(--challenge);
+  font-size: 0.75rem;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
 .devices-add {
   display: flex;
   flex-wrap: wrap;
