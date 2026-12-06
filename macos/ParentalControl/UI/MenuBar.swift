@@ -55,18 +55,27 @@ final class MenuBar: NSObject, NSMenuDelegate {
             if app.canCheckForUpdates {
                 add("Check for Updates…") { $0.checkForUpdates() }
             }
+            addVersionItems()
             menu.addItem(.separator())
             add("Unpair…") { $0.showUnpair() }
         } else {
             if app.canCheckForUpdates {
                 add("Check for Updates…") { $0.checkForUpdates() }
-                menu.addItem(.separator())
             }
+            addVersionItems()
+            menu.addItem(.separator())
             add("Pair This Mac…") { $0.showPairing() }
         }
         let quit = add("Quit") { _ in NSApp.terminate(nil) }
         quit.isAlternate = true
         quit.keyEquivalentModifierMask = .option
+    }
+
+    private func addVersionItems() {
+        add("Version \(app.env.clientVersion)") { $0.showAbout() }
+        let copy = add("Copy Version") { $0.copyVersion() }
+        copy.isAlternate = true
+        copy.keyEquivalentModifierMask = .option
     }
 
     private func header() -> NSMenuItem {

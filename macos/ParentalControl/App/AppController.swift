@@ -161,6 +161,16 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     func checkForUpdates() { updater.checkForUpdates() }
 
+    func showAbout() {
+        NSApp.activate()
+        NSApp.orderFrontStandardAboutPanel(nil)
+    }
+
+    func copyVersion() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(env.clientVersion, forType: .string)
+    }
+
     var health: Health {
         guard let agent, agent.pairing != nil else { return .unpaired }
         if agent.isUnlocked, let u = agent.unlock {
