@@ -86,5 +86,10 @@ test("all screens", async ({ browser, request }) => {
   })
   await shoot(browser, "group", `/rules/${games.id}`)
   await shoot(browser, "sort", "/rules/sort")
+  await shoot(browser, "sort-select", "/rules/sort", true, async (page) => {
+    const boxes = page.locator(".sort-list .sort-check")
+    await boxes.nth(1).click()
+    await boxes.nth(3).click({ modifiers: ["Shift"] })
+  })
   await shoot(browser, "settings", "/settings")
 })

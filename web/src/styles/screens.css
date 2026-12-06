@@ -1771,8 +1771,146 @@ a.esheet-url:hover {
 
 /* ---------- Sort ---------- */
 
-.sort-list .row {
+.sort-bar {
+  margin-bottom: 16px;
+}
+
+.sort-row {
   min-height: 64px;
+  padding: 0 16px 0 4px;
+  gap: 0;
+}
+
+.sort-row.on {
+  background: color-mix(in oklab, var(--ink) 5%, var(--surface));
+}
+
+.sort-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 64px;
+  padding: 10px 0 10px 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.sort-check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.sort-check .box {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  border: 1.5px solid var(--ink-3);
+  background: var(--surface);
+  color: var(--surface);
+  transition:
+    background 0.12s,
+    border-color 0.12s;
+}
+
+.sort-check:hover .box {
+  border-color: var(--ink-2);
+}
+
+.sort-check:focus-visible {
+  outline: none;
+}
+
+.sort-check:focus-visible .box {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.sort-check[aria-checked="true"] .box,
+.sort-check[aria-checked="mixed"] .box {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+
+.sort-check .dash {
+  width: 10px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--surface);
+}
+
+.sort-row .sort-title {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.sort-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sort-title .kind-word {
+  flex: none;
+}
+
+.sort-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sort-visits {
+  color: var(--ink-2);
+  font-weight: 600;
+  font-size: 0.8125rem;
+}
+
+.sort-actions {
+  align-items: center;
+  margin-top: 16px;
+  padding: 8px 8px 8px 0;
+}
+
+.sort-actions .grow {
+  flex: 1;
+}
+
+.sort-count {
+  font-family: var(--display);
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.sort-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sort-sheet-foot {
+  display: flex;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 520px) {
+  .sort-actions .btn {
+    padding-inline: 12px;
+  }
 }
 
 .kind-word {

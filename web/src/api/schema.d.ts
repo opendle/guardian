@@ -833,6 +833,43 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  "/api/unknown/ignore": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Ignore
+     * @description Hide items from GET /api/unknown. They show with `ignored=true`.
+     */
+    post: operations["ignore_api_unknown_ignore_post"]
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  "/api/unknown/unignore": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Unignore */
+    post: operations["unignore_api_unknown_unignore_post"]
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   "/api/checks/{check_id}": {
     parameters: {
       query?: never
@@ -1716,6 +1753,11 @@ export interface components {
       /** Queue Length */
       queue_length?: number | null
     }
+    /** IgnoreIn */
+    IgnoreIn: {
+      /** Matchers */
+      matchers: components["schemas"]["MatcherSuggestion"][]
+    }
     /** InviteIn */
     InviteIn: {
       /** Name */
@@ -2468,6 +2510,11 @@ export interface components {
       matcher: components["schemas"]["MatcherSuggestion"]
       /** Seconds */
       seconds: number
+      /**
+       * Visits
+       * @description Visits in the interval: consecutive on-screen segments of one subject count once
+       */
+      visits: number
       /** Kid Ids */
       kid_ids: string[]
       /** Last Seen At */
@@ -5489,6 +5536,8 @@ export interface operations {
       query?: {
         days?: number
         kid_id?: string | null
+        /** @description true: only ignored items; false: ignored items left out */
+        ignored?: boolean
         limit?: number
       }
       header?: never
@@ -5505,6 +5554,104 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["UnknownItem"][]
         }
+      }
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+    }
+  }
+  ignore_api_unknown_ignore_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["IgnoreIn"]
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+    }
+  }
+  unignore_api_unknown_unignore_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["IgnoreIn"]
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
       }
       /** @description Bad Request */
       400: {

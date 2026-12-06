@@ -5,6 +5,8 @@ test("focus the group name when the dialog opens", async ({ page }) => {
   await page.goto("/rules")
   const open = page.getByRole("button", { name: "New group" })
   const name = page.getByRole("dialog").getByRole("textbox", { name: "Name" })
+  // A key press before the groups load is lost.
+  await expect(page.getByRole("link", { name: /^Games/ })).toBeVisible()
 
   await open.press("Enter")
   await expect(name).toBeFocused()
@@ -76,6 +78,26 @@ test("sort an unknown site into a group", async ({ page }) => {
   await page.getByRole("dialog").getByRole("button", { name: "Education" }).click()
   await expect(page.locator(".toast", { hasText: "lichess.org added to Education" })).toBeVisible()
   await expect(row).toBeHidden()
+})
+
+test("select a range with shift-click, ignore it, then restore it", async ({ page }) => {
+  await page.goto("/rules/sort")
+  const boxes = page.locator(".sort-list .sort-check")
+  await expect(boxes.first()).toBeVisible()
+  const n = await boxes.count()
+  await boxes.nth(0).click()
+  await boxes.nth(2).click({ modifiers: ["Shift"] })
+  await expect(page.locator(".sort-count")).toHaveText("3")
+  await page.getByRole("toolbar").getByRole("button", { name: "Ignore" }).click()
+  await expect(page.locator(".toast", { hasText: "3 items ignored" })).toBeVisible()
+  await expect(boxes).toHaveCount(n - 3)
+
+  await page.getByRole("button", { name: "Ignored", exact: true }).click()
+  await expect(boxes).toHaveCount(3)
+  await boxes.nth(0).click()
+  await page.getByRole("checkbox", { name: "Select all" }).click()
+  await page.getByRole("toolbar").getByRole("button", { name: "Restore" }).click()
+  await expect(page.getByText("Nothing ignored")).toBeVisible()
 })
 
 test("add a terminal command to a group and preview it", async ({ page }) => {

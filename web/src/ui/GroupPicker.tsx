@@ -6,32 +6,46 @@ import { keys, useGroups } from "../api/queries"
 import type { MatcherIn } from "../api/types"
 import { useToast } from "./Toast"
 
-/** Tap a group to add the matcher to it. */
-export function GroupPicker({ matcher, onDone }: { matcher: MatcherIn; onDone?: (groupId: string) => void }) {
+/** Tap a group to add the matcher (or all `matchers`) to it. */
+export function GroupPicker({
+  matcher,
+  matchers,
+  onDone,
+}: {
+  matcher?: MatcherIn
+  matchers?: MatcherIn[]
+  onDone?: (groupId: string) => void
+}) {
+  const ms = matchers ?? (matcher ? [matcher] : [])
   const groups = useGroups()
   const qc = useQueryClient()
   const toast = useToast()
   const [busy, setBusy] = useState(false)
   const [name, setName] = useState("")
   const [creating, setCreating] = useState(false)
-  const has = (gid: string) =>
-    groups.data
-      ?.find((g) => g.id === gid)
-      ?.matchers.some((m) => m.kind === matcher.kind && m.value === matcher.value)
+  const has = (gid: string) => {
+    const g = groups.data?.find((x) => x.id === gid)
+    return !!g && ms.every((m) => g.matchers.some((x) => x.kind === m.kind && x.value === m.value))
+  }
 
   const finish = (gid: string, gname: string) => {
     void qc.invalidateQueries({ queryKey: keys.groups })
     void qc.invalidateQueries({ queryKey: keys.unknown })
     void qc.invalidateQueries({ queryKey: ["timeline"] })
-    toast({ text: `${matcher.label ?? matcher.value} added to ${gname}`, tone: "ok" })
+    const what = ms.length === 1 ? (ms[0]!.label ?? ms[0]!.value) : `${ms.length} items`
+    toast({ text: `${what} added to ${gname}`, tone: "ok" })
     onDone?.(gid)
   }
   const add = async (gid: string, gname: string) => {
     setBusy(true)
     try {
-      await data(
-        api.POST("/api/groups/{group_id}/matchers", { params: { path: { group_id: gid } }, body: matcher }),
-      )
+      for (const m of ms) {
+        const r = await api.POST("/api/groups/{group_id}/matchers", {
+          params: { path: { group_id: gid } },
+          body: m,
+        })
+        if (r.response.status !== 409) await data(Promise.resolve(r))
+      }
       finish(gid, gname)
     } catch (e) {
       toast({ text: (e as Error).message, tone: "error" })
@@ -43,7 +57,7 @@ export function GroupPicker({ matcher, onDone }: { matcher: MatcherIn; onDone?: 
     if (!name.trim()) return
     setBusy(true)
     try {
-      const g = await data(api.POST("/api/groups", { body: { name: name.trim(), matchers: [matcher] } }))
+      const g = await data(api.POST("/api/groups", { body: { name: name.trim(), matchers: ms } }))
       finish(g.id, g.name)
     } catch (e) {
       toast({ text: (e as Error).message, tone: "error" })
