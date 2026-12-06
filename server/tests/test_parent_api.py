@@ -373,6 +373,66 @@ FIGMA = {"kind": "app", "bundle_id": "com.figma.Desktop", "app_name": "Figma"}
 LICHESS = {"kind": "web", "url": "https://lichess.org/abc", "title": "Chess game"}
 
 
+def test_timeline_windows_new_tab_and_live_folding(parent: TestClient, clock: FrozenClock) -> None:
+    kid = add_kid(parent)
+    _d, tok = pair_device(parent, kid["id"])
+    t = clock.now() - timedelta(minutes=30)
+    preview = {"kind": "app", "bundle_id": "com.apple.Preview", "app_name": "Preview"}
+    usage(parent, tok, {**preview, "window_title": "Maths.pdf"}, t, 3, "w1")
+    usage(parent, tok, {**preview, "window_title": "Maths.pdf"}, t + timedelta(minutes=3), 1, "w2")
+    usage(parent, tok, {**preview, "window_title": "Lego.pdf"}, t + timedelta(minutes=4), 2, "w3")
+    usage(
+        parent,
+        tok,
+        {"kind": "web", "url": "chrome://newtab/", "title": "New Tab"},
+        t + timedelta(minutes=6),
+        1,
+        "n1",
+    )
+    usage(parent, tok, ROBER, t + timedelta(minutes=7), 10, "r1")
+
+    def challenge(i: int, minute: int) -> None:
+        body = {
+            "id": f"00000000-0000-4000-8000-00000000000{i}",
+            "subject": ROBER,
+            "choice": "continue",
+            "at": fmt_ts(t + timedelta(minutes=minute)),
+            "sent_at": fmt_ts(clock.now()),
+        }
+        assert (
+            parent.post("/api/device/v1/challenge-responses", json=body, headers=bearer(tok)).status_code
+            == 204
+        )
+
+    for i, m in enumerate((9, 10, 11)):
+        challenge(i, m)
+
+    tl = parent.get(f"/api/kids/{kid['id']}/timeline").json()["entries"]
+    act = [
+        (e["subject"]["label"], e["subject"]["window_title"], e["seconds"])
+        for e in tl
+        if e["type"] == "activity"
+    ]
+    assert act == [
+        ("Glitter bomb (Mark Rober)", None, 600),
+        ("Preview", "Lego.pdf", 120),
+        ("Preview", "Maths.pdf", 240),
+    ]
+    ch = [e for e in tl if e["type"] == "challenge"]
+    assert len(ch) == 1 and ch[0]["count"] == 3
+
+    stats = parent.get(f"/api/kids/{kid['id']}/stats").json()
+    assert all(s["subject"]["url"] != "chrome://newtab/" for s in stats["top_subjects"])
+
+    # Live: challenges during the visit fold into its row.
+    recent = parent.get("/api/live/snapshot").json()["kids"][0]["recent"]
+    assert [e["type"] for e in recent] == ["activity"] * 3
+
+    challenge(3, 25)  # after the visit: the collapsed entry stays
+    recent = parent.get("/api/live/snapshot").json()["kids"][0]["recent"]
+    assert [(e["type"], e.get("count")) for e in recent][:2] == [("challenge", 4), ("activity", None)]
+
+
 def test_timeline_stats_unknown(parent: TestClient, clock: FrozenClock) -> None:
     kid = add_kid(parent)
     _d, tok = pair_device(parent, kid["id"])

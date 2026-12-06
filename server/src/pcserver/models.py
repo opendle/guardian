@@ -310,6 +310,7 @@ class Segment(Base):
     ended_at: Mapped[datetime] = Ts()
     open: Mapped[bool] = mapped_column(Boolean, default=False)
     background: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    window_title: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     updated_at: Mapped[datetime] = Ts()
     subject: Mapped[Subject] = relationship()
     __table_args__ = (

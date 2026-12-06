@@ -4932,6 +4932,15 @@
             "type": "string",
             "title": "At"
           },
+          "last_at": {
+            "type": "string",
+            "title": "Last At"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "description": "Same subject and choice within 30 min, collapsed"
+          },
           "device_id": {
             "type": "string",
             "title": "Device Id"
@@ -4963,6 +4972,8 @@
         "required": [
           "id",
           "at",
+          "last_at",
+          "count",
           "device_id",
           "subject",
           "choice",
@@ -8172,6 +8183,18 @@
               }
             ],
             "title": "Title"
+          },
+          "window_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Title",
+            "description": "App window title of this visit (timeline, live)"
           },
           "youtube": {
             "anyOf": [

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
-from datetime import timedelta
+from datetime import datetime, timedelta
+from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
@@ -14,7 +15,7 @@ from sqlalchemy.orm import Session, joinedload
 from starlette.concurrency import run_in_threadpool
 
 from ..auth.sessions import current_adult, detached_adult
-from ..clock import fmt_ts
+from ..clock import fmt_ts, parse_ts
 from ..db import session_scope
 from ..errors import ErrorResponse
 from ..hub import PARENTS, HubEvent
@@ -31,6 +32,7 @@ router = APIRouter(prefix="/api", tags=["live"], responses={401: {"model": Error
 CURRENT_FRESH = timedelta(seconds=90)
 RECENT_WINDOW = timedelta(hours=3)
 RECENT_COUNT = 12
+FOLD_SLACK = timedelta(seconds=10)
 DEBOUNCE_SECONDS = 1.0
 
 
@@ -75,7 +77,7 @@ def kid_live(st: AppState, db: Session, kid: Kid) -> KidLive:
         # Merge with the previous segments of the same subject for a meaningful "since".
         since = seg.started_at
         current = CurrentActivity(
-            subject=ctx.subject(seg.subject),
+            subject=ctx.subject(seg.subject).model_copy(update={"window_title": seg.window_title}),
             device_id=seg.device_id,
             since=fmt_ts(since),
             seconds=round((min(seg.ended_at, now) - since).total_seconds()),
@@ -83,9 +85,9 @@ def kid_live(st: AppState, db: Session, kid: Kid) -> KidLive:
     tz = tz_of(db)
     day_start = timeutil.period_bounds("day", now, tz)[0]
     today = screen_seconds(db, kid.id, day_start, now)
-    entries = build_timeline(
-        st, db, kid.id, now - RECENT_WINDOW, now + timedelta(seconds=1), None, RECENT_COUNT
-    )
+    entries = fold_events(build_timeline(st, db, kid.id, now - RECENT_WINDOW, now + timedelta(seconds=1)))[
+        :RECENT_COUNT
+    ]
     if current is not None:
         for e in entries:
             if getattr(e, "type", "") == "activity" and e.open and e.subject.key == current.subject.key:
@@ -102,6 +104,22 @@ def kid_live(st: AppState, db: Session, kid: Kid) -> KidLive:
         devices=[device_out(st, db, d) for d in devices],
         recent=entries,
     )
+
+
+def fold_events(entries: list[Any]) -> list[Any]:
+    """Drop decisions and challenges made during a shown visit of the same subject: its row carries the mark."""
+    runs: dict[str, list[tuple[datetime, datetime]]] = {}
+    for e in entries:
+        if e.type == "activity":
+            runs.setdefault(e.subject.key, []).append((parse_ts(e.started_at), parse_ts(e.ended_at)))
+
+    def folded(e: Any) -> bool:
+        if e.type not in ("decision", "challenge"):
+            return False
+        first, last = parse_ts(e.at), parse_ts(getattr(e, "last_at", e.at))
+        return any(a - FOLD_SLACK <= first and last <= b + FOLD_SLACK for a, b in runs.get(e.subject.key, ()))
+
+    return [e for e in entries if not folded(e)]
 
 
 def snapshot(st: AppState, db: Session) -> LiveSnapshot:

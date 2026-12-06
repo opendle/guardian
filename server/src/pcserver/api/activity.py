@@ -19,7 +19,7 @@ from ..models import AccessRequest, Alert, ChallengeResponse, Check, Device, Gra
 from ..rules import timeutil
 from ..rules.service import group_seconds, screen_seconds, subject_seconds, tz_of
 from ..state import AppState, get_db, get_state
-from ..subjects import info_from_row
+from ..subjects import info_from_row, is_blank_page
 from .common import Ctx, Decision, GrantOut, Source, SubjectOut, get_kid, grant_out, ts
 
 router = APIRouter(
@@ -100,6 +100,8 @@ class ChallengeEntry(BaseModel):
     type: Literal["challenge"] = "challenge"
     id: str
     at: str
+    last_at: str
+    count: int = Field(description="Same subject and choice within 30 min, collapsed")
     device_id: str
     subject: SubjectOut
     choice: Literal["continue", "go_back"]
@@ -152,10 +154,11 @@ class _Run:
     end: datetime
     seconds: float
     open: bool
+    window_title: str | None
 
 
 def merge_segments(segs: list[Segment], a: datetime, b: datetime) -> list[_Run]:
-    """Merge consecutive segments of one subject (gap ≤ 120 s) into runs. Clips to [a, b)."""
+    """Merge consecutive segments of one subject and window (gap ≤ 120 s) into runs. Clips to [a, b)."""
     runs: list[_Run] = []
     for s in sorted(segs, key=lambda s: s.started_at):
         start, end = max(s.started_at, a), min(s.ended_at, b)
@@ -167,13 +170,14 @@ def merge_segments(segs: list[Segment], a: datetime, b: datetime) -> list[_Run]:
             last
             and last.subject_id == s.subject_id
             and last.first.background == s.background
+            and last.window_title == s.window_title
             and start - last.end <= MERGE_GAP
         ):
             last.end = max(last.end, end)
             last.seconds += secs
             last.open = last.open or s.open
         else:
-            runs.append(_Run(s, s.subject_id, start, end, secs, s.open))
+            runs.append(_Run(s, s.subject_id, start, end, secs, s.open, s.window_title))
     return runs
 
 
@@ -216,7 +220,8 @@ def build_timeline(
             .options(joinedload(Segment.subject))
             .where(Segment.kid_id == kid_id, Segment.ended_at > a, Segment.started_at < b)
         ).all()
-        for run in merge_segments(list(segs), a, b):
+        shown = [s for s in segs if not is_blank_page(s.subject.url)]
+        for run in merge_segments(shown, a, b):
             if run.seconds < MIN_ACTIVITY_SECONDS and not run.open:
                 continue
             last_check = None
@@ -233,7 +238,9 @@ def build_timeline(
                     open=run.open,
                     background=run.first.background,
                     device_id=run.first.device_id,
-                    subject=ctx.subject(run.first.subject),
+                    subject=ctx.subject(run.first.subject).model_copy(
+                        update={"window_title": run.window_title}
+                    ),
                     decision=dref(last_check) if last_check else None,
                 )
             )
@@ -266,21 +273,31 @@ def build_timeline(
 
     if "challenge" in want:
         check_reason = {c.id: c.reason for c in checks}
+        last_cr: dict[tuple[str, str], ChallengeEntry] = {}
         for cr in db.scalars(
             select(ChallengeResponse)
             .options(joinedload(ChallengeResponse.subject))
             .where(ChallengeResponse.kid_id == kid_id, ChallengeResponse.at >= a, ChallengeResponse.at < b)
+            .order_by(ChallengeResponse.at)
         ):
-            entries.append(
-                ChallengeEntry(
-                    id=cr.id,
-                    at=fmt_ts(cr.at),
-                    device_id=cr.device_id,
-                    subject=ctx.subject(cr.subject),
-                    choice=cr.choice,  # type: ignore[arg-type]
-                    reason=check_reason.get(cr.check_id or ""),
-                )
+            k = (cr.subject_id, cr.choice)
+            prev_cr = last_cr.get(k)
+            if prev_cr and cr.at - parse_ts(prev_cr.last_at) <= DECISION_COLLAPSE:
+                prev_cr.count += 1
+                prev_cr.last_at = fmt_ts(cr.at)
+                continue
+            ce = ChallengeEntry(
+                id=cr.id,
+                at=fmt_ts(cr.at),
+                last_at=fmt_ts(cr.at),
+                count=1,
+                device_id=cr.device_id,
+                subject=ctx.subject(cr.subject),
+                choice=cr.choice,  # type: ignore[arg-type]
+                reason=check_reason.get(cr.check_id or ""),
             )
+            last_cr[k] = ce
+            entries.append(ce)
 
     if "request" in want:
         for r in db.scalars(
@@ -446,7 +463,8 @@ def stats(
                 info.channel_id, [str(info.meta.get("channel_name") or info.channel_id), 0.0]
             )
             c[1] += secs
-    top_ids = sorted(per_subject, key=lambda s: -per_subject[s])[:20]
+    listed = [s for s in per_subject if not (s in infos and is_blank_page(infos[s].url))]
+    top_ids = sorted(listed, key=lambda s: -per_subject[s])[:20]
     subjects = {s.id: s for s in db.scalars(select(Subject).where(Subject.id.in_(top_ids)))}
     tz = tz_of(db)
     days: list[DayStat] = []

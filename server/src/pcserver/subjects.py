@@ -77,6 +77,22 @@ class SubjectInfo:
         return self.title or self.host or self.url or "Web page"
 
 
+BLANK_PAGES = frozenset(
+    {
+        "chrome://newtab/",
+        "chrome://new-tab-page/",
+        "chrome://new-tab-page-third-party/",
+        "about:blank",
+        "about:newtab",
+    }
+)
+
+
+def is_blank_page(url: str | None) -> bool:
+    """Empty browser page (new tab): counts as screen time, never shown in history."""
+    return url is not None and url.lower() in BLANK_PAGES
+
+
 def process_name(value: str) -> str:
     """Executable name as the device sends it: lowercase basename (`/usr/local/bin/Claude` → `claude`)."""
     return value.strip().rsplit("/", 1)[-1].strip().lower()

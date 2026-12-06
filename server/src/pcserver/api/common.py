@@ -64,6 +64,9 @@ class SubjectOut(BaseModel):
     url: str | None = None
     host: str | None = None
     title: str | None = None
+    window_title: str | None = Field(
+        default=None, description="App window title of this visit (timeline, live)"
+    )
     youtube: YouTubeInfo | None = None
     groups: list[GroupRef] = []
 

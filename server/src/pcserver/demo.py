@@ -228,7 +228,7 @@ ALICE: list[Item] = [
         "rule",
         "Do you really need Social networks now?",
     ),
-    Item(app("com.figma.Desktop", "Figma"), 1, (10, 30)),
+    Item(app("com.figma.Desktop", "Figma", "Poster – science fair"), 1, (10, 30)),
     Item(page("https://www.duolingo.com/learn", "Duolingo - Learn Spanish"), 1.5, (5, 12), "allow", "rule"),
     Item(page("https://www.netflix.com/watch/81231974", "Netflix"), 1, (20, 45)),
 ]
@@ -421,6 +421,7 @@ def demo_seed(db: Session, now: datetime) -> dict[str, Any]:
                         started_at=t,
                         ended_at=seg_end,
                         open=False,
+                        window_title=it.subject.window_title,
                         updated_at=seg_end,
                     )
                     db.add(seg)

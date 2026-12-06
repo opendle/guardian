@@ -405,6 +405,7 @@ def usage(
             "ended_at": b,
             "open": seg.open,
             "background": seg.background,
+            "window_title": info.window_title or None,
             "updated_at": now,
         }
         if insert_ignore(db, Segment, values, ["id"]):
@@ -423,6 +424,7 @@ def usage(
         else:
             continue  # an open version after the final one (retry out of order)
         row.background = seg.background
+        row.window_title = info.window_title or None
         row.updated_at = now
     db.commit()
     if n:
