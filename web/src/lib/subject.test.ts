@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { guessMatcherKind, monogram, parseTarget, subjectTitle, subjectWhere } from "./subject"
+import { guessMatcherKind, monogram, parseTarget, subjectTitle, subjectWhere, whereUrl } from "./subject"
 import type { Subject } from "../api/types"
 
 const yt: Subject = {
@@ -21,6 +21,28 @@ describe("subject display", () => {
     const page = { ...yt, youtube: null, title: "Khan", host: "www.khanacademy.org" }
     expect(subjectWhere(page)).toBe("khanacademy.org")
     expect(subjectWhere({ key: "app:a", kind: "app", label: "Pages", app_name: "Pages" })).toBeNull()
+  })
+  it("shows the open document of an app", () => {
+    const app: Subject = {
+      key: "app:p",
+      kind: "app",
+      label: "Preview",
+      app_name: "Preview",
+      window_title: "Lego.pdf",
+    }
+    expect(subjectWhere(app)).toBe("Lego.pdf")
+    expect(subjectWhere({ ...app, window_title: "Preview" })).toBeNull()
+    expect(whereUrl(app)).toBeNull()
+  })
+  it("links the channel and the site", () => {
+    expect(whereUrl({ ...yt, youtube: { ...yt.youtube, channel_handle: "@MarkRober" } })).toBe(
+      "https://www.youtube.com/@MarkRober",
+    )
+    expect(whereUrl({ ...yt, youtube: { ...yt.youtube, channel_id: "UCY1kMZp36IQSyNx_9h4mpCg" } })).toBe(
+      "https://www.youtube.com/channel/UCY1kMZp36IQSyNx_9h4mpCg",
+    )
+    const page = { ...yt, youtube: null, url: "https://www.khanacademy.org/math/x?y=1" }
+    expect(whereUrl(page)).toBe("https://www.khanacademy.org/")
   })
   it("shows a terminal command and its terminal", () => {
     const cli: Subject = {

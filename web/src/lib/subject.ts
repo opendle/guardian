@@ -12,9 +12,13 @@ export function subjectTitle(s: Subject): string {
   return t || s.host?.replace(/^www\./, "") || s.label
 }
 
-/** Second line: YouTube channel or host for pages; the terminal app for a terminal command. */
+/** Second line: YouTube channel or host for pages; the terminal app for a terminal command; the open document for other apps. */
 export function subjectWhere(s: Subject): string | null {
-  if (s.kind === "app") return s.process ? (s.app_name ?? s.bundle_id ?? null) : null
+  if (s.kind === "app") {
+    if (s.process) return s.app_name ?? s.bundle_id ?? null
+    const doc = s.window_title?.trim()
+    return doc && doc !== subjectTitle(s) ? doc : null
+  }
   if (s.youtube?.channel_name) return s.youtube.channel_name
   const host = s.host?.replace(/^www\./, "") ?? null
   return host && host !== subjectTitle(s) ? host : null
@@ -22,6 +26,23 @@ export function subjectWhere(s: Subject): string | null {
 
 export function httpUrl(url?: string | null): string | null {
   return url && /^https?:\/\//i.test(url) ? url : null
+}
+
+/** Target of the second line: the YouTube channel page, or the site home page. */
+export function whereUrl(s: Subject): string | null {
+  const url = httpUrl(s.url)
+  if (s.kind !== "web" || !url) return null
+  const yt = s.youtube
+  if (yt?.channel_name) {
+    if (yt.channel_handle) return `https://www.youtube.com/${encodeURI(yt.channel_handle)}`
+    if (yt.channel_id) return `https://www.youtube.com/channel/${encodeURIComponent(yt.channel_id)}`
+    return null
+  }
+  try {
+    return new URL(url).origin + "/"
+  } catch {
+    return null
+  }
 }
 
 export function faviconUrl(s: Pick<Subject, "kind" | "host" | "url" | "bundle_id">): string | null {

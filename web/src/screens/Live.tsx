@@ -4,11 +4,12 @@ import { Link } from "react-router"
 import type { KidLive } from "../api/types"
 import { ago, dur, timer } from "../lib/format"
 import { useLive, useNow } from "../lib/live"
-import { httpUrl, subjectTitle, subjectWhere } from "../lib/subject"
+import { httpUrl, subjectTitle, subjectWhere, whereUrl } from "../lib/subject"
 import { Empty } from "../ui/controls"
 import { ActionPill, DECISION_PAST } from "../ui/actions"
 import { aiNote, Entry, entryKey } from "../ui/Entry"
 import { KidAvatar } from "../ui/Kid"
+import { ExtLink } from "../ui/ExtLink"
 import { SubjectIcon } from "../ui/SubjectIcon"
 import { deviceState, protection } from "./status"
 
@@ -93,7 +94,6 @@ function KidPanel({ k }: { k: KidLive }) {
   const elapsed = cur ? cur.seconds + Math.max(0, (now - (at[k.kid.id] ?? now)) / 1000) : 0
   const today = k.today_seconds + (cur ? elapsed - cur.seconds : 0)
   const where = cur && subjectWhere(cur.subject)
-  const curUrl = cur ? httpUrl(cur.subject.url) : null
   const lastSeen = k.devices
     .map((d) => d.last_seen_at)
     .filter(Boolean)
@@ -124,21 +124,15 @@ function KidPanel({ k }: { k: KidLive }) {
           <SubjectIcon subject={cur.subject} size={56} />
           <div className="now-text">
             <p className="now-title">
-              {!where && curUrl ? (
-                <a className="url-link title-link" href={curUrl} target="_blank" rel="noopener noreferrer">
-                  {subjectTitle(cur.subject)}
-                </a>
-              ) : (
-                subjectTitle(cur.subject)
-              )}
+              <ExtLink href={httpUrl(cur.subject.url)} className="url-link title-link">
+                {subjectTitle(cur.subject)}
+              </ExtLink>
             </p>
             {(where || cur.subject.groups?.length) && (
               <p className="now-where">
                 {where &&
-                  (curUrl ? (
-                    <a className="url-link" href={curUrl} target="_blank" rel="noopener noreferrer">
-                      {where}
-                    </a>
+                  (whereUrl(cur.subject) ? (
+                    <ExtLink href={whereUrl(cur.subject)}>{where}</ExtLink>
                   ) : (
                     <span>{where}</span>
                   ))}

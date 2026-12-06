@@ -1,9 +1,10 @@
 import { Inbox, Laptop, MessageCircleQuestion, Sparkles, Volume2 } from "lucide-react"
 import type { KeyboardEvent } from "react"
-import type { Action, TimelineEntry } from "../api/types"
+import type { Action, Subject, TimelineEntry } from "../api/types"
 import { clock, dur, durShort, minutesLabel } from "../lib/format"
-import { httpUrl, subjectTitle, subjectWhere } from "../lib/subject"
+import { httpUrl, subjectTitle, subjectWhere, whereUrl } from "../lib/subject"
 import { ActionIcon, DECISION_PAST, SOURCE_LABEL } from "./actions"
+import { ExtLink } from "./ExtLink"
 import { SubjectIcon } from "./SubjectIcon"
 
 export const ALERT_TEXT: Record<string, string> = {
@@ -49,25 +50,15 @@ export function Entry({
     : undefined
   const rowProps = click ? { role: "button" as const, tabIndex: 0, onClick: click, onKeyDown } : {}
   const clickable = click ? " clickable" : ""
-  const urlLink = (url: string | null, text: string, className = "url-link") =>
-    url ? (
-      <a
-        className={className}
-        href={url}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={(ev) => ev.stopPropagation()}
-      >
-        {text}
-      </a>
-    ) : (
-      <span className="where">{text}</span>
-    )
+  const titleLink = (subject: Subject) => (
+    <ExtLink href={httpUrl(subject.url)} className="url-link title-link">
+      {subjectTitle(subject)}
+    </ExtLink>
+  )
 
   if (e.type === "activity" || e.type === undefined) {
     const a = e as Extract<TimelineEntry, { started_at: string }>
     const where = subjectWhere(a.subject)
-    const url = httpUrl(a.subject.url)
     const d = a.decision?.decision
     const ai = aiNote(a.decision)
     return (
@@ -75,14 +66,15 @@ export function Entry({
         <time className="t num">{clock(a.started_at)}</time>
         <SubjectIcon subject={a.subject} size={compact ? 36 : 42} />
         <span className="grow">
-          <span className="title">
-            {!where && url
-              ? urlLink(url, subjectTitle(a.subject), "url-link title-link")
-              : subjectTitle(a.subject)}
-          </span>
+          <span className="title">{titleLink(a.subject)}</span>
           {(where || (!compact && a.subject.groups?.length)) && (
             <span className="sub">
-              {where && urlLink(url, where)}
+              {where &&
+                (whereUrl(a.subject) ? (
+                  <ExtLink href={whereUrl(a.subject)}>{where}</ExtLink>
+                ) : (
+                  <span className="where">{where}</span>
+                ))}
               {!compact &&
                 a.subject.groups?.map((g) => (
                   <span key={g.id} className="tag" style={{ "--c": g.color } as React.CSSProperties}>
@@ -113,7 +105,6 @@ export function Entry({
     )
   }
   if (e.type === "decision") {
-    const url = httpUrl(e.subject.url)
     return (
       <div className={`entry event k-decision${clickable}`} {...rowProps}>
         <time className="t num">{clock(e.at)}</time>
@@ -122,8 +113,7 @@ export function Entry({
         </span>
         <span className="grow">
           <span className="title">
-            <b>{DECISION_PAST[e.decision]}</b>{" "}
-            {url ? urlLink(url, subjectTitle(e.subject), "url-link title-link") : subjectTitle(e.subject)}
+            <b>{DECISION_PAST[e.decision]}</b> {titleLink(e.subject)}
           </span>
           {!compact && (e.reason || e.parent_note) && (
             <span className="sub wrap">{e.parent_note || e.reason}</span>
@@ -138,7 +128,6 @@ export function Entry({
   }
   if (e.type === "challenge") {
     const cont = e.choice === "continue"
-    const url = httpUrl(e.subject.url)
     return (
       <div className={`entry event k-challenge${clickable}`} {...rowProps}>
         <time className="t num">{clock(e.at)}</time>
@@ -147,16 +136,19 @@ export function Entry({
         </span>
         <span className="grow">
           <span className="title">
-            <b>{cont ? "Continued" : "Went back"}</b>{" "}
-            {url ? urlLink(url, subjectTitle(e.subject), "url-link title-link") : subjectTitle(e.subject)}
+            <b>{cont ? "Continued" : "Went back"}</b> {titleLink(e.subject)}
           </span>
           {!compact && e.reason && <span className="sub wrap">{e.reason}</span>}
         </span>
+        {e.count > 1 && (
+          <span className="meta">
+            <span className="count num">×{e.count}</span>
+          </span>
+        )}
       </div>
     )
   }
   if (e.type === "request") {
-    const url = httpUrl(e.subject.url)
     const st =
       e.subject.bundle_id === "guardian.unpair" && e.status === "approved"
         ? "Unpaired"
@@ -175,8 +167,7 @@ export function Entry({
         </span>
         <span className="grow">
           <span className="title">
-            <b>Asked</b>{" "}
-            {url ? urlLink(url, subjectTitle(e.subject), "url-link title-link") : subjectTitle(e.subject)}
+            <b>Asked</b> {titleLink(e.subject)}
           </span>
           {!compact && e.message && <span className="sub wrap">“{e.message}”</span>}
           {!compact && e.resolution_reason && <span className="sub wrap">{e.resolution_reason}</span>}

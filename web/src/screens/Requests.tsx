@@ -19,11 +19,12 @@ import type { ChallengeEntry, GrantScope, Kid, MatcherIn, RequestItem } from "..
 import { ago, localDate, minutesLabel, until, getZone } from "../lib/format"
 import { useNow } from "../lib/live"
 import { enablePush, pushState, type PushState } from "../lib/push"
-import { httpUrl, isYouTubeVideo, subjectTitle, subjectWhere } from "../lib/subject"
+import { httpUrl, isYouTubeVideo, subjectTitle, subjectWhere, whereUrl } from "../lib/subject"
 import { Empty } from "../ui/controls"
 import { GroupPicker } from "../ui/GroupPicker"
 import { KidAvatar } from "../ui/Kid"
 import { Sheet } from "../ui/Sheet"
+import { ExtLink } from "../ui/ExtLink"
 import { SubjectIcon } from "../ui/SubjectIcon"
 import { useToast } from "../ui/Toast"
 
@@ -260,33 +261,13 @@ function RequestCard({ r, focused }: { r: RequestItem; focused: boolean }) {
         <SubjectIcon subject={r.subject} size={48} />
         <div className="grow">
           <p className="req-title">
-            {!where && httpUrl(r.subject.url) ? (
-              <a
-                className="url-link title-link"
-                href={httpUrl(r.subject.url)!}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {subjectTitle(r.subject)}
-              </a>
-            ) : (
-              subjectTitle(r.subject)
-            )}
+            <ExtLink href={httpUrl(r.subject.url)} className="url-link title-link">
+              {subjectTitle(r.subject)}
+            </ExtLink>
           </p>
           {where && (
             <p className="muted">
-              {httpUrl(r.subject.url) ? (
-                <a
-                  className="url-link"
-                  href={httpUrl(r.subject.url)!}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  {where}
-                </a>
-              ) : (
-                where
-              )}
+              <ExtLink href={isSystem ? null : whereUrl(r.subject)}>{where}</ExtLink>
             </p>
           )}
         </div>
@@ -472,18 +453,9 @@ function ResolvedCard({ r }: { r: RequestItem }) {
         <SubjectIcon subject={r.subject} size={48} />
         <div className="grow">
           <p className="req-title">
-            {httpUrl(r.subject.url) ? (
-              <a
-                className="url-link title-link"
-                href={httpUrl(r.subject.url)!}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {subjectTitle(r.subject)}
-              </a>
-            ) : (
-              subjectTitle(r.subject)
-            )}
+            <ExtLink href={httpUrl(r.subject.url)} className="url-link title-link">
+              {subjectTitle(r.subject)}
+            </ExtLink>
           </p>
           <p className="muted">
             {r.kid_name}, {ago(r.created_at)}

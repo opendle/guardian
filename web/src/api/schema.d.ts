@@ -1294,6 +1294,13 @@ export interface components {
       id: string
       /** At */
       at: string
+      /** Last At */
+      last_at: string
+      /**
+       * Count
+       * @description Same subject and choice within 30 min, collapsed
+       */
+      count: number
       /** Device Id */
       device_id: string
       subject: components["schemas"]["SubjectOut"]
@@ -2367,6 +2374,11 @@ export interface components {
       host?: string | null
       /** Title */
       title?: string | null
+      /**
+       * Window Title
+       * @description App window title of this visit (timeline, live)
+       */
+      window_title?: string | null
       youtube?: components["schemas"]["YouTubeInfo"] | null
       /**
        * Groups
