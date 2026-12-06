@@ -6,7 +6,9 @@
 #                      Default: a GitHub release (tag mac-<version>-<build>) with the zip and appcast.xml.
 #                      Every Guardian server proxies the appcast of the latest release (MAC_APPCAST_URL).
 #   GITHUB_REPO        repository for the release (default: opendle/guardian)
-#   VERSION            marketing version (default: MARKETING_VERSION in Config/Base.xcconfig)
+#   VERSION            explicit marketing version (updates Config/Base.xcconfig for GitHub releases)
+#   BUMP               patch|minor|major|none (default: auto-patch when current VERSION already has a
+#                      GitHub release; none for RELEASE_DEST)
 #   SIGN_IDENTITY      codesign identity (default: the first "Developer ID Application")
 #   ALLOW_DEV_SIGNING  1 = use "Apple Development" when there is no Developer ID (no notarization)
 #   SKIP_NOTARIZE      1 = sign with Developer ID, do not notarize (first install before Apple accepts).
@@ -102,8 +104,29 @@ else
 make -C "$ROOT/../extension" build || echo "release: WARNING: extension build failed; the app ships the last dist/ or none." >&2
 [ -f "$ROOT/../extension/dist/manifest.json" ] || echo "release: WARNING: no extension in this release." >&2
 
-# 4. Build.
-VERSION=${VERSION:-$(sed -n 's/^MARKETING_VERSION = //p' Config/Base.xcconfig)}
+# 4. Version and build.
+CURRENT_VERSION=$(sed -n 's/^MARKETING_VERSION = //p' Config/Base.xcconfig | head -1 | tr -d '[:space:]')
+if [ -n "${VERSION:-}" ]; then
+  TARGET_VERSION="$VERSION"
+elif [ -n "${BUMP:-}" ]; then
+  if [ "$BUMP" = "none" ]; then
+    TARGET_VERSION="$CURRENT_VERSION"
+  else
+    TARGET_VERSION=$(XCCONFIG_FILE=Config/Base.xcconfig "$ROOT/scripts/bump-version.sh" "$BUMP")
+  fi
+elif [ -z "${RELEASE_DEST:-}" ] && gh release list --repo "$GITHUB_REPO" --limit 50 --json tagName \
+    --jq '.[].tagName' 2>/dev/null | grep -q "^mac-${CURRENT_VERSION}-"; then
+  # Previous release already used CURRENT_VERSION: auto-bump patch for the new release.
+  TARGET_VERSION=$(XCCONFIG_FILE=Config/Base.xcconfig "$ROOT/scripts/bump-version.sh" patch)
+else
+  TARGET_VERSION="$CURRENT_VERSION"
+fi
+if [ -z "${RELEASE_DEST:-}" ] && [ "$TARGET_VERSION" != "$CURRENT_VERSION" ]; then
+  XCCONFIG_FILE=Config/Base.xcconfig "$ROOT/scripts/bump-version.sh" "$TARGET_VERSION" >/dev/null
+  step "bump version $CURRENT_VERSION -> $TARGET_VERSION"
+  "$ROOT/../scripts/commit" "Bump Mac app version to $TARGET_VERSION" macos/Config/Base.xcconfig
+fi
+VERSION="$TARGET_VERSION"
 BUILD_NUMBER=$(git rev-list --count HEAD)
 COMMIT=$(git rev-parse HEAD)
 step "build $VERSION ($BUILD_NUMBER)"

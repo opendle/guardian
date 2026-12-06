@@ -315,7 +315,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func pair(url: URL, code: String) {
         let client = APIClient(serverURL: url, token: nil, userAgent: env.userAgent)
         let req = PairRequest(
-            code: code, osVersion: SystemMonitor.osVersion, clientVersion: env.appVersion,
+            code: code, osVersion: SystemMonitor.osVersion, clientVersion: env.clientVersion,
             hardwareModel: SystemMonitor.hardwareModel)
         Task {
             defer { setup.model.busy = false }

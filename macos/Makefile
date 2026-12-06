@@ -9,7 +9,7 @@ XCODEBUILD  := xcodebuild -project ParentalControl.xcodeproj -scheme ParentalCon
 DEV_APP     := $(DERIVED)/Build/Products/Debug/Guardian Dev.app
 SWIFT_DIRS  := PCKit PCKitTests ParentalControl
 
-.PHONY: setup gen dev run-dev build-dev snapshots test lint fmt build extension release sparkle-keys clean-dev-state clean
+.PHONY: setup gen dev run-dev build-dev snapshots test lint fmt build extension bump release sparkle-keys clean-dev-state clean
 
 setup:
 	@command -v xcodegen >/dev/null || { echo "xcodegen missing: brew install xcodegen"; exit 1; }
@@ -52,6 +52,11 @@ extension:
 
 build: ParentalControl.xcodeproj extension
 	$(XCODEBUILD) -configuration Release -quiet build
+
+BUMP        ?= patch
+
+bump:
+	scripts/bump-version.sh "$(BUMP)"
 
 release: ParentalControl.xcodeproj
 	scripts/release.sh

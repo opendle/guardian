@@ -16,8 +16,8 @@ Run on the parent Mac only (it has the keys). Never run the Release app on the d
 
 ## Release
 
-1. Bump `MARKETING_VERSION` in `macos/Config/Base.xcconfig` if needed (max 3 parts). The build number is the git commit count. The bundled extension gets version `<MARKETING_VERSION>.<build number>`: do not bump `extension/public/manifest.json`. Commit and push: the script refuses uncommitted `macos/` or `extension/` changes and an unpushed `HEAD`.
-2. `make -C macos release`.
+1. Commit and push any `macos/` or `extension/` changes: the script refuses uncommitted changes or an unpushed `HEAD`.
+2. `make -C macos release` (auto-bumps patch in `macos/Config/Base.xcconfig` and commits + pushes it when the current `MARKETING_VERSION` already has a GitHub release; use `BUMP=minor`, `BUMP=major`, `BUMP=none`, or `VERSION=X.Y.Z` to override). The build number is the git commit count. The bundled extension gets version `<MARKETING_VERSION>.<build number>`: do not bump `extension/public/manifest.json`.
 3. The script builds the extension, builds Release, signs, notarizes and staples, zips, runs `generate_appcast` (keeps the 5 last versions of the previous release appcast), and creates the GitHub release `mac-<version>-<build>` (marked latest) with the zip and `appcast.xml`.
 4. Notarization waits up to `NOTARY_TIMEOUT` (default `1h`). On timeout the script keeps the build and `macos/build/release/pending.env`. Later, run `RESUME=1 make -C macos release`. Do not start a full release in between.
 5. Chrome Web Store: with the Keychain item `guardian.cws-service-account`, the release uploads the extension and submits it for review (docs/chrome-web-store.md).

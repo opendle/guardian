@@ -49,7 +49,8 @@ Signing: Debug signs ad hoc. Optional overrides: copy `Config/Local.xcconfig.exa
 | `make test` | `xcodebuild test` (unit + contract + localhost WebSocket tests, about 5 s) |
 | `make lint` / `make fmt` | `swift format` with `.swift-format` |
 | `make build` | build the extension (`make -C ../extension build`, failure tolerated), embed `../extension/dist`, build Release. Never run the Release app on the developer Mac. |
-| `make release` | `scripts/release.sh`: build, sign, notarize, zip, appcast → GitHub release `mac-<version>-<build>` (all servers proxy it), or `RELEASE_DEST` for an own feed. `RESUME=1` continues after a notarization timeout without a new build. Skill `macos-release`. |
+| `make bump` | bump `MARKETING_VERSION` in `Config/Base.xcconfig` (`BUMP=patch\|minor\|major\|X.Y.Z`, default `patch`) |
+| `make release` | `scripts/release.sh`: auto-bumps patch version when current version is already released (`BUMP=minor\|major\|none`, or `VERSION=X.Y.Z`), builds, signs, notarizes, zips, appcast → GitHub release `mac-<version>-<build>` (all servers proxy it), or `RELEASE_DEST` for an own feed. `RESUME=1` continues after a notarization timeout without a new build. Skill `macos-release`. |
 | `make sparkle-keys` | one time on the parent Mac: create the Sparkle EdDSA key in the login Keychain |
 | `make clean-dev-state` | quit the dev app, delete dev Application Support, defaults and Keychain item |
 

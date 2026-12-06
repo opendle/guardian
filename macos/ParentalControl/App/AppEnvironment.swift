@@ -48,6 +48,10 @@ struct AppEnvironment {
         }
     }
     var channel: String { isDev ? "dev" : "prod" }
+    /// Version reported to the server (includes build number so updates are visible on the Devices page).
+    var clientVersion: String {
+        buildNumber.isEmpty || buildNumber == "0" ? appVersion : "\(appVersion) (\(buildNumber))"
+    }
     var userAgent: String { APIClient.userAgent(clientVersion: appVersion) }
     var originPolicy: ExtensionServer.OriginPolicy { isDev ? .anyExtension : .oneOf(ExtensionProtocol.origins) }
 

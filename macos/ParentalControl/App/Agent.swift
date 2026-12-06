@@ -171,7 +171,7 @@ final class Agent {
     private func enqueueStarted() {
         guard !startedSent else { return }
         startedSent = true
-        let data = (try? JSONValue(encoding: lifecycle.startedData(appVersion: env.appVersion))) ?? [:]
+        let data = (try? JSONValue(encoding: lifecycle.startedData(appVersion: env.clientVersion))) ?? [:]
         // Lifecycle events go before older segments: the outbox sorts events by time and sends them first.
         enqueue(DeviceEvent(type: .started, at: Date(), sessionID: lifecycle.sessionID, data: data))
         kickUpload()
