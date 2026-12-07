@@ -79,6 +79,8 @@ Conventions: primary keys are UUID strings unless noted. Times are UTC (`*_at`).
 
 **access_request**: `id` (client UUID), `kid_id`, `device_id`, `subject_id`, `check_id?`, `message?`, `status` (`pending|approved|denied|expired`), `created_at`, `expires_at`, `resolved_at?`, `resolved_by_adult_id?`, `resolution_reason?` (optional parent reason), `permanent_action?` (`allow|block`), `grant_id?`.
 
+**kid_message**: `id`, `kid_id`, `sender_adult_id?`, `sender_name`, `body`, `created_at`, `expires_at` (24 h; extended 24 h on reply), `acknowledged_at?`, `reply_body?`, `replied_at?`, `replied_device_id?`, `dismissed_at?`. At most one active (`dismissed_at` null and unexpired) message per kid.
+
 ## Retention
 
 Keep segments, checks and events for 400 days (year-over-year stats). Delete expired invites, sessions and pairing codes daily.

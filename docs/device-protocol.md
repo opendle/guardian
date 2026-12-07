@@ -182,6 +182,20 @@ While unlocked, the client:
 
 The unlock ends at `started_at + minutes` on the client monotonic clock (a clock change does not extend it; a start in the future after a restart ends it). "Lock Now" in the menu ends it early and sends the event `relocked {}`. At the end, the client sends `recheck {all: true}` to the extension and checks the front app again.
 
+## Messages
+
+A parent sends a short note to one or more kids (`POST /api/messages`). Each kid has at most one active message at a time; a new message replaces the previous one. Messages expire after 24 hours.
+
+- Delivery: the server sends a `message` event on `/stream` to all paired devices of the kid. On stream connect, the server also sends any active unanswered, unacknowledged message right after `hello`.
+- Dismissal: when a parent dismisses the message or another device of the kid answers it, the server sends `message_dismissed {message_id}` on `/stream`.
+
+`POST /messages/{message_id}/respond`:
+
+Request: `{action: "ack"|"reply", body?: string}` (`body` is required for `"reply"`, max 500 chars) → `200 {message_id, status: "acknowledged"|"replied"}`. Errors: `404 not_found`, `400 invalid_request`. Idempotent on retries.
+
+- `ack`: the kid acknowledged the note ("Got it"). The server hides it on the kid's other devices and updates the parent UI.
+- `reply`: the kid sent a reply. The server hides the note on the kid's other devices, notifies parents via Web Push (`kid_reply`), and updates the parent UI.
+
 ## Stream
 
 `GET /stream` (SSE, `Accept: text/event-stream`). Server events (`event:` name, `data:` JSON):
@@ -192,6 +206,8 @@ The unlock ends at `started_at + minutes` on the client monotonic clock (a clock
 | `invalidate_cache` | `{keys?: [subject_key], all?: bool}` | drop those entries; re-check the subject on screen if dropped |
 | `config_changed` | `{config_version}` | refetch config |
 | `request_resolved` | `{request_id, status, grant?}` | update the block screen; on approve, re-check |
+| `message` | `{message_id, sender_name, body, created_at, expires_at}` | show the parent message card with Got it / Reply |
+| `message_dismissed` | `{message_id}` | hide the message card if it shows `message_id` |
 | `unpaired` | `{}` | as `401 device_revoked` |
 
 - Server sends a comment line `: ping` every 25 s. Client reconnects when nothing arrives for 60 s.
@@ -252,3 +268,4 @@ Sparkle feed: `{server_url}/updates/macos/appcast.xml`. No auth.
 - 2026-12-06: unpair requests via `/access-requests` (`bundle_id: "guardian.unpair"`, scope `unpair`); approving sends `request_resolved` + `unpaired` (server, web and mac done).
 - 2026-12-06: app segments split on `window_title` change; the server stores and shows `window_title` per segment (server and mac done).
 - 2026-12-06: `platform` adds `"ipados"` (`pair-ipados.json`); `ipados` devices do not open `silent` alerts when suspended (server, web, mac, ipados must act).
+- 2026-12-07: parent-to-kid messages: stream events `message` and `message_dismissed`, plus `POST /messages/{message_id}/respond` (`message-respond.json`) (server, web, mac done; ipados ignores unknown).
