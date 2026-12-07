@@ -571,6 +571,78 @@
         }
       }
     },
+    "/api/device/v1/messages/{message_id}/respond": {
+      "post": {
+        "tags": [
+          "device"
+        ],
+        "summary": "Respond Message",
+        "operationId": "respond_message_api_device_v1_messages__message_id__respond_post",
+        "parameters": [
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Message Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageRespondIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageRespondOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        }
+      }
+    },
     "/api/device/v1/stream": {
       "get": {
         "tags": [
@@ -580,7 +652,7 @@
         "operationId": "stream_api_device_v1_stream_get",
         "responses": {
           "200": {
-            "description": "SSE: hello, invalidate_cache, config_changed, request_resolved, unpaired",
+            "description": "SSE: hello, invalidate_cache, config_changed, request_resolved, message, message_dismissed, unpaired",
             "content": {
               "text/event-stream": {}
             }
@@ -4271,6 +4343,159 @@
         }
       }
     },
+    "/api/messages": {
+      "get": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "List Messages",
+        "operationId": "list_messages_api_messages_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/KidMessageOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Messages Api Messages Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Send Message",
+        "operationId": "send_message_api_messages_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendMessageIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/KidMessageOut"
+                  },
+                  "type": "array",
+                  "title": "Response Send Message Api Messages Post"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/messages/{message_id}": {
+      "delete": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Dismiss Message",
+        "operationId": "dismiss_message_api_messages__message_id__delete",
+        "parameters": [
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Message Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/live/snapshot": {
       "get": {
         "tags": [
@@ -4312,7 +4537,7 @@
         "operationId": "live_api_live_get",
         "responses": {
           "200": {
-            "description": "SSE. `snapshot` (LiveSnapshot) at connect. `activity` (KidLive) when a kid's state changes (debounced 1 s). `decision` (LiveDecisionEvent), `alert` (LiveAlertEvent), `request` (LiveRequestEvent) for toasts and badges. Comment `: ping` every 25 s.",
+            "description": "SSE. `snapshot` (LiveSnapshot) at connect. `activity` (KidLive) when a kid's state changes (debounced 1 s). `decision` (LiveDecisionEvent), `alert` (LiveAlertEvent), `request` (LiveRequestEvent), `message` (LiveMessageEvent) for toasts and badges. Comment `: ping` every 25 s.",
             "content": {
               "text/event-stream": {}
             }
@@ -6510,6 +6735,17 @@
             "type": "array",
             "title": "Recent",
             "description": "Latest timeline entries, newest first"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KidMessageOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Active message to this kid, if any"
           }
         },
         "type": "object",
@@ -6521,6 +6757,82 @@
           "recent"
         ],
         "title": "KidLive"
+      },
+      "KidMessageOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kid_id": {
+            "type": "string",
+            "title": "Kid Id"
+          },
+          "sender_name": {
+            "type": "string",
+            "title": "Sender Name"
+          },
+          "body": {
+            "type": "string",
+            "title": "Body"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "sent",
+              "acknowledged",
+              "replied"
+            ],
+            "title": "Status"
+          },
+          "reply_body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reply Body"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "acknowledged_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acknowledged At"
+          },
+          "replied_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replied At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kid_id",
+          "sender_name",
+          "body",
+          "status",
+          "created_at"
+        ],
+        "title": "KidMessageOut"
       },
       "KidOut": {
         "properties": {
@@ -6927,6 +7239,57 @@
           "passkeys"
         ],
         "title": "MeOut"
+      },
+      "MessageRespondIn": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "ack",
+              "reply"
+            ],
+            "title": "Action"
+          },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "title": "MessageRespondIn"
+      },
+      "MessageRespondOut": {
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "title": "Message Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "acknowledged",
+              "replied"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message_id",
+          "status"
+        ],
+        "title": "MessageRespondOut"
       },
       "OptionsOut": {
         "properties": {
@@ -7733,6 +8096,31 @@
           "ended_at"
         ],
         "title": "SegmentIn"
+      },
+      "SendMessageIn": {
+        "properties": {
+          "kid_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Kid Ids"
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Body"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kid_ids",
+          "body"
+        ],
+        "title": "SendMessageIn"
       },
       "SettingsOut": {
         "properties": {
@@ -9097,6 +9485,7 @@
               "challenge_continue",
               "llm_notice",
               "device_alert",
+              "kid_reply",
               "test"
             ],
             "title": "Type",
@@ -9323,6 +9712,67 @@
           "status"
         ],
         "title": "LiveRequestEvent",
+        "type": "object"
+      },
+      "LiveMessageEvent": {
+        "properties": {
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "kid_id": {
+            "title": "Kid Id",
+            "type": "string"
+          },
+          "kid_name": {
+            "title": "Kid Name",
+            "type": "string"
+          },
+          "sender_name": {
+            "title": "Sender Name",
+            "type": "string"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "sent",
+              "acknowledged",
+              "replied",
+              "dismissed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "reply_body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reply Body"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_id",
+          "kid_id",
+          "kid_name",
+          "sender_name",
+          "body",
+          "status",
+          "at"
+        ],
+        "title": "LiveMessageEvent",
         "type": "object"
       }
     }

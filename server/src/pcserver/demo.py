@@ -22,6 +22,7 @@ from .models import (
     Grant,
     Group,
     Kid,
+    KidMessage,
     Matcher,
     Policy,
     ScheduleEntry,
@@ -573,6 +574,29 @@ def demo_seed(db: Session, now: datetime) -> dict[str, Any]:
                 updated_at=now,
             )
         )
+        if name == "Alice":
+            db.add(
+                KidMessage(
+                    kid_id=kid.id,
+                    sender_name="Vincent",
+                    body="Dinner in 10 minutes!",
+                    created_at=now - timedelta(minutes=4),
+                    expires_at=now + timedelta(hours=24),
+                    reply_body="Almost done, coming down in 2 min!",
+                    replied_at=now - timedelta(minutes=2),
+                    replied_device_id=dev.id,
+                )
+            )
+        else:
+            db.add(
+                KidMessage(
+                    kid_id=kid.id,
+                    sender_name="Vincent",
+                    body="Dinner in 10 minutes!",
+                    created_at=now - timedelta(minutes=4),
+                    expires_at=now + timedelta(hours=24),
+                )
+            )
         summary["kids"].append({"id": kid.id, "name": name, "device_id": dev.id})
     db.flush()
     return summary

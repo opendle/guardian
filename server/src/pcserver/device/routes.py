@@ -16,10 +16,12 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from ..api.common import kid_device_ids, publish_devices
+from ..api.messages import MESSAGE_TTL, device_message_event, live_message_event, pending_device_message
 from ..clock import fmt_ts, parse_ts
 from ..db import insert_ignore, session_scope
 from ..errors import ApiError, ErrorResponse, bad_request, not_found
-from ..hub import HubEvent, device_channel
+from ..hub import PARENTS, HubEvent, device_channel
 from ..models import (
     AccessRequest,
     ChallengeResponse,
@@ -28,11 +30,12 @@ from ..models import (
     DeviceEvent,
     Grant,
     Kid,
+    KidMessage,
     Segment,
     UnlockCode,
     new_id,
 )
-from ..push.notify import access_request_payload, challenge_payload, send
+from ..push.notify import access_request_payload, challenge_payload, kid_reply_payload, send
 from ..rules.check import run_check
 from ..rules.service import get_settings, watched_processes
 from ..security import new_token, normalize_pairing_code, sha256
@@ -730,6 +733,68 @@ def events(
     return Accepted(accepted=n)
 
 
+# Messages
+
+
+class MessageRespondIn(In):
+    action: Literal["ack", "reply"]
+    body: str | None = Field(default=None, max_length=500)
+
+
+class MessageRespondOut(BaseModel):
+    message_id: str
+    status: Literal["acknowledged", "replied"]
+
+
+@router.post(
+    "/messages/{message_id}/respond",
+    response_model=MessageRespondOut,
+    responses={400: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+)
+def respond_message(
+    message_id: str,
+    body: MessageRespondIn,
+    st: AppState = Depends(get_state),
+    device: Device = Depends(current_device),
+    db: Session = Depends(get_db),
+) -> MessageRespondOut:
+    m = db.get(KidMessage, message_id)
+    if m is None or m.kid_id != device.kid_id:
+        raise not_found("Unknown message.")
+    now = st.clock.now()
+    if body.action == "reply":
+        text = (body.body or "").strip()
+        if not text:
+            raise bad_request("Reply cannot be empty.")
+        if m.replied_at is not None or m.dismissed_at is not None:
+            return MessageRespondOut(message_id=m.id, status="replied")
+        m.reply_body = text
+        m.replied_at = now
+        m.replied_device_id = device.id
+        m.expires_at = max(m.expires_at, now + MESSAGE_TTL)
+        kid = db.get(Kid, device.kid_id)
+        assert kid is not None
+        dids = kid_device_ids(db, device.kid_id)
+        db.commit()
+        publish_devices(st, dids, "message_dismissed", {"message_id": m.id})
+        st.hub.publish(PARENTS, "message", live_message_event(m, kid.name, "replied", now))
+        send(st, kid_reply_payload(m, kid))
+        return MessageRespondOut(message_id=m.id, status="replied")
+
+    if m.replied_at is not None:
+        return MessageRespondOut(message_id=m.id, status="replied")
+    if m.acknowledged_at is not None or m.dismissed_at is not None:
+        return MessageRespondOut(message_id=m.id, status="acknowledged")
+    m.acknowledged_at = now
+    kid = db.get(Kid, device.kid_id)
+    assert kid is not None
+    dids = kid_device_ids(db, device.kid_id)
+    db.commit()
+    publish_devices(st, dids, "message_dismissed", {"message_id": m.id})
+    st.hub.publish(PARENTS, "message", live_message_event(m, kid.name, "acknowledged", now))
+    return MessageRespondOut(message_id=m.id, status="acknowledged")
+
+
 # Stream
 
 
@@ -739,19 +804,22 @@ def events(
     responses={
         200: {
             "content": {"text/event-stream": {}},
-            "description": "SSE: hello, invalidate_cache, config_changed, request_resolved, unpaired",
+            "description": "SSE: hello, invalidate_cache, config_changed, request_resolved, message, message_dismissed, unpaired",
         }
     },
 )
 async def stream(request: Request, device: Device = Depends(detached_device)) -> StreamingResponse:
     st: AppState = request.app.state.pc
     device_id = device.id
+    kid_id = device.kid_id
 
-    def version() -> int:
+    def initial() -> tuple[int, dict[str, Any] | None]:
         with session_scope(st.sessions) as db:
-            return get_settings(db).config_version
+            cv_val = get_settings(db).config_version
+            msg = pending_device_message(db, kid_id, st.clock.now())
+            return cv_val, device_message_event(msg) if msg is not None else None
 
-    cv = await run_in_threadpool(version)
+    cv, pending_msg = await run_in_threadpool(initial)
     ch = device_channel(device_id)
     q = st.hub.subscribe(ch)
 
@@ -759,6 +827,8 @@ async def stream(request: Request, device: Device = Depends(detached_device)) ->
         try:
             yield "retry: 1000\n\n"
             yield HubEvent("hello", {"config_version": cv, "server_time": fmt_ts(st.clock.now())}).sse()
+            if pending_msg is not None:
+                yield HubEvent("message", pending_msg).sse()
             while True:
                 try:
                     ev = await asyncio.wait_for(q.get(), st.sse_ping_seconds)

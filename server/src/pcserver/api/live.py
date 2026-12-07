@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
@@ -25,6 +25,7 @@ from ..rules.service import screen_seconds, tz_of
 from ..state import AppState, get_db, get_state
 from .activity import TimelineEntry, build_timeline
 from .common import Ctx, DeviceOut, KidOut, SubjectOut, device_out, kid_out
+from .messages import KidMessageOut, active_message, message_out
 from .requests import RequestOut, list_requests_db
 
 router = APIRouter(prefix="/api", tags=["live"], responses={401: {"model": ErrorResponse}})
@@ -49,6 +50,7 @@ class KidLive(BaseModel):
     today_seconds: int
     devices: list[DeviceOut]
     recent: list[TimelineEntry] = Field(description="Latest timeline entries, newest first")
+    message: KidMessageOut | None = Field(default=None, description="Active message to this kid, if any")
 
 
 class LiveSnapshot(BaseModel):
@@ -97,12 +99,14 @@ def kid_live(st: AppState, db: Session, kid: Kid) -> KidLive:
     devices = db.scalars(
         select(Device).where(Device.kid_id == kid.id, Device.revoked_at.is_(None)).order_by(Device.created_at)
     )
+    msg = active_message(db, kid.id, now)
     return KidLive(
         kid=kid_out(st, db, kid),
         current=current,
         today_seconds=round(today),
         devices=[device_out(st, db, d) for d in devices],
         recent=entries,
+        message=message_out(msg) if msg is not None else None,
     )
 
 
@@ -137,7 +141,7 @@ def live_snapshot(st: AppState = Depends(get_state), db: Session = Depends(get_d
     return snapshot(st, db)
 
 
-KID_EVENTS = {"activity", "decision", "challenge", "request", "alert", "device"}
+KID_EVENTS = {"activity", "decision", "challenge", "request", "alert", "device", "message"}
 
 
 @router.get(
@@ -150,7 +154,7 @@ KID_EVENTS = {"activity", "decision", "challenge", "request", "alert", "device"}
             "description": (
                 "SSE. `snapshot` (LiveSnapshot) at connect. `activity` (KidLive) when a kid's state changes "
                 "(debounced 1 s). `decision` (LiveDecisionEvent), `alert` (LiveAlertEvent), `request` "
-                "(LiveRequestEvent) for toasts and badges. Comment `: ping` every 25 s."
+                "(LiveRequestEvent), `message` (LiveMessageEvent) for toasts and badges. Comment `: ping` every 25 s."
             ),
         }
     },
@@ -186,7 +190,7 @@ async def live(request: Request) -> StreamingResponse:
                     ev = None
                 if ev is not None:
                     kid_id = ev.data.get("kid_id")
-                    if ev.event in ("decision", "alert", "request"):
+                    if ev.event in ("decision", "alert", "request", "message"):
                         yield ev.sse()
                         last_send = loop.time()
                     if ev.event in KID_EVENTS and isinstance(kid_id, str):
@@ -246,3 +250,14 @@ class LiveRequestEvent(BaseModel):
     request_id: str
     kid_id: str
     status: str
+
+
+class LiveMessageEvent(BaseModel):
+    message_id: str
+    kid_id: str
+    kid_name: str
+    sender_name: str
+    body: str
+    status: Literal["sent", "acknowledged", "replied", "dismissed"]
+    reply_body: str | None = None
+    at: str

@@ -396,3 +396,24 @@ class AccessRequest(Base):
     permanent_action: Mapped[str | None] = mapped_column(String(10), nullable=True)
     grant_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     subject: Mapped[Subject] = relationship()
+
+
+class KidMessage(Base):
+    __tablename__ = "kid_message"
+    id: Mapped[str] = Id()
+    kid_id: Mapped[str] = mapped_column(ForeignKey("kid.id", ondelete="CASCADE"))
+    sender_adult_id: Mapped[str | None] = mapped_column(
+        ForeignKey("adult.id", ondelete="SET NULL"), nullable=True
+    )
+    sender_name: Mapped[str] = mapped_column(String(100))
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = Ts()
+    expires_at: Mapped[datetime] = Ts()
+    acknowledged_at: Mapped[datetime | None] = Ts(True)
+    reply_body: Mapped[str | None] = mapped_column(Text, nullable=True)
+    replied_at: Mapped[datetime | None] = Ts(True)
+    replied_device_id: Mapped[str | None] = mapped_column(
+        ForeignKey("device.id", ondelete="SET NULL"), nullable=True
+    )
+    dismissed_at: Mapped[datetime | None] = Ts(True)
+    __table_args__ = (Index("ix_kid_message_kid_created", "kid_id", "created_at"),)

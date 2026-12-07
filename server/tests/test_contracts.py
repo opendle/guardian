@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 from pcserver.clock import FrozenClock
 from pcserver.db import session_scope
-from pcserver.models import Device, Kid, Settings, UnlockCode
+from pcserver.models import Device, Kid, KidMessage, Settings, UnlockCode
 from pcserver.security import sha256
 from pcserver.state import AppState
 
@@ -32,6 +32,8 @@ VOLATILE = {
     "expires_at",
     "ends_at",
     "until",
+    "message_id",
+    "created_at",
 }
 
 
@@ -64,7 +66,7 @@ def test_all_contract_files_are_covered() -> None:
         "check-web-youtube.json", "check-llm-timeout.json", "usage.json", "events.json", "heartbeat.json",
         "error-revoked.json", "challenge-response.json", "access-request.json", "access-request-get.json",
         "stream.json", "check-app-browser.json", "usage-background.json", "check-app-process.json",
-        "unlock.json",
+        "unlock.json", "message-respond.json",
     }  # fmt: skip
     assert {p.name for p in Path(CONTRACTS).glob("*.json")} == covered
 
@@ -159,6 +161,22 @@ def test_unlock(client: TestClient, st: AppState, paired: dict[str, Any]) -> Non
     c = load("unlock.json")
     r = client.post(c["path"], json=c["request"], headers=bearer(paired["token"]))
     assert r.status_code == 404 and r.json()["error"]["code"] == "code_invalid"  # single use
+
+
+def test_message_respond(client: TestClient, st: AppState, paired: dict[str, Any]) -> None:
+    with session_scope(st.sessions) as db:
+        db.add(
+            KidMessage(
+                id="0193a6c7-0000-7000-8000-000000000010",
+                kid_id=paired["kid_id"],
+                sender_name="Vincent",
+                body="Dinner in 5 minutes!",
+                created_at=st.clock.now(),
+                expires_at=st.clock.now() + timedelta(hours=24),
+            )
+        )
+    call(client, "message-respond.json", paired["token"])
+    call(client, "message-respond.json", paired["token"])  # idempotent
 
 
 def test_config(client: TestClient, paired: dict[str, Any]) -> None:
@@ -352,8 +370,12 @@ def test_stream_events(app: Any, st: AppState, clock: FrozenClock) -> None:
             ).json()
             h.post(f"/api/requests/{areq['request_id']}/approve", json={"minutes": 61})
             h.patch("/api/settings", json={"idle_seconds": 300})
+            msg = h.post(
+                "/api/messages", json={"kid_ids": [kid["id"]], "body": "Dinner in 5 minutes!"}
+            ).json()[0]
+            h.delete(f"/api/messages/{msg['id']}")
             h.delete(f"/api/devices/{dev['device']['id']}")
-            got += read_sse(lines, 4)
+            got += read_sse(lines, 6)
     names = [e for e, _ in got]
     assert names[0] == "hello"
     assert set(names) == {e["event"] for e in contract["events"]}, names

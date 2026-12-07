@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel
 
-from ..models import AccessRequest, Alert, Device, Kid, Subject
+from ..models import AccessRequest, Alert, Device, Kid, KidMessage, Subject
 from ..subjects import info_from_row
 
 if TYPE_CHECKING:
@@ -25,7 +25,7 @@ class PushPayload(BaseModel):
     `deny` → POST /api/requests/{request_id}/deny.
     """
 
-    type: Literal["access_request", "challenge_continue", "llm_notice", "device_alert", "test"]
+    type: Literal["access_request", "challenge_continue", "llm_notice", "device_alert", "kid_reply", "test"]
     title: str
     body: str
     url: str
@@ -119,6 +119,17 @@ def alert_payload(alert: Alert, device: Device, kid: Kid) -> PushPayload:
         tag=f"alert-{device.id}-{alert.kind}",
         kid_id=kid.id,
         device_id=device.id,
+    )
+
+
+def kid_reply_payload(msg: KidMessage, kid: Kid) -> PushPayload:
+    return PushPayload(
+        type="kid_reply",
+        title=f"{kid.name} replied"[:120],
+        body=(msg.reply_body or "")[:240],
+        url=f"/kids/{kid.id}",
+        tag=f"kid-reply-{msg.id}",
+        kid_id=kid.id,
     )
 
 

@@ -21,6 +21,7 @@ from .models import (
     Device,
     DeviceEvent,
     Invite,
+    KidMessage,
     LlmAnswer,
     Segment,
     UnlockCode,
@@ -67,6 +68,7 @@ def retention(st: AppState) -> None:
         db.execute(delete(Invite).where(Invite.expires_at < now, Invite.used_at.is_(None)))
         db.execute(delete(AuthSession).where(AuthSession.expires_at < now))
         db.execute(delete(UnlockCode).where(UnlockCode.expires_at < old))
+        db.execute(delete(KidMessage).where(KidMessage.created_at < old))
         for d in db.scalars(select(Device).where(Device.pairing_expires_at < now)):
             d.pairing_code_hash = None
             d.pairing_expires_at = None
