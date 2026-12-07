@@ -583,6 +583,71 @@ public struct EventsRequest: Codable, Sendable, Equatable {
     }
 }
 
+// MARK: Messages
+
+public struct KidMessage: Codable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var senderName: String
+    public var body: String
+    public var createdAt: Date
+    public var expiresAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case id = "message_id"
+        case senderName = "sender_name"
+        case body
+        case createdAt = "created_at"
+        case expiresAt = "expires_at"
+    }
+
+    public init(id: String, senderName: String, body: String, createdAt: Date, expiresAt: Date) {
+        self.id = id
+        self.senderName = senderName
+        self.body = body
+        self.createdAt = createdAt
+        self.expiresAt = expiresAt
+    }
+}
+
+public enum MessageRespondAction: String, Codable, Sendable {
+    case ack, reply
+}
+
+public struct MessageRespondRequest: Codable, Sendable, Equatable {
+    public var action: MessageRespondAction
+    public var body: String?
+
+    public init(action: MessageRespondAction, body: String? = nil) {
+        self.action = action
+        self.body = body
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(action, forKey: .action)
+        if let body { try c.encode(body, forKey: .body) }
+    }
+}
+
+public enum MessageRespondStatus: String, Codable, Sendable {
+    case acknowledged, replied
+}
+
+public struct MessageRespondResponse: Codable, Sendable, Equatable {
+    public var messageID: String
+    public var status: MessageRespondStatus
+
+    enum CodingKeys: String, CodingKey {
+        case messageID = "message_id"
+        case status
+    }
+
+    public init(messageID: String, status: MessageRespondStatus) {
+        self.messageID = messageID
+        self.status = status
+    }
+}
+
 // MARK: Errors
 
 public struct ErrorBody: Codable, Sendable, Equatable {
@@ -600,6 +665,8 @@ public enum StreamEvent: Sendable, Equatable {
     case invalidateCache(keys: [String], all: Bool)
     case configChanged(configVersion: Int)
     case requestResolved(AccessRequestStatus)
+    case message(KidMessage)
+    case messageDismissed(messageID: String)
     case unpaired
     case unknown(String)
 
@@ -618,6 +685,10 @@ public enum StreamEvent: Sendable, Equatable {
             self = .configChanged(configVersion: Int(v["config_version"]?.doubleValue ?? 0))
         case "request_resolved":
             self = .requestResolved(try d.decode(AccessRequestStatus.self, from: data))
+        case "message":
+            self = .message(try d.decode(KidMessage.self, from: data))
+        case "message_dismissed":
+            self = .messageDismissed(messageID: v["message_id"]?.stringValue ?? "")
         case "unpaired":
             self = .unpaired
         default:

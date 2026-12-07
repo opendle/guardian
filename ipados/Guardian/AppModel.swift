@@ -475,7 +475,7 @@ final class AppModel: ObservableObject {
             handleResolvedRequest(status)
         case .unpaired:
             handleUnpaired()
-        case .invalidateCache, .unknown:
+        case .invalidateCache, .message, .messageDismissed, .unknown:
             break
         }
     }

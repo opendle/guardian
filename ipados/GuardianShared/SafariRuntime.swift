@@ -521,7 +521,7 @@ public final class SafariRuntime {
         case .unpaired:
             handleUnpaired()
 
-        case .unknown:
+        case .message, .messageDismissed, .unknown:
             break
         }
     }

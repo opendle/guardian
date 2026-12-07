@@ -9,6 +9,7 @@ final class Agent {
     let lifecycle: Lifecycle
     let decisions: DecisionService
     let overlay = OverlayController()
+    let messagePanel = MessagePanelController()
     let hub: ExtensionHub
     private var server: ExtensionServer?
 
@@ -124,6 +125,7 @@ final class Agent {
             self?.invalidate(keys: [], all: true)
         }
         wireOverlay()
+        wireMessages()
     }
 
     // MARK: Start and stop
@@ -184,6 +186,7 @@ final class Agent {
         if let c = segments.close(at: Date()) { outbox.add(c) }
         for c in background.close(at: Date()) { outbox.add(c) }
         overlay.hide()
+        messagePanel.dismiss(messageID: nil)
         guard pairing != nil, let api else {
             saveOutbox()
             lifecycle.cleanExit()
@@ -238,6 +241,7 @@ final class Agent {
         unlockStore.delete()
         startedSent = false
         overlay.hide()
+        messagePanel.dismiss(messageID: nil)
         tickTimer?.invalidate()
         tickTimer = nil
         PairingStore.clear()
@@ -300,10 +304,92 @@ final class Agent {
             Task { await refreshConfig() }
         case .requestResolved(let status):
             resolve(status)
+        case .message(let msg):
+            showParentMessage(msg)
+        case .messageDismissed(let id):
+            dismissParentMessage(id)
         case .unpaired:
             handleUnpaired()
         case .unknown:
             break
+        }
+    }
+
+    // MARK: Parent messages
+
+    var activeMessage: KidMessage? { messagePanel.model.message }
+
+    func showActiveMessage() {
+        messagePanel.bringToFront()
+    }
+
+    private func wireMessages() {
+        let m = messagePanel.model
+        m.onAcknowledge = { [weak self] id in self?.acknowledgeMessage(id) }
+        m.onReply = { [weak self] id, text in self?.replyToMessage(id, text: text) }
+    }
+
+    private func showParentMessage(_ msg: KidMessage) {
+        Log.info("parent message from \(msg.senderName)")
+        let screen = target.flatMap { monitor.screen(for: $0.pid) }
+        messagePanel.show(msg, on: screen)
+        onStateChange?()
+    }
+
+    private func dismissParentMessage(_ id: String) {
+        // Keep the brief "Reply sent" confirmation visible on the device that sent it.
+        if messagePanel.model.message?.id == id,
+            messagePanel.model.phase == .sending || messagePanel.model.phase == .sent
+        {
+            return
+        }
+        messagePanel.dismiss(messageID: id)
+        onStateChange?()
+    }
+
+    private func acknowledgeMessage(_ id: String) {
+        messagePanel.dismiss(messageID: id)
+        onStateChange?()
+        guard let api else { return }
+        Task {
+            var backoff = Backoff.requests
+            for _ in 0..<5 {
+                do {
+                    _ = try await api.respondToMessage(id, MessageRespondRequest(action: .ack))
+                    return
+                } catch APIError.unpaired {
+                    handleUnpaired()
+                    return
+                } catch let e as APIError where !e.isRetryable {
+                    return
+                } catch {
+                    try? await Task.sleep(for: .seconds(backoff.next()))
+                }
+            }
+        }
+    }
+
+    private func replyToMessage(_ id: String, text: String) {
+        guard let api else {
+            messagePanel.model.phase = .failed
+            return
+        }
+        messagePanel.model.phase = .sending
+        Task {
+            do {
+                _ = try await api.respondToMessage(id, MessageRespondRequest(action: .reply, body: text))
+                guard messagePanel.model.message?.id == id else { return }
+                messagePanel.model.phase = .sent
+                try? await Task.sleep(for: .milliseconds(1100))
+                guard messagePanel.model.message?.id == id else { return }
+                messagePanel.dismiss(messageID: id)
+                onStateChange?()
+            } catch APIError.unpaired {
+                handleUnpaired()
+            } catch {
+                guard messagePanel.model.message?.id == id else { return }
+                messagePanel.model.phase = .failed
+            }
         }
     }
 

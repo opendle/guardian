@@ -148,6 +148,14 @@ final class DeviceContractTests: XCTestCase {
         try assertRoundTrip(AccessRequestStatus.self, g["response"]?["body"])
     }
 
+    func testMessageRespond() throws {
+        let c = try contract("device/v1/message-respond.json")
+        try assertRoundTrip(MessageRespondRequest.self, c["request"])
+        try assertRoundTrip(MessageRespondResponse.self, c["response"]?["body"])
+        let res = try XCTUnwrap(c["response"]?["body"]).decode(MessageRespondResponse.self)
+        XCTAssertEqual(res.status, .replied)
+    }
+
     func testErrorRevoked() throws {
         let c = try contract("device/v1/error-revoked.json")
         XCTAssertEqual(try XCTUnwrap(c["response"]?["body"]).decode(ErrorBody.self).error.code, "device_revoked")
@@ -168,7 +176,11 @@ final class DeviceContractTests: XCTestCase {
         guard case .requestResolved(let s) = decoded[4] else { return XCTFail() }
         XCTAssertEqual(s.status, .approved)
         XCTAssertEqual(s.grant?.scope.kind, "app")
-        XCTAssertEqual(decoded[5], .unpaired)
+        guard case .message(let m) = decoded[5] else { return XCTFail() }
+        XCTAssertEqual(m.senderName, "Vincent")
+        XCTAssertEqual(m.body, "Dinner in 5 minutes!")
+        XCTAssertEqual(decoded[6], .messageDismissed(messageID: "0193a6c7-0000-7000-8000-000000000010"))
+        XCTAssertEqual(decoded[7], .unpaired)
     }
 
     func testDates() {

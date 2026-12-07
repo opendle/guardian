@@ -1,5 +1,6 @@
 #if DEBUG
     import AppKit
+    import PCKit
     import SwiftUI
 
     /// Dev only: `PC_SNAPSHOT_DIR=<dir>` renders every kid-facing and setup screen to PNG files and
@@ -32,6 +33,32 @@
                 m.message = message
                 render(OverlayRoot(model: m, showsCard: true, snapshot: true), size: CGSize(width: 1280, height: 800))
                     .flatMap { try? $0.write(to: out.appendingPathComponent("overlay-\(name).png")) }
+            }
+            let sampleMsg = KidMessage(
+                id: "msg-1", senderName: "Vincent", body: "Dinner in 10 minutes! Please wrap up what you are doing.",
+                createdAt: Date(), expiresAt: Date().addingTimeInterval(86400))
+            let messages: [(String, MessagePhase, String)] = [
+                ("reading", .reading, ""),
+                ("replying", .replying, "Almost done, coming down in 2 min!"),
+                ("sent", .sent, ""),
+                ("failed", .failed, "Coming down now!"),
+            ]
+            for (name, phase, reply) in messages {
+                let m = MessageModel()
+                m.message = sampleMsg
+                m.phase = phase
+                m.reply = reply
+                let view = ZStack(alignment: .topTrailing) {
+                    LinearGradient(
+                        colors: [Color(red: 0.55, green: 0.62, blue: 0.75), Color(red: 0.82, green: 0.74, blue: 0.66)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing)
+                    MessageCardView(model: m, message: sampleMsg)
+                        .padding(.top, 20)
+                        .padding(.trailing, 20)
+                        .environment(\.colorScheme, .dark)
+                }
+                render(view, size: CGSize(width: 520, height: 340))
+                    .flatMap { try? $0.write(to: out.appendingPathComponent("message-\(name).png")) }
             }
             let setups: [(String, SetupModel.Step, (SetupModel) -> Void)] = [
                 ("pair", .pair, { _ in }),

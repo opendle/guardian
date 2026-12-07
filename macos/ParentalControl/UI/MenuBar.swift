@@ -39,6 +39,10 @@ final class MenuBar: NSObject, NSMenuDelegate {
         menu.addItem(header())
         menu.addItem(.separator())
         if app.isPaired {
+            if let msg = app.agent.activeMessage {
+                add("Message from \(msg.senderName)") { $0.agent.showActiveMessage() }
+                menu.addItem(.separator())
+            }
             if app.agent.isUnlocked {
                 add("Lock Now") { $0.agent.lockNow() }
             } else {

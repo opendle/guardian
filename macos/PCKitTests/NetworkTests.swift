@@ -126,6 +126,17 @@ final class APIClientTests: XCTestCase {
         let req = try contract("device/v1/challenge-response.json")["request"]!.decode(ChallengeResponseRequest.self)
         try await client().challengeResponse(req)
     }
+
+    func testRespondToMessage() async throws {
+        let c = try contract("device/v1/message-respond.json")
+        MockServer.set(
+            "POST /api/device/v1/messages/0193a6c7-0000-7000-8000-000000000010/respond", 200, c["response"]?["body"])
+        let req = try XCTUnwrap(c["request"]).decode(MessageRespondRequest.self)
+        let res = try await client().respondToMessage("0193a6c7-0000-7000-8000-000000000010", req)
+        XCTAssertEqual(res.status, .replied)
+        let sent = try XCTUnwrap(MockServer.requests.first)
+        XCTAssertEqual(try JSONDecoder().decode(JSONValue.self, from: XCTUnwrap(sent.httpBody)), c["request"])
+    }
 }
 
 /// Stub check API for DecisionService tests.

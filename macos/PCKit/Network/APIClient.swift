@@ -140,6 +140,10 @@ public struct APIClient: DeviceAPI {
         try await call("GET", "/access-requests/\(id)", body: Self.none)
     }
 
+    public func respondToMessage(_ id: String, _ req: MessageRespondRequest) async throws -> MessageRespondResponse {
+        try await call("POST", "/messages/\(id)/respond", body: req)
+    }
+
     public func uploadAppIcon(bundleID: String, png: Data) async throws {
         guard let encoded = bundleID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { return }
         var r = URLRequest(url: url("/icons/\(encoded)"))
