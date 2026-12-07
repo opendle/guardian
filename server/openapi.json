@@ -6716,6 +6716,10 @@
       },
       "LimitOut": {
         "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
           "period": {
             "type": "string",
             "enum": [
@@ -6728,9 +6732,7 @@
           "challenge_after_minutes": {
             "anyOf": [
               {
-                "type": "integer",
-                "maximum": 44640.0,
-                "minimum": 0.0
+                "type": "integer"
               },
               {
                 "type": "null"
@@ -6741,25 +6743,19 @@
           "block_after_minutes": {
             "anyOf": [
               {
-                "type": "integer",
-                "maximum": 44640.0,
-                "minimum": 0.0
+                "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
             "title": "Block After Minutes"
-          },
-          "id": {
-            "type": "string",
-            "title": "Id"
           }
         },
         "type": "object",
         "required": [
-          "period",
-          "id"
+          "id",
+          "period"
         ],
         "title": "LimitOut"
       },
@@ -6810,7 +6806,7 @@
           },
           "value": {
             "type": "string",
-            "maxLength": 500,
+            "maxLength": 2000,
             "minLength": 1,
             "title": "Value"
           },
@@ -6818,7 +6814,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "maxLength": 200
+                "maxLength": 300
               },
               {
                 "type": "null"
@@ -6836,6 +6832,14 @@
       },
       "MatcherOut": {
         "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "group_id": {
+            "type": "string",
+            "title": "Group Id"
+          },
           "kind": {
             "type": "string",
             "enum": [
@@ -6852,37 +6856,26 @@
           },
           "value": {
             "type": "string",
-            "maxLength": 500,
-            "minLength": 1,
             "title": "Value"
           },
           "label": {
             "anyOf": [
               {
-                "type": "string",
-                "maxLength": 200
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
             "title": "Label"
-          },
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "group_id": {
-            "type": "string",
-            "title": "Group Id"
           }
         },
         "type": "object",
         "required": [
-          "kind",
-          "value",
           "id",
-          "group_id"
+          "group_id",
+          "kind",
+          "value"
         ],
         "title": "MatcherOut"
       },
@@ -7636,24 +7629,21 @@
       },
       "ScheduleOut": {
         "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
           "weekdays": {
             "type": "integer",
-            "maximum": 127.0,
-            "minimum": 1.0,
-            "title": "Weekdays",
-            "description": "Bitmask: Mon = 1 … Sun = 64",
-            "default": 127
+            "title": "Weekdays"
           },
           "start": {
             "type": "string",
-            "pattern": "^\\d{2}:\\d{2}$",
             "title": "Start"
           },
           "end": {
             "type": "string",
-            "pattern": "^\\d{2}:\\d{2}$",
-            "title": "End",
-            "description": "end <= start crosses midnight; 00:00–00:00 = all day"
+            "title": "End"
           },
           "action": {
             "type": "string",
@@ -7664,18 +7654,15 @@
               "llm"
             ],
             "title": "Action"
-          },
-          "id": {
-            "type": "string",
-            "title": "Id"
           }
         },
         "type": "object",
         "required": [
+          "id",
+          "weekdays",
           "start",
           "end",
-          "action",
-          "id"
+          "action"
         ],
         "title": "ScheduleOut"
       },

@@ -1887,6 +1887,8 @@ export interface components {
     }
     /** LimitOut */
     LimitOut: {
+      /** Id */
+      id: string
       /**
        * Period
        * @enum {string}
@@ -1896,8 +1898,6 @@ export interface components {
       challenge_after_minutes?: number | null
       /** Block After Minutes */
       block_after_minutes?: number | null
-      /** Id */
-      id: string
     }
     /** LiveSnapshot */
     LiveSnapshot: {
@@ -1923,6 +1923,10 @@ export interface components {
     }
     /** MatcherOut */
     MatcherOut: {
+      /** Id */
+      id: string
+      /** Group Id */
+      group_id: string
       /**
        * Kind
        * @enum {string}
@@ -1933,10 +1937,6 @@ export interface components {
       value: string
       /** Label */
       label?: string | null
-      /** Id */
-      id: string
-      /** Group Id */
-      group_id: string
     }
     /** MatcherSuggestion */
     MatcherSuggestion: {
@@ -2215,26 +2215,19 @@ export interface components {
     }
     /** ScheduleOut */
     ScheduleOut: {
-      /**
-       * Weekdays
-       * @description Bitmask: Mon = 1 … Sun = 64
-       * @default 127
-       */
-      weekdays?: number
+      /** Id */
+      id: string
+      /** Weekdays */
+      weekdays: number
       /** Start */
       start: string
-      /**
-       * End
-       * @description end <= start crosses midnight; 00:00–00:00 = all day
-       */
+      /** End */
       end: string
       /**
        * Action
        * @enum {string}
        */
       action: "allow" | "block" | "challenge" | "llm"
-      /** Id */
-      id: string
     }
     /** ScopeIn */
     ScopeIn: {

@@ -18,7 +18,7 @@ from pcserver.clock import FrozenClock, fmt_ts
 from pcserver.config import Config
 from pcserver.db import session_scope
 from pcserver.demo import demo_seed
-from pcserver.models import IgnoredItem
+from pcserver.models import IgnoredItem, Matcher
 from pcserver.state import AppState
 
 from .conftest import LiveServer, add_kid, bearer, group_id, login, pair_device, read_sse, set_policy
@@ -914,3 +914,48 @@ def test_always_allow_always_block_and_ai_memory(parent: TestClient, llm: Any) -
     parent.post("/api/device/v1/check", json={"subject": other_yt}, headers=bearer(tok))
     assert llm.calls[-1]["learned_preferences"] == settings["learned_summary"]
     assert llm.calls[-1]["kid"]["learned_preferences"] == k1["learned_summary"]
+
+
+def test_long_url_matcher_always_allow_and_list_groups(parent: TestClient, st: AppState) -> None:
+    kid = add_kid(parent, name="Alice")
+    _did, tok = pair_device(parent, kid["id"])
+    long_url = "https://www.google.com/search?q=IR+turret&pad=" + ("x" * 900)
+    long_title = "Very long page title " + ("t" * 400)
+    subj = {"kind": "web", "url": long_url, "title": long_title}
+    parent.post(
+        "/api/device/v1/access-requests",
+        json={"id": "req-long-url", "subject": subj},
+        headers=bearer(tok),
+    )
+    res = parent.post(
+        "/api/requests/req-long-url/approve",
+        json={"always": True, "scope": {"kind": "subject", "value": f"web:{long_url}"}},
+    )
+    assert res.status_code == 200
+
+    groups = parent.get("/api/groups")
+    assert groups.status_code == 200
+    always = next(g for g in groups.json() if g["seed_key"] == "always_allow")
+    m = next(x for x in always["matchers"] if x["value"] == long_url)
+    assert m["kind"] == "url_prefix"
+    assert m["label"] == long_title[:300]
+
+    # Direct POST /api/groups/{id}/matchers also accepts URLs up to 2000 chars.
+    url_2000 = "https://example.com/" + ("p" * 1980)
+    assert len(url_2000) == 2000
+    added = parent.post(
+        f"/api/groups/{always['id']}/matchers",
+        json={"kind": "url_prefix", "value": url_2000, "label": "Long"},
+    )
+    assert added.status_code == 201
+    assert added.json()["value"] == url_2000
+
+    # Output serialization must never 500 even if an existing DB row exceeds MatcherIn limits.
+    oversized = "https://example.com/" + ("z" * 2500)
+    with session_scope(st.sessions) as db:
+        db.add(Matcher(group_id=always["id"], kind="url_prefix", value=oversized, label="L" * 400))
+        db.commit()
+    after = parent.get("/api/groups")
+    assert after.status_code == 200
+    always2 = next(g for g in after.json() if g["seed_key"] == "always_allow")
+    assert any(x["value"] == oversized for x in always2["matchers"])

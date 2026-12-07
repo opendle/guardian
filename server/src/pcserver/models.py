@@ -201,8 +201,8 @@ class Matcher(Base):
     id: Mapped[str] = Id()
     group_id: Mapped[str] = mapped_column(ForeignKey("group.id", ondelete="CASCADE"), index=True)
     kind: Mapped[str] = mapped_column(String(20))
-    value: Mapped[str] = mapped_column(String(500))
-    label: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    value: Mapped[str] = mapped_column(String(2000))
+    label: Mapped[str | None] = mapped_column(String(300), nullable=True)
     group: Mapped[Group] = relationship(back_populates="matchers")
     __table_args__ = (UniqueConstraint("group_id", "kind", "value"),)
 

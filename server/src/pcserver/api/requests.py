@@ -231,21 +231,32 @@ def _memory_targets(
     return False, ids
 
 
+def _matcher_label(raw: str | None) -> str | None:
+    if raw is None:
+        return None
+    s = raw.strip()
+    return s[:300] or None
+
+
 def _matcher_from_scope(scope: GrantScopeOut, subject: Subject) -> tuple[str, str, str | None]:
     if scope.kind == "app":
-        return ("app", normalize_value("app", scope.value), scope.label)
+        return ("app", normalize_value("app", scope.value), _matcher_label(scope.label))
     if scope.kind == "domain":
         return ("domain", normalize_value("domain", scope.value), None)
     if scope.kind == "youtube_channel":
-        return ("youtube_channel", scope.value, scope.label)
+        return ("youtube_channel", scope.value, _matcher_label(scope.label))
     if scope.kind == "subject":
         info = info_from_row(subject)
         if info.kind == "app" and info.process:
-            return ("process", normalize_value("process", info.process), info.process_name)
+            return ("process", normalize_value("process", info.process), _matcher_label(info.process_name))
         if info.kind == "app" and info.bundle_id:
-            return ("app", normalize_value("app", info.bundle_id), info.app_name)
+            return ("app", normalize_value("app", info.bundle_id), _matcher_label(info.app_name))
         if info.kind == "web" and info.url:
-            return ("url_prefix", info.url, subject_label(subject))
+            return (
+                "url_prefix",
+                normalize_value("url_prefix", info.url),
+                _matcher_label(subject_label(subject)),
+            )
     raise bad_request("Pick an app, website, channel or page for permanent rules.")
 
 

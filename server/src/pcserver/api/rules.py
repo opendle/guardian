@@ -36,13 +36,16 @@ Period = Literal["day", "week", "month"]
 
 class MatcherIn(BaseModel):
     kind: MatcherKind
-    value: str = Field(min_length=1, max_length=500)
-    label: str | None = Field(default=None, max_length=200)
+    value: str = Field(min_length=1, max_length=2000)
+    label: str | None = Field(default=None, max_length=300)
 
 
-class MatcherOut(MatcherIn):
+class MatcherOut(BaseModel):
     id: str
     group_id: str
+    kind: MatcherKind
+    value: str
+    label: str | None = None
 
 
 class ScheduleIn(BaseModel):
@@ -60,8 +63,12 @@ class ScheduleIn(BaseModel):
         return v
 
 
-class ScheduleOut(ScheduleIn):
+class ScheduleOut(BaseModel):
     id: str
+    weekdays: int
+    start: str
+    end: str
+    action: Action
 
 
 class LimitIn(BaseModel):
@@ -76,8 +83,11 @@ class LimitIn(BaseModel):
         return self
 
 
-class LimitOut(LimitIn):
+class LimitOut(BaseModel):
     id: str
+    period: Period
+    challenge_after_minutes: int | None = None
+    block_after_minutes: int | None = None
 
 
 class PolicyIn(BaseModel):

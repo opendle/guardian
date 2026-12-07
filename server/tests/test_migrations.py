@@ -145,3 +145,28 @@ def test_0007_backfills_seeded_keys_for_existing_db(tmp_path: Path) -> None:
     engine.dispose()
     assert created == []
     assert "Games" not in names
+
+
+def test_0011_preserves_long_matcher_values(tmp_path: Path) -> None:
+    url = f"sqlite:///{tmp_path / 'm.db'}"
+    command.upgrade(alembic_config(url), "0010")
+    long_url = "https://www.google.com/search?q=test&pad=" + ("a" * 900)
+    engine = make_engine(url)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                'INSERT INTO "group" (id, name, color, seed_key, created_at) '
+                "VALUES ('g1', 'Always allowed', '#34c759', 'always_allow', '2026-12-07 00:00:00.000000')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO matcher (id, group_id, kind, value, label) VALUES ('m1', 'g1', 'url_prefix', :v, 'Search')"
+            ),
+            {"v": long_url},
+        )
+    upgrade(url)
+    with engine.connect() as conn:
+        row = conn.execute(text("SELECT value, label FROM matcher WHERE id = 'm1'")).fetchone()
+    engine.dispose()
+    assert row == (long_url, "Search")
