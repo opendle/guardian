@@ -39,6 +39,8 @@ export type PushPayload = S["PushPayload"]
 export type LiveRequestEvent = S["LiveRequestEvent"]
 export type LiveDecisionEvent = S["LiveDecisionEvent"]
 export type LiveAlertEvent = S["LiveAlertEvent"]
+export type LiveMessageEvent = S["LiveMessageEvent"]
+export type KidMessage = S["KidMessageOut"]
 
 export type Action = "allow" | "block" | "challenge" | "llm"
 export type Decision = "allow" | "block" | "challenge"

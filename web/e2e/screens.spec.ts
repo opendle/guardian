@@ -58,6 +58,14 @@ test("all screens", async ({ browser, request }) => {
   await shoot(browser, "signin", "/", false)
   await shoot(browser, "install", "/install", false)
   await shoot(browser, "live", "/")
+  await shoot(browser, "live-message", "/", true, async (page) => {
+    await page
+      .locator(".kpanel", { hasText: "Alice" })
+      .locator(".kmsg.replied")
+      .getByRole("button", { name: "Reply" })
+      .click()
+    await page.locator("dialog[open]").waitFor()
+  })
   await shoot(browser, "requests", pending[0] ? `/requests/${pending[0].id}` : "/requests")
   await shoot(browser, "kid-timeline", `/kids/${kid}?date=${yesterday}`)
   await shoot(browser, "kid-stats", `/kids/${kid}/stats`)

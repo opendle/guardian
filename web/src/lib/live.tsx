@@ -1,8 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { api, data } from "../api/client"
 import { keys } from "../api/queries"
-import type { KidLive, LiveRequestEvent, LiveSnapshot } from "../api/types"
+import type { KidLive, KidMessage, LiveMessageEvent, LiveRequestEvent, LiveSnapshot } from "../api/types"
 import { subjectTitle } from "./subject"
 import { useToast } from "../ui/Toast"
 import { useNavigate } from "react-router"
@@ -16,25 +16,83 @@ interface LiveState {
   at: Record<string, number>
   /** server_time - local time, in ms. */
   skew: number
+  /** Optimistically update one kid's active message in live state. */
+  setMessage: (kidId: string, msg: KidMessage | null) => void
+  /** Subscribe to live message events (replies, acks, dismissals). */
+  onMessageEvent: (fn: (ev: LiveMessageEvent) => void) => () => void
 }
 
-const Ctx = createContext<LiveState>({ kids: null, conn: "connecting", at: {}, skew: 0 })
+const Ctx = createContext<LiveState>({
+  kids: null,
+  conn: "connecting",
+  at: {},
+  skew: 0,
+  setMessage: () => {},
+  onMessageEvent: () => () => {},
+})
 
 export function useLive() {
   return useContext(Ctx)
 }
 
+function applyMessageEvent(prev: KidMessage | null | undefined, ev: LiveMessageEvent): KidMessage | null {
+  if (ev.status === "dismissed") {
+    return prev && prev.id !== ev.message_id ? prev : null
+  }
+  const base: KidMessage =
+    prev && prev.id === ev.message_id
+      ? prev
+      : {
+          id: ev.message_id,
+          kid_id: ev.kid_id,
+          sender_name: ev.sender_name,
+          body: ev.body,
+          status: "sent",
+          reply_body: null,
+          created_at: ev.at,
+          acknowledged_at: null,
+          replied_at: null,
+        }
+  if (ev.status === "acknowledged") {
+    return { ...base, status: "acknowledged", acknowledged_at: ev.at }
+  }
+  if (ev.status === "replied") {
+    return { ...base, status: "replied", reply_body: ev.reply_body ?? base.reply_body, replied_at: ev.at }
+  }
+  return { ...base, status: "sent", body: ev.body, sender_name: ev.sender_name }
+}
+
 export function LiveProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<LiveState>({ kids: null, conn: "connecting", at: {}, skew: 0 })
+  const [state, setState] = useState<Omit<LiveState, "setMessage" | "onMessageEvent">>({
+    kids: null,
+    conn: "connecting",
+    at: {},
+    skew: 0,
+  })
   const qc = useQueryClient()
   const toast = useToast()
   const nav = useNavigate()
   const toastRef = useRef(toast)
   const navRef = useRef(nav)
+  const msgListeners = useRef(new Set<(ev: LiveMessageEvent) => void>())
   useEffect(() => {
     toastRef.current = toast
     navRef.current = nav
   })
+
+  const setMessage = useCallback((kidId: string, msg: KidMessage | null) => {
+    setState((s) => ({
+      ...s,
+      kids: s.kids ? s.kids.map((x) => (x.kid.id === kidId ? { ...x, message: msg } : x)) : s.kids,
+    }))
+  }, [])
+
+  const onMessageEvent = useCallback((fn: (ev: LiveMessageEvent) => void) => {
+    msgListeners.current.add(fn)
+    return () => {
+      msgListeners.current.delete(fn)
+    }
+  }, [])
 
   useEffect(() => {
     const es = new EventSource("/api/live")
@@ -63,6 +121,18 @@ export function LiveProvider({ children }: { children: ReactNode }) {
         }
       })
       void qc.invalidateQueries({ queryKey: ["timeline", k.kid.id] })
+    })
+    es.addEventListener("message", (e) => {
+      const ev = JSON.parse((e as MessageEvent).data) as LiveMessageEvent
+      setState((s) => ({
+        ...s,
+        kids: s.kids
+          ? s.kids.map((x) =>
+              x.kid.id === ev.kid_id ? { ...x, message: applyMessageEvent(x.message, ev) } : x,
+            )
+          : s.kids,
+      }))
+      for (const fn of msgListeners.current) fn(ev)
     })
     es.addEventListener("request", (e) => {
       const ev = JSON.parse((e as MessageEvent).data) as LiveRequestEvent
@@ -93,7 +163,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     return () => es.close()
   }, [qc])
 
-  return <Ctx.Provider value={state}>{children}</Ctx.Provider>
+  return <Ctx.Provider value={{ ...state, setMessage, onMessageEvent }}>{children}</Ctx.Provider>
 }
 
 /** Re-render every second while mounted. */

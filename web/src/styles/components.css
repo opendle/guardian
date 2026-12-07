@@ -993,3 +993,187 @@
 .entry .sub .tag {
   flex: none;
 }
+
+/* ---------- Kid messages ---------- */
+
+.kmsg {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 8px 10px 14px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  min-width: 0;
+}
+
+.kmsg.compact {
+  margin: 8px 12px 2px;
+}
+
+.kmsg.replied {
+  position: relative;
+  overflow: hidden;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 12px 10px 12px 16px;
+  background: color-mix(in oklab, var(--c) 9%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--c) 18%, transparent);
+}
+
+.kmsg.replied::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3.5px;
+  background: var(--c);
+}
+
+.kmsg-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink-3);
+}
+
+.kmsg-icon.ack {
+  background: var(--allow-soft);
+  color: var(--allow);
+}
+
+.kmsg-body {
+  flex: 1 1 180px;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.kmsg-sent {
+  font-size: 0.9375rem;
+  font-weight: 550;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+.kmsg-meta {
+  font-size: 0.75rem;
+  font-weight: 650;
+  color: var(--ink-3);
+}
+
+.kmsg-meta.ack {
+  color: var(--allow);
+}
+
+.kmsg-orig {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 0.8125rem;
+  color: var(--ink-3);
+}
+
+.kmsg-orig svg {
+  flex: none;
+}
+
+.kmsg-orig-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kmsg-time {
+  flex: none;
+  margin-left: auto;
+  padding-left: 8px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+
+.kmsg-reply {
+  font-size: 1rem;
+  font-weight: 650;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+.kmsg-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  margin-left: auto;
+}
+
+.kmsg-close {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  color: var(--ink-3);
+  flex: none;
+}
+
+/* Message composer sheet */
+
+.msg-form {
+  gap: 14px;
+}
+
+.msg-one {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 650;
+}
+
+.msg-quote {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px 10px 15px;
+  border-radius: 12px;
+  background: color-mix(in oklab, var(--c) 9%, var(--surface));
+}
+
+.msg-quote::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3.5px;
+  background: var(--c);
+}
+
+.msg-quote-who {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+
+.msg-quote-body {
+  font-size: 0.9375rem;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.msg-input {
+  min-height: 88px;
+  font-size: 1rem;
+}
+
+.msg-count {
+  justify-self: end;
+  font-size: 0.75rem;
+  font-weight: 650;
+  color: var(--ink-3);
+}

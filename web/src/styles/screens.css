@@ -246,6 +246,14 @@
   color: var(--ink-2);
 }
 
+.kp-msg {
+  width: 36px;
+  height: 36px;
+  margin-right: -4px;
+  border-radius: 10px;
+  color: var(--ink-2);
+}
+
 .now {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -586,6 +594,10 @@
   font-size: 1rem;
   font-weight: 600;
   color: var(--ink-3);
+}
+
+.kid-msg-wrap {
+  margin: -6px 0 20px;
 }
 
 .tabs {

@@ -15,6 +15,7 @@ import { RulesPage } from "./screens/Rules"
 import { GroupPage } from "./screens/Group"
 import { SortPage } from "./screens/Sort"
 import { SettingsPage } from "./screens/Settings"
+import { MessageComposerProvider } from "./ui/MessageComposer"
 import { ToastProvider } from "./ui/Toast"
 
 const qc = new QueryClient({
@@ -81,9 +82,11 @@ function Authed() {
   if (!me.data) return <SignIn />
   return (
     <LiveProvider>
-      <Shell>
-        <Outlet />
-      </Shell>
+      <MessageComposerProvider>
+        <Shell>
+          <Outlet />
+        </Shell>
+      </MessageComposerProvider>
     </LiveProvider>
   )
 }

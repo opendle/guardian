@@ -191,6 +191,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  "/api/device/v1/messages/{message_id}/respond": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Respond Message */
+    post: operations["respond_message_api_device_v1_messages__message_id__respond_post"]
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   "/api/device/v1/stream": {
     parameters: {
       query?: never
@@ -994,6 +1011,41 @@ export interface paths {
      * @description End a grant now.
      */
     delete: operations["end_grant_api_grants__grant_id__delete"]
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  "/api/messages": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List Messages */
+    get: operations["list_messages_api_messages_get"]
+    put?: never
+    /** Send Message */
+    post: operations["send_message_api_messages_post"]
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  "/api/messages/{message_id}": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /** Dismiss Message */
+    delete: operations["dismiss_message_api_messages__message_id__delete"]
     options?: never
     head?: never
     patch?: never
@@ -1833,6 +1885,32 @@ export interface components {
         | components["schemas"]["RequestEntry"]
         | components["schemas"]["DeviceEntry"]
       )[]
+      /** @description Active message to this kid, if any */
+      message?: components["schemas"]["KidMessageOut"] | null
+    }
+    /** KidMessageOut */
+    KidMessageOut: {
+      /** Id */
+      id: string
+      /** Kid Id */
+      kid_id: string
+      /** Sender Name */
+      sender_name: string
+      /** Body */
+      body: string
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "sent" | "acknowledged" | "replied"
+      /** Reply Body */
+      reply_body?: string | null
+      /** Created At */
+      created_at: string
+      /** Acknowledged At */
+      acknowledged_at?: string | null
+      /** Replied At */
+      replied_at?: string | null
     }
     /** KidOut */
     KidOut: {
@@ -1955,6 +2033,26 @@ export interface components {
       adult: components["schemas"]["AdultOut"]
       /** Passkeys */
       passkeys: components["schemas"]["PasskeyOut"][]
+    }
+    /** MessageRespondIn */
+    MessageRespondIn: {
+      /**
+       * Action
+       * @enum {string}
+       */
+      action: "ack" | "reply"
+      /** Body */
+      body?: string | null
+    }
+    /** MessageRespondOut */
+    MessageRespondOut: {
+      /** Message Id */
+      message_id: string
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "acknowledged" | "replied"
     }
     /** OptionsOut */
     OptionsOut: {
@@ -2258,6 +2356,13 @@ export interface components {
        * @default false
        */
       background?: boolean
+    }
+    /** SendMessageIn */
+    SendMessageIn: {
+      /** Kid Ids */
+      kid_ids: string[]
+      /** Body */
+      body: string
     }
     /** SettingsOut */
     SettingsOut: {
@@ -2721,7 +2826,7 @@ export interface components {
        * Type
        * @enum {string}
        */
-      type: "access_request" | "challenge_continue" | "llm_notice" | "device_alert" | "test"
+      type: "access_request" | "challenge_continue" | "llm_notice" | "device_alert" | "kid_reply" | "test"
       /** Title */
       title: string
       /** Body */
@@ -2799,6 +2904,31 @@ export interface components {
       kid_id: string
       /** Status */
       status: string
+    }
+    /** LiveMessageEvent */
+    LiveMessageEvent: {
+      /** Message Id */
+      message_id: string
+      /** Kid Id */
+      kid_id: string
+      /** Kid Name */
+      kid_name: string
+      /** Sender Name */
+      sender_name: string
+      /** Body */
+      body: string
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "sent" | "acknowledged" | "replied" | "dismissed"
+      /**
+       * Reply Body
+       * @default null
+       */
+      reply_body?: string | null
+      /** At */
+      at: string
     }
   }
   responses: never
@@ -3286,6 +3416,59 @@ export interface operations {
       }
     }
   }
+  respond_message_api_device_v1_messages__message_id__respond_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        message_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MessageRespondIn"]
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["MessageRespondOut"]
+        }
+      }
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+    }
+  }
   stream_api_device_v1_stream_get: {
     parameters: {
       query?: never
@@ -3295,7 +3478,7 @@ export interface operations {
     }
     requestBody?: never
     responses: {
-      /** @description SSE: hello, invalidate_cache, config_changed, request_resolved, unpaired */
+      /** @description SSE: hello, invalidate_cache, config_changed, request_resolved, message, message_dismissed, unpaired */
       200: {
         headers: {
           [name: string]: unknown
@@ -6107,6 +6290,133 @@ export interface operations {
       }
     }
   }
+  list_messages_api_messages_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["KidMessageOut"][]
+        }
+      }
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+    }
+  }
+  send_message_api_messages_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SendMessageIn"]
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["KidMessageOut"][]
+        }
+      }
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+    }
+  }
+  dismiss_message_api_messages__message_id__delete: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        message_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+    }
+  }
   live_snapshot_api_live_snapshot_get: {
     parameters: {
       query?: never
@@ -6145,7 +6455,7 @@ export interface operations {
     }
     requestBody?: never
     responses: {
-      /** @description SSE. `snapshot` (LiveSnapshot) at connect. `activity` (KidLive) when a kid's state changes (debounced 1 s). `decision` (LiveDecisionEvent), `alert` (LiveAlertEvent), `request` (LiveRequestEvent) for toasts and badges. Comment `: ping` every 25 s. */
+      /** @description SSE. `snapshot` (LiveSnapshot) at connect. `activity` (KidLive) when a kid's state changes (debounced 1 s). `decision` (LiveDecisionEvent), `alert` (LiveAlertEvent), `request` (LiveRequestEvent), `message` (LiveMessageEvent) for toasts and badges. Comment `: ping` every 25 s. */
       200: {
         headers: {
           [name: string]: unknown

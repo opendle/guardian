@@ -1,4 +1,4 @@
-import { ChevronRight, Plus, Sparkles, UserRound } from "lucide-react"
+import { ChevronRight, MessageCircle, Plus, Sparkles, UserRound } from "lucide-react"
 import { useState } from "react"
 import { Link } from "react-router"
 import type { KidLive } from "../api/types"
@@ -9,6 +9,8 @@ import { Empty } from "../ui/controls"
 import { ActionPill, DECISION_PAST } from "../ui/actions"
 import { aiNote, Entry, entryKey } from "../ui/Entry"
 import { KidAvatar } from "../ui/Kid"
+import { KidMessageCard } from "../ui/KidMessage"
+import { useMessageComposer } from "../ui/MessageComposer"
 import { ExtLink } from "../ui/ExtLink"
 import { SubjectIcon } from "../ui/SubjectIcon"
 import { deviceState, protection } from "./status"
@@ -25,6 +27,7 @@ function loadPick(): string[] {
 
 export function LivePage() {
   const { kids, conn } = useLive()
+  const openComposer = useMessageComposer()
   const [pick, setPick] = useState<string[]>(loadPick)
   const save = (p: string[]) => {
     setPick(p)
@@ -45,6 +48,16 @@ export function LivePage() {
           <span className="pulse" />
           {conn !== "open" && "Reconnecting"}
         </span>
+        {kids && kids.length > 0 && (
+          <button
+            type="button"
+            className="btn sm primary"
+            onClick={() => openComposer({ kidIds: pick.length ? pick : kids.map((k) => k.kid.id) })}
+          >
+            <MessageCircle size={16} />
+            Message
+          </button>
+        )}
       </header>
       {kids && kids.length > 1 && (
         <div className="chips live-pick" role="group" aria-label="Kids">
@@ -88,6 +101,7 @@ export function LivePage() {
 
 function KidPanel({ k }: { k: KidLive }) {
   const { at } = useLive()
+  const openComposer = useMessageComposer()
   const now = useNow()
   const p = protection(k.devices)
   const cur = k.current
@@ -117,6 +131,15 @@ function KidPanel({ k }: { k: KidLive }) {
         <span className="kp-today num" title="On screen today">
           {dur(today)}
         </span>
+        <button
+          type="button"
+          className="icon-btn kp-msg"
+          aria-label={`Message ${k.kid.name}`}
+          title={`Message ${k.kid.name}`}
+          onClick={() => openComposer({ kidIds: [k.kid.id] })}
+        >
+          <MessageCircle size={18} />
+        </button>
       </header>
 
       {cur ? (
@@ -165,6 +188,8 @@ function KidPanel({ k }: { k: KidLive }) {
           {lastSeen && <span className="faint">{ago(lastSeen, now)}</span>}
         </div>
       )}
+
+      {k.message && <KidMessageCard kid={k.kid} message={k.message} compact />}
 
       <ul className="kp-devices">
         {k.devices.length === 0 && (

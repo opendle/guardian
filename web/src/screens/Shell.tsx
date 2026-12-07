@@ -1,4 +1,4 @@
-import { Inbox, Radio, Settings, SlidersHorizontal } from "lucide-react"
+import { Inbox, MessageCircle, Radio, Settings, SlidersHorizontal } from "lucide-react"
 import type { ReactNode } from "react"
 import { NavLink } from "react-router"
 import { useRequests } from "../api/queries"
@@ -40,9 +40,19 @@ export function Shell({ children }: { children: ReactNode }) {
                 <NavLink key={k.kid.id} to={`/kids/${k.kid.id}`} className="navlink">
                   <KidAvatar kid={k.kid} size={24} />
                   {k.kid.name}
-                  {p.tone !== "ok" && p.tone !== "idle" && (
-                    <span className={`dot tone-${p.tone}`} style={{ marginLeft: "auto" }} title={p.label} />
-                  )}
+                  <span className="kid-nav-end">
+                    {k.message?.status === "replied" && (
+                      <MessageCircle
+                        size={14}
+                        strokeWidth={2.4}
+                        style={{ color: k.kid.color }}
+                        aria-label="Replied"
+                      />
+                    )}
+                    {p.tone !== "ok" && p.tone !== "idle" && (
+                      <span className={`dot tone-${p.tone}`} title={p.label} />
+                    )}
+                  </span>
                 </NavLink>
               )
             })}

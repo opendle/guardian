@@ -251,6 +251,13 @@ img {
     border-top: 1px solid var(--line);
   }
 
+  .kid-nav-end {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+  }
+
   /* Fluid: screens use the full viewport width. */
   .main {
     padding: 36px clamp(32px, 3vw, 64px) 64px;
