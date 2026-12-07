@@ -267,8 +267,13 @@ def test_challenge_continue_push_debounced(parent: TestClient, clock: FrozenCloc
     _did, tok = pair_device(parent, kid["id"])
     subj = {"kind": "web", "url": "https://www.instagram.com/", "title": "Instagram"}
 
-    def respond(i: int, choice: str = "continue") -> None:
-        body = {"id": f"c{i}", "subject": subj, "choice": choice, "at": fmt_ts(clock.now())}
+    def respond(i: int, choice: str = "continue", path: str = "") -> None:
+        body = {
+            "id": f"c{i}",
+            "subject": {**subj, "url": subj["url"] + path},
+            "choice": choice,
+            "at": fmt_ts(clock.now()),
+        }
         assert (
             parent.post("/api/device/v1/challenge-responses", json=body, headers=bearer(tok)).status_code
             == 204
@@ -276,15 +281,15 @@ def test_challenge_continue_push_debounced(parent: TestClient, clock: FrozenCloc
 
     respond(1)
     clock.advance(minutes=5)
-    respond(2)
+    respond(2, path="reels/")
     respond(3, "go_back")
-    clock.advance(minutes=11)
+    clock.advance(hours=23, minutes=55)
     respond(4)
     assert [p["title"] for p in pushes if p["type"] == "challenge_continue"] == [
         "Alice continued to Instagram"
     ] * 2
     parent.patch("/api/settings", json={"notify_challenge_continue": False})
-    clock.advance(minutes=11)
+    clock.advance(hours=24)
     respond(5)
     assert sum(1 for p in pushes if p["type"] == "challenge_continue") == 2
 
@@ -584,7 +589,7 @@ def test_darkwake_asleep_heartbeat_never_triggers_silent_push(
 
 
 def test_llm_allow_notify_and_block_ask(
-    parent: TestClient, st: AppState, clock: FrozenClock, llm: Any, pushes: Pushes
+    parent: TestClient, clock: FrozenClock, llm: Any, pushes: Pushes
 ) -> None:
     subscribe(parent)
     set_policy(
@@ -595,8 +600,7 @@ def test_llm_allow_notify_and_block_ask(
     kid = add_kid(parent)
     _did, tok = pair_device(parent, kid["id"])
 
-    # 1. allow_notify: transparently allows, notifies parents once (debounced).
-    llm.answer = ("allow_notify", "Fine for now.", "Borderline entertainment video.")
+    llm.answer = ("allow_notify", "Fine for now.", "Review the unsafe advice in this science video.")
     vid1 = {
         "kind": "web",
         "url": "https://www.youtube.com/watch?v=an1",
@@ -608,14 +612,24 @@ def test_llm_allow_notify_and_block_ask(
     assert "request_id" not in r1
     notices = [p for p in pushes if p["type"] == "llm_notice"]
     assert len(notices) == 1
-    assert notices[0]["body"] == "Borderline entertainment video."
+    assert notices[0]["body"] == "Review the unsafe advice in this science video."
     assert notices[0]["url"] == f"/kids/{kid['id']}"
-    # Repeat check within 15 min does not re-notify.
-    parent.post("/api/device/v1/check", json={"subject": vid1}, headers=bearer(tok))
+    clock.advance(hours=1)
+    _, other_tok = pair_device(parent, kid["id"])
+    other_video = {**vid1, "url": "https://youtu.be/an2"}
+    parent.post("/api/device/v1/check", json={"subject": other_video}, headers=bearer(other_tok))
     assert sum(1 for p in pushes if p["type"] == "llm_notice") == 1
+    assert llm.calls[-1]["parent_alerts_last_24h"] == {
+        "total": 1,
+        "this_service": 1,
+        "requests_for_this_service": 0,
+    }
 
-    # 2. block_ask: blocks and automatically creates one pending request + push.
-    llm.answer = ("block_ask", "Asked a parent to check.", "Not sure if this game is okay.")
+    llm.answer = (
+        "block_ask",
+        "This video shows a dangerous stunt.",
+        "Confirm if the lesson needs this stunt video.",
+    )
     vid2 = {
         "kind": "web",
         "url": "https://www.youtube.com/watch?v=ba1",
@@ -623,22 +637,43 @@ def test_llm_allow_notify_and_block_ask(
         "meta": {"site": "youtube"},
     }
     r2 = parent.post("/api/device/v1/check", json={"subject": vid2}, headers=bearer(tok)).json()
-    assert (r2["decision"], r2["source"], r2["reason"]) == ("block", "llm", "Asked a parent to check.")
+    assert (r2["decision"], r2["source"], r2["reason"]) == (
+        "block",
+        "llm",
+        "This video shows a dangerous stunt.",
+    )
     assert r2["request_id"] and r2["request_expires_at"]
     req_pushes = [p for p in pushes if p["type"] == "access_request"]
     assert len(req_pushes) == 1
     assert req_pushes[0]["url"] == f"/requests/{r2['request_id']}"
-    assert req_pushes[0]["body"] == "Not sure if this game is okay."
+    assert req_pushes[0]["body"] == "Confirm if the lesson needs this stunt video."
     # Repeat check reuses the same pending request without sending another push.
     r2_again = parent.post("/api/device/v1/check", json={"subject": vid2}, headers=bearer(tok)).json()
     assert r2_again["request_id"] == r2["request_id"]
     assert sum(1 for p in pushes if p["type"] == "access_request") == 1
+    another_block = {**vid2, "url": "https://m.youtube.com/watch?v=ba2"}
+    r3 = parent.post(
+        "/api/device/v1/check", json={"subject": another_block}, headers=bearer(other_tok)
+    ).json()
+    assert r3["decision"] == "block" and "request_id" not in r3
+    assert llm.calls[-1]["parent_alerts_last_24h"] == {
+        "total": 2,
+        "this_service": 2,
+        "requests_for_this_service": 1,
+    }
+    assert len(parent.get("/api/requests?status=pending").json()) == 1
     # After parent denies, a repeat check stays blocked without re-creating a request.
     parent.post(f"/api/requests/{r2['request_id']}/deny")
     r2_after_deny = parent.post("/api/device/v1/check", json={"subject": vid2}, headers=bearer(tok)).json()
     assert r2_after_deny["decision"] == "block"
     assert "request_id" not in r2_after_deny
     assert sum(1 for p in pushes if p["type"] == "access_request") == 1
+
+    kid2 = add_kid(parent, name="Bob")
+    _, tok2 = pair_device(parent, kid2["id"])
+    r4 = parent.post("/api/device/v1/check", json={"subject": another_block}, headers=bearer(tok2)).json()
+    assert r4["request_id"]
+    assert llm.calls[-1]["parent_alerts_last_24h"]["total"] == 0
 
 
 def test_full_unlock_access_request(

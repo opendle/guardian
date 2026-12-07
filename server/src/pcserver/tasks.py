@@ -25,8 +25,10 @@ from .models import (
     LlmAnswer,
     Segment,
     UnlockCode,
+    UsageNotification,
 )
 from .push.notify import send
+from .push.usage import USAGE_NOTIFICATION_WINDOW
 from .state import AppState
 
 log = logging.getLogger(__name__)
@@ -63,6 +65,9 @@ def retention(st: AppState) -> None:
         db.execute(delete(Check).where(Check.created_at < old))
         db.execute(delete(DeviceEvent).where(DeviceEvent.at < old))
         db.execute(delete(ChallengeResponse).where(ChallengeResponse.at < old))
+        db.execute(
+            delete(UsageNotification).where(UsageNotification.created_at <= now - USAGE_NOTIFICATION_WINDOW)
+        )
         db.execute(delete(Alert).where(Alert.opened_at < old, Alert.closed_at.is_not(None)))
         db.execute(delete(LlmAnswer).where(LlmAnswer.expires_at < now))
         db.execute(delete(Invite).where(Invite.expires_at < now, Invite.used_at.is_(None)))

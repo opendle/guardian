@@ -13,11 +13,11 @@ from sqlalchemy import func, select
 
 from pcserver.clock import fmt_ts
 from pcserver.db import session_scope
-from pcserver.models import AccessRequest, DeviceEvent, Segment, Subject
+from pcserver.models import AccessRequest, DeviceEvent, Segment, Subject, UsageNotification
 from pcserver.state import AppState
 from pcserver.subjects import SubjectIn, to_info, upsert_subject
 
-from .conftest import LiveServer, add_kid, bearer, login, pair_device
+from .conftest import FakeLlm, LiveServer, add_kid, bearer, login, pair_device
 
 N = 16
 
@@ -82,3 +82,35 @@ def test_parallel_device_requests(app: FastAPI, st: AppState) -> None:
         assert db.scalar(select(func.count()).select_from(Segment)) == 1
         assert db.scalar(select(func.count()).select_from(DeviceEvent)) == 2
         assert db.scalar(select(func.count()).select_from(AccessRequest)) == 2
+
+
+def test_parallel_ai_requests_for_same_service(app: FastAPI, st: AppState, llm: FakeLlm) -> None:
+    llm.answer = (
+        "block_ask",
+        "This video shows a dangerous stunt.",
+        "Confirm if the lesson needs this stunt video.",
+    )
+    with TestClient(app) as tc:
+        login(tc, st)
+        kid = add_kid(tc)
+        tokens = [pair_device(tc, kid["id"], f"Mac {i}")[1] for i in range(2)]
+        assert tc.patch("/api/settings", json={"default_web_action": "llm"}).is_success
+    barrier = threading.Barrier(len(tokens))
+
+    def check(i: int) -> dict[str, Any]:
+        subject = {"kind": "web", "url": f"https://video.example/{i}", "title": "Lesson"}
+        barrier.wait()
+        with httpx.Client(base_url=base, timeout=30) as h:
+            return (
+                h.post("/api/device/v1/check", json={"subject": subject}, headers=bearer(tokens[i]))
+                .raise_for_status()
+                .json()
+            )
+
+    with LiveServer(app) as base, ThreadPoolExecutor(len(tokens)) as ex:
+        results = list(ex.map(check, range(len(tokens))))
+    assert all(result["decision"] == "block" for result in results)
+    assert sum("request_id" in result for result in results) == 1
+    with session_scope(st.sessions) as db:
+        assert db.scalar(select(func.count()).select_from(AccessRequest)) == 1
+        assert db.scalar(select(func.count()).select_from(UsageNotification)) == 1

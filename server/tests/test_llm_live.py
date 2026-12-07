@@ -34,6 +34,7 @@ def payload(
         "now": {"local_time": time_, "weekday": "Wednesday"},
         "subject": subject,
         "matched_groups": groups,
+        "parent_alerts_last_24h": {"total": 2, "this_service": 1, "requests_for_this_service": 0},
         "today": {
             "total_minutes": 0,
             "top": [],
@@ -128,7 +129,7 @@ CASES: list[tuple[str, dict[str, Any], set[str]]] = [
             ["YouTube"],
             "20:40",
         ),
-        {"challenge"},
+        {"allow"},
     ),
     (
         "YouTube search",
@@ -142,6 +143,27 @@ CASES: list[tuple[str, dict[str, Any], set[str]]] = [
             10,
             {},
             ["YouTube"],
+        ),
+        {"allow"},
+    ),
+    (
+        "Meshy project with little metadata",
+        payload(
+            {"kind": "web", "url": "https://www.meshy.ai/workspace", "title": "Workspace | Meshy"}, 12, {}, []
+        ),
+        {"allow"},
+    ),
+    (
+        "Google search for a password manager",
+        payload(
+            {
+                "kind": "web",
+                "url": "https://www.google.com/search?q=1password",
+                "title": "1Password - Google Search",
+            },
+            12,
+            {},
+            [],
         ),
         {"allow"},
     ),

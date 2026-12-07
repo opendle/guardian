@@ -36,6 +36,7 @@ from ..models import (
     new_id,
 )
 from ..push.notify import access_request_payload, challenge_payload, kid_reply_payload, send
+from ..push.usage import record_usage_notification
 from ..rules.check import run_check
 from ..rules.service import get_settings, watched_processes
 from ..security import new_token, normalize_pairing_code, sha256
@@ -51,7 +52,6 @@ router = APIRouter(
 )
 
 REQUEST_TTL = timedelta(minutes=60)
-CHALLENGE_DEBOUNCE = timedelta(minutes=10)
 
 
 class In(BaseModel):
@@ -460,16 +460,8 @@ def challenge_response(
 ) -> Response:
     now = st.clock.now()
     at = client_ts(body.at, skew(st, body.sent_at))
-    srow = upsert_subject(db, subject_info(body.subject), now)
-    recent = db.scalar(
-        select(ChallengeResponse.id).where(
-            ChallengeResponse.kid_id == device.kid_id,
-            ChallengeResponse.subject_id == srow.id,
-            ChallengeResponse.choice == "continue",
-            ChallengeResponse.at > at - CHALLENGE_DEBOUNCE,
-            ChallengeResponse.id != body.id,
-        )
-    )
+    subject = subject_info(body.subject)
+    srow = upsert_subject(db, subject, now)
     created = insert_ignore(
         db,
         ChallengeResponse,
@@ -484,6 +476,18 @@ def challenge_response(
         },
         ["id"],
     )
+    payload = None
+    if created and body.choice == "continue" and get_settings(db).notify_challenge_continue:
+        check = db.get(Check, body.check_id) if body.check_id else None
+        if check is not None and (check.kid_id != device.kid_id or check.subject_id != srow.id):
+            check = None
+        status = (check.trace or {}).get("llm", {}).get("status") if check else None
+        if status not in {"failed", "not_configured"} and record_usage_notification(
+            db, device.kid_id, subject, "challenge_continue", now
+        ):
+            kid = db.get(Kid, device.kid_id)
+            assert kid is not None
+            payload = challenge_payload(kid, srow, check.reason if check else None)
     db.commit()
     if not created:
         return Response(status_code=204)
@@ -498,14 +502,8 @@ def challenge_response(
             "at": fmt_ts(at),
         },
     )
-    if body.choice == "continue" and recent is None and get_settings(db).notify_challenge_continue:
-        reason = None
-        if body.check_id:
-            c = db.get(Check, body.check_id)
-            reason = c.reason if c else None
-        kid = db.get(Kid, device.kid_id)
-        assert kid is not None
-        send(st, challenge_payload(kid, srow, reason))
+    if payload is not None:
+        send(st, payload)
     return Response(status_code=204)
 
 
@@ -574,7 +572,8 @@ def create_access_request(
     now = st.clock.now()
     created = False
     if db.get(AccessRequest, body.id) is None:
-        srow = upsert_subject(db, subject_info(body.subject), now)
+        subject = subject_info(body.subject)
+        srow = upsert_subject(db, subject, now)
         created = insert_ignore(
             db,
             AccessRequest,
@@ -591,6 +590,8 @@ def create_access_request(
             },
             ["id"],
         )
+        if created and srow.bundle_id not in {"guardian.unlock", "guardian.unpair"}:
+            record_usage_notification(db, device.kid_id, subject, "access_request", now)
         db.commit()
     r = db.get(AccessRequest, body.id, populate_existing=True)
     assert r is not None

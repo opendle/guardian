@@ -377,6 +377,16 @@ class ChallengeResponse(Base):
     __table_args__ = (Index("ix_challenge_kid_at", "kid_id", "at"),)
 
 
+class UsageNotification(Base):
+    __tablename__ = "usage_notification"
+    id: Mapped[str] = Id()
+    kid_id: Mapped[str] = mapped_column(ForeignKey("kid.id", ondelete="CASCADE"))
+    service_key: Mapped[str] = mapped_column(String(2100))
+    kind: Mapped[str] = mapped_column(String(30))
+    created_at: Mapped[datetime] = Ts()
+    __table_args__ = (Index("ix_usage_notification_kid_created", "kid_id", "created_at"),)
+
+
 class AccessRequest(Base):
     __tablename__ = "access_request"
     id: Mapped[str] = mapped_column(String(36), primary_key=True)

@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.orm import Session
 
 from ..models import Kid
+from ..push.usage import REQUEST_NOTIFICATIONS, recent_notifications, service_key
 from ..rules import timeutil
 from ..rules.service import screen_seconds, subject_infos, subject_seconds
 from ..subjects import SubjectInfo
@@ -101,6 +102,9 @@ def build_payload(
     }
     if kid.learned_summary:
         kid_info["learned_preferences"] = kid.learned_summary
+    notices = recent_notifications(db, kid.id, now)
+    key = service_key(subject)
+    service_notices = [notice for notice in notices if notice.service_key == key]
     out: dict[str, Any] = {
         "kid": kid_info,
         "global_instructions": global_instructions or "",
@@ -108,6 +112,11 @@ def build_payload(
         "subject": subject_payload(subject),
         "matched_groups": groups,
         "today": today_summary(db, kid.id, now, tz, subject),
+        "parent_alerts_last_24h": {
+            "total": len(notices),
+            "this_service": len(service_notices),
+            "requests_for_this_service": sum(n.kind in REQUEST_NOTIFICATIONS for n in service_notices),
+        },
     }
     if global_learned_summary:
         out["learned_preferences"] = global_learned_summary

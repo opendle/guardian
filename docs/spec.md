@@ -73,3 +73,4 @@ Architecture decisions live in `docs/architecture.md`. Add short product-level c
 - 2026-12-04: Guardian is open to other families, self-hosted only. The project publishes the signed Mac app (GitHub Releases) and the server image (`ghcr.io/tubededentifrice/guardian`). Families run the image and install the app from their server. They build nothing.
 - 2026-12-05: YouTube is part of "Video streaming" by default (all-day AI review + daily limits), not a separate default group.
 - 2026-12-06: iPadOS support starts with Option A (companion app + Safari Web Extension for web and YouTube review; Apple Screen Time handles native apps), designed so Option B (`FamilyControls` app shields) can be added later.
+- 2026-12-07: AI review sends a notice or requests approval only when there is a specific, serious concern that a parent can act on. Limit repeat usage alerts for each kid and service.

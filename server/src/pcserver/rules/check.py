@@ -14,6 +14,7 @@ from ..clock import fmt_ts
 from ..db import session_scope
 from ..models import AccessRequest, Check, Device, Kid, new_id
 from ..push.notify import PushPayload, access_request_payload, llm_notice_payload, send
+from ..push.usage import record_usage_notification
 from ..subjects import SubjectInfo, upsert_subject
 from .engine import Evaluation, evaluate
 from .service import UsageCalculator, active_grants, load_rules
@@ -24,7 +25,6 @@ if TYPE_CHECKING:
 PENDING_TTL = 60
 # LLM answers for apps depend on the window title: re-check soon, so a new title gets its own answer.
 APP_TITLE_TTL = 120
-LLM_NOTICE_DEBOUNCE = timedelta(minutes=15)
 BLOCK_ASK_TTL = timedelta(minutes=30)
 BLOCK_ASK_DENY_COOLDOWN = timedelta(minutes=30)
 
@@ -106,7 +106,7 @@ async def run_check(
             enforced = _enforce_decision(llm.decision)
             out = ev.outcome((enforced, llm.kid_reason), bounds)
             decision, source, reason, ttl = out.decision, out.source, out.reason, out.ttl_seconds
-            parent_note = llm.parent_note or None
+            parent_note = llm.parent_note.strip() or None
             llm_review = llm.decision
             trace["llm"] = {
                 "status": "cache_hit" if llm.cache_hit else "answered",
@@ -149,18 +149,8 @@ async def run_check(
             db.flush()
             kid = db.get(Kid, kid_id)
             if source == "llm" and llm_review == "allow_notify" and kid is not None:
-                recent = db.scalars(
-                    select(Check).where(
-                        Check.kid_id == kid_id,
-                        Check.subject_id == srow.id,
-                        Check.source == "llm",
-                        Check.created_at > now - LLM_NOTICE_DEBOUNCE,
-                        Check.id != c.id,
-                    )
-                ).all()
-                already = any((r.trace or {}).get("llm", {}).get("review") == "allow_notify" for r in recent)
-                if not already:
-                    pushes.append(llm_notice_payload(kid, srow, parent_note, reason))
+                if parent_note and record_usage_notification(db, kid_id, subject, "llm_notice", now):
+                    pushes.append(llm_notice_payload(kid, srow, parent_note))
             elif source == "llm" and llm_review == "block_ask" and device_id is not None and kid is not None:
                 existing = db.scalar(
                     select(AccessRequest)
@@ -188,14 +178,18 @@ async def run_check(
                         )
                         .limit(1)
                     )
-                    if recently_denied is None:
+                    if (
+                        recently_denied is None
+                        and parent_note
+                        and record_usage_notification(db, kid_id, subject, "llm_request", now)
+                    ):
                         req = AccessRequest(
                             id=new_id(),
                             kid_id=kid_id,
                             device_id=device_id,
                             subject_id=srow.id,
                             check_id=c.id,
-                            message=(parent_note or reason or "AI review asked for approval.")[:300],
+                            message=parent_note,
                             status="pending",
                             created_at=now,
                             expires_at=now + BLOCK_ASK_TTL,
@@ -204,11 +198,6 @@ async def run_check(
                         db.flush()
                         req_id = req.id
                         req_exp = fmt_ts(req.expires_at)
-                        st.hub.publish(
-                            "parents",
-                            "request",
-                            {"request_id": req.id, "kid_id": kid_id, "status": "pending"},
-                        )
                         pushes.append(access_request_payload(req, kid, db.get(Device, device_id)))
             if decision != "allow" or source == "llm":
                 st.hub.publish(
@@ -234,5 +223,9 @@ async def run_check(
     result.request_id = req_id
     result.request_expires_at = req_exp
     for p in pushes:
+        if p.request_id is not None:
+            st.hub.publish(
+                "parents", "request", {"request_id": p.request_id, "kid_id": kid_id, "status": "pending"}
+            )
         send(st, p)
     return result

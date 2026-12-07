@@ -87,14 +87,12 @@ def challenge_payload(kid: Kid, subject: Subject, reason: str | None) -> PushPay
     )
 
 
-def llm_notice_payload(
-    kid: Kid, subject: Subject, parent_note: str | None, kid_reason: str | None
-) -> PushPayload:
+def llm_notice_payload(kid: Kid, subject: Subject, parent_note: str) -> PushPayload:
     label = subject_label(subject)
     return PushPayload(
         type="llm_notice",
         title=f"{kid.name}: allowed {label}"[:120],
-        body=(parent_note or kid_reason or "Allowed by AI.")[:240],
+        body=parent_note[:240],
         url=f"/kids/{kid.id}",
         tag=f"llm-allow-{kid.id}-{subject.id}",
         kid_id=kid.id,

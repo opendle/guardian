@@ -77,6 +77,8 @@ Conventions: primary keys are UUID strings unless noted. Times are UTC (`*_at`).
 
 **challenge_response**: `id` (client UUID), `check_id?`, `device_id`, `kid_id`, `subject_id`, `choice` (`continue|go_back`), `at`.
 
+**usage_notification**: `id`, `kid_id`, `service_key`, `kind` (`llm_notice|llm_request|challenge_continue|access_request`), `created_at`. One row per usage alert queued for parents. Index (`kid_id`, `created_at`). Maintenance deletes entries after the 24-hour alert window.
+
 **access_request**: `id` (client UUID), `kid_id`, `device_id`, `subject_id`, `check_id?`, `message?`, `status` (`pending|approved|denied|expired`), `created_at`, `expires_at`, `resolved_at?`, `resolved_by_adult_id?`, `resolution_reason?` (optional parent reason), `permanent_action?` (`allow|block`), `grant_id?`.
 
 **kid_message**: `id`, `kid_id`, `sender_adult_id?`, `sender_name`, `body`, `created_at`, `expires_at` (24 h; extended 24 h on reply), `acknowledged_at?`, `reply_body?`, `replied_at?`, `replied_device_id?`, `dismissed_at?`. At most one active (`dismissed_at` null and unexpired) message per kid.
