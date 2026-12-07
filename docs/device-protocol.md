@@ -157,7 +157,7 @@ Request: `{sent_at, segments: [{id, subject, started_at, ended_at, open, backgro
 
 `POST /challenge-responses`
 
-Request: `{id, check_id?, subject, choice: "continue"|"go_back", at, sent_at}` → `204`. The server notifies parents on `continue` (debounced per kid and subject, 10 min).
+Request: `{id, check_id?, subject, choice: "continue"|"go_back", at, sent_at}` → `204`. If parents enable challenge alerts, the server can send an alert on `continue`. It skips the alert if it queued a usage alert for the same kid and service in the last 24 hours or the check records an AI failure.
 
 ## Access request
 
@@ -269,3 +269,4 @@ Sparkle feed: `{server_url}/updates/macos/appcast.xml`. No auth.
 - 2026-12-06: app segments split on `window_title` change; the server stores and shows `window_title` per segment (server and mac done).
 - 2026-12-06: `platform` adds `"ipados"` (`pair-ipados.json`); `ipados` devices do not open `silent` alerts when suspended (server, web, mac, ipados must act).
 - 2026-12-07: parent-to-kid messages: stream events `message` and `message_dismissed`, plus `POST /messages/{message_id}/respond` (`message-respond.json`) (server, web, mac done; ipados ignores unknown).
+- 2026-12-07: Limit repeat usage alerts per kid and service (server).
