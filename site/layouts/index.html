@@ -1,20 +1,20 @@
 {{ define "main" }}
 {{- $actions := slice
   (dict "id" "allow" "icon" "check" "name" "Allow" "text" "The app or page opens as usual.")
-  (dict "id" "challenge" "icon" "hand" "name" "Challenge" "text" "A short pause asks the kid to think. They can continue, and you get a note.")
+  (dict "id" "challenge" "icon" "hand" "name" "Challenge" "text" "The kid sees a reason to pause. They can continue, go back or ask you.")
   (dict "id" "llm" "icon" "sparkles" "name" "AI decides" "text" "The AI reads the page, the age of the kid and your instructions, then picks one of the other three.")
   (dict "id" "block" "icon" "ban" "name" "Block" "text" "The page stays closed. The kid can ask you, and you answer from your phone.")
 -}}
 {{- $features := slice
   (dict "id" "timeline" "shot" "timeline-desktop" "title" "Know where the time went." "text" "A timeline of each day, app by app and video by video. Only time on screen counts: a hidden tab or a covered window does not." "alt" "Timeline of one day for a kid: a bar of the day, each app and video with its duration, and time per group.")
-  (dict "id" "rules" "shot" "schedule-desktop" "title" "Rules that fit your week." "text" "Put apps and sites in groups. Give each group a weekly schedule and limits per day, week or month. When rules overlap, the strictest wins." "alt" "The Games group: a week grid that blocks games at night, and a limit that challenges after 60 minutes and blocks after 120.")
-  (dict "id" "ai" "shot" "explain-desktop" "title" "An AI that follows your rules." "text" "Write what you like and what you do not, in your own words. The AI applies it to each new video or page, and tells you why." "alt" "A challenged video with the reason from the AI, and buttons to add the channel or the site to a group.")
+  (dict "id" "rules" "shot" "schedule-desktop" "title" "Rules that fit your week." "text" "Set schedules and time limits for groups of apps and sites. During school hours, you can block everything except the groups you select." "alt" "The Games group: a week grid that blocks games at night, and a limit that challenges after 60 minutes and blocks after 120.")
+  (dict "id" "ai" "shot" "explain-desktop" "title" "An AI that follows your rules." "text" "Write what you like and what you do not, in your own words. The AI applies it to each new video or page, and tells you why." "alt" "The AI explains why it blocked a video. The parent can add the channel or site to a group.")
 -}}
 {{- $details := slice
   (dict "icon" "alert" "title" "Tamper alerts" "text" "A push when the app is quit, goes silent or the Chrome extension is missing.")
   (dict "icon" "chrome" "title" "Locked Chrome" "text" "A Chrome profile installs the extension and turns off Incognito and Guest mode.")
   (dict "icon" "wifi-off" "title" "Works offline" "text" "With no network, the Mac uses its last answers. New pages get a challenge.")
-  (dict "icon" "lock-open" "title" "Unlock codes" "text" "A one-time code turns off the limits for up to two hours, for you.")
+  (dict "icon" "lock-open" "title" "Temporary access" "text" "Unlock all devices for one kid from your phone. Use a code to unlock one Mac.")
   (dict "icon" "key" "title" "Passkeys only" "text" "Parents sign in with a passkey. There is no password to steal.")
   (dict "icon" "refresh" "title" "Silent updates" "text" "A signed, notarized app. Kid Macs update by themselves.")
 -}}
@@ -69,11 +69,11 @@
   <article class="feature feature-kids" id="kids">
     <div class="feature-copy">
       <h2>Calm screens for kids.</h2>
-      <p>No alarms and no lectures. One short sentence, one clear choice, and a way to ask you.</p>
+      <p>Kids see why a page needs their attention. They can ask you for access from either screen.</p>
     </div>
     <div class="kid-shots">
       <figure class="frame frame-plain">
-        {{ partial "shot.html" (dict "name" "challenge" "alt" "A challenge over a video: Do you really want to open this? With Continue and Go back.") }}
+        {{ partial "shot.html" (dict "name" "challenge" "alt" "A video challenge with a reason and three options. Continue, Go back or Ask a parent.") }}
       </figure>
       <figure class="frame frame-plain">
         {{ partial "shot.html" (dict "name" "block" "alt" "A blocked page: Games are blocked until 18:00. Waiting for a parent.") }}
