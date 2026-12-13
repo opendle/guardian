@@ -77,7 +77,7 @@ The client stores `server_url`, `device_id`, `device_token` (Keychain). One pair
 
 Platform behavior:
 - `macos`: continuous heartbeat and lifecycle events (`started`, `stopping`, `sleep`, `wake`, `extension_missing`, `extension_ok`). Missing heartbeats open a `silent` alert.
-- `ipados`: iPadOS suspends background execution when Safari or the app is not active. The server does not open `silent` alerts when heartbeats stop; the device shows as `asleep` after `silent_after_minutes`. Option B (future) may add `capabilities` on `/pair` and a push token route for native app shields.
+- `ipados`: iPadOS suspends background execution when Safari or the app is not active. The server does not open `silent` alerts when heartbeats stop; the device shows as `asleep` after `min(5, silent_after_minutes)` minutes. Option B (future) may add `capabilities` on `/pair` and a push token route for native app shields.
 
 ## Config
 
@@ -134,7 +134,7 @@ Client rules:
 - On TTL expiry, if the subject is still on screen, check again at once (schedule boundaries and limits apply on time because the server lowers the TTL).
 - Keep pending checks and approvals silent. Show the reason for each block or challenge.
 - Server waits up to `llm_wait_seconds` (8) for the LLM. On timeout, it answers `allow`, source `default`, no reason, `ttl_seconds: 60`, `llm_pending: true`, and keeps the LLM call running. When the LLM answers, the server sends `invalidate_cache {keys: [subject_key]}` on the stream; the client checks again and gets the cached LLM answer. When the LLM is not configured or fails, it answers `challenge`, `llm_pending: false`.
-- Client timeout `check_timeout_seconds` (12) or no network: use the last cached decision for this key if it is younger than `stale_cache_max_seconds`, else `offline_default_action`. Local fallback decisions: source `default`, `check_id: null`, cache 60 s.
+- Client timeout `check_timeout_seconds` (12) or no network: use the last cached decision for this key if its source differs from `grant` and it is younger than `stale_cache_max_seconds`, else `offline_default_action`. Local fallback decisions: source `default`, `check_id: null`, cache 60 s.
 - A `challenge` the kid continued stays accepted until the cache entry expires (no repeat challenge on each focus).
 
 ## Usage
@@ -182,7 +182,7 @@ While unlocked, the client:
 - sends no segments (a parent uses the Mac) and no `subject_key` in heartbeats;
 - sends no `extension_missing`.
 
-The unlock ends at `started_at + minutes` on the client monotonic clock (a clock change does not extend it; a start in the future after a restart ends it). "Lock Now" in the menu ends it early and sends the event `relocked {}`. At the end, the client sends `recheck {all: true}` to the extension and checks the front app again.
+The client uses its monotonic clock to compare the time with the UTC end time from the server. A clock change during the session cannot extend the unlock. "Lock Now" in the menu ends it early and sends the event `relocked {}`. At the end, the client sends `recheck {all: true}` to the extension and checks the front app again.
 
 ## Messages
 
@@ -207,7 +207,7 @@ Request: `{action: "ack"|"reply", body?: string}` (`body` is required for `"repl
 | `hello` | `{config_version, server_time}` | refetch config if version changed; clear decision cache; refresh pending requests |
 | `invalidate_cache` | `{keys?: [subject_key], all?: bool}` | drop those entries; re-check the subject on screen if dropped |
 | `config_changed` | `{config_version}` | refetch config |
-| `request_resolved` | `{request_id, status, grant?}` | update the block screen; on approve, re-check |
+| `request_resolved` | `{request_id, status, grant?}` | update the block or challenge screen. On approval, check the subject again before restoring access |
 | `message` | `{message_id, sender_name, body, created_at, expires_at}` | show the parent message card with Got it / Reply |
 | `message_dismissed` | `{message_id}` | hide the message card if it shows `message_id` |
 | `unpaired` | `{}` | as `401 device_revoked` |
@@ -262,6 +262,8 @@ Response 200: `{server_time, config_version}`. Updates `device.last_seen_at`; no
 Sparkle feed: `{server_url}/updates/macos/appcast.xml`. No auth.
 
 ## Changes
+
+- 2026-12-13: Clarify iPad inactivity, offline grants, unlock expiry and checks after approval (server, Mac, iPad and extension).
 
 - 2026-12-13: Add optional `unlocked_until` to config. Use the configured cache duration. Keep approvals silent and show reasons for restrictions (server, Mac, iPad and extension).
 
