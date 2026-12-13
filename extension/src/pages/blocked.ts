@@ -1,4 +1,4 @@
-// blocked.html: block page with "Ask a parent", and the challenge for pages without content scripts.
+// The overlay and the fallback page use the same request controls.
 import { decodeJson } from "../shared/b64";
 import { ext, sessionArea, sessionAreaName } from "../shared/browser";
 import { displayHost, displayTitle } from "../shared/display";
@@ -38,22 +38,33 @@ main {
   display: grid;
   justify-items: center;
   align-content: start;
-  padding: clamp(48px, 17vh, 180px) 20px 64px;
+  padding: clamp(24px, 15vh, 180px) 20px 32px;
+  grid-template-columns: minmax(0, 1fr);
 }
 .column {
   width: min(420px, 100%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 20px;
+  gap: 18px;
   text-align: center;
-  --orb-size: 96px;
-  --h1-size: 32px;
+  --orb-size: 84px;
+  --h1-size: clamp(25px, 7vw, 32px);
   animation: pc-rise 420ms cubic-bezier(0.2, 0.9, 0.25, 1.05) both;
 }
 .column h1 { margin-top: 10px; }
 .stack { display: grid; gap: 12px; justify-items: center; width: 100%; }
-.reason { font-size: 16px; }
+.reason { font-size: 17px; overflow-wrap: anywhere; }
+.stack, .panel { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+button.quiet { color: var(--accent); background: transparent; justify-self: center; }
+button.quiet:hover { background:var(--quiet); }
+@media (max-height: 640px) {
+  main { padding-top: 24px; }
+  .column { --orb-size: 56px; gap: 12px; }
+}
+@media (max-width: 360px) {
+  button { padding: 0 8px; }
+}
 .panel { width: 100%; display: grid; gap: 12px; margin-top: 8px; }
 textarea {
   width: 100%;
@@ -66,7 +77,7 @@ textarea {
   border: 1px solid var(--line);
   background: var(--card);
   color: var(--ink);
-  font: 15px/1.45 var(--body);
+  font: 16px/1.45 var(--body);
   box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
   outline: none;
   transition: border-color 120ms ease, box-shadow 120ms ease;
@@ -105,6 +116,7 @@ style.textContent = CSS;
 document.head.appendChild(style);
 
 const payload = decodeJson<BlockPayload>(location.hash.slice(1));
+const embedded = window !== window.top;
 const storeKey = payload ? `pc-request:${payload.subject_key}` : "";
 /** Request ID of a send with no answer yet: a retry reuses it, so the parent gets one request. */
 const attemptKey = payload ? `pc-attempt:${payload.subject_key}` : "";
@@ -112,6 +124,25 @@ let view: View = { kind: "idle" };
 let requestId: string | null = null;
 let expiryTimer: ReturnType<typeof setTimeout> | undefined;
 let draft = "";
+let attempt: string | null = null;
+
+// Safari can deny access to sessionStorage in a third-party frame.
+function read(key: string): string | null {
+  try {
+    return sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function save(key: string, value: string | null): void {
+  try {
+    if (value === null) sessionStorage.removeItem(key);
+    else sessionStorage.setItem(key, value);
+  } catch {
+    // The current frame keeps the request ID for retries.
+  }
+}
 
 function send(msg: ToBackground): Promise<unknown> {
   return Promise.resolve(ext.runtime.sendMessage(msg)).catch(() => undefined);
@@ -126,16 +157,6 @@ async function goBack(): Promise<void> {
   const steps = payload?.replaced === false ? 2 : 1;
   if (history.length > steps) history.go(-steps);
   else await send({ type: "close_tab" });
-}
-
-async function openOriginal(): Promise<void> {
-  if (!payload) return;
-  if (/^https?:/.test(payload.url)) {
-    location.replace(payload.url);
-    return;
-  }
-  const tab = await ext.tabs.getCurrent().catch(() => undefined);
-  if (tab?.id !== undefined) await ext.tabs.update(tab.id, { url: payload.url }).catch(() => undefined);
 }
 
 function statusHtml(status: RequestStatus | "error"): string {
@@ -157,6 +178,12 @@ function actionsHtml(): string {
   const back = (cls: string) => `<button class="${cls}" data-act="back">Go back</button>`;
   switch (view.kind) {
     case "idle":
+      if (payload?.mode === "challenge")
+        return `<div class="panel">
+        <p class="note">Your parents can see if you continue.</p>
+        <div class="actions"><button class="secondary" data-act="continue">Continue</button>${back("primary")}</div>
+        <button class="quiet" data-act="ask">Ask a parent</button>
+      </div>`;
       return `<div class="actions">${back("secondary")}<button class="primary" data-act="ask">Ask a parent</button></div>`;
     case "compose":
     case "sending": {
@@ -180,6 +207,7 @@ function render(): void {
   const main = document.getElementById("app");
   if (!main) return;
   const challenge = payload?.mode === "challenge";
+  document.documentElement.dataset.mode = challenge ? "challenge" : "block";
   const title = payload ? displayTitle(payload.subject) : "";
   const host = payload ? displayHost(payload.url) : "";
   document.title = host || "Blocked";
@@ -187,24 +215,16 @@ function render(): void {
   const subject = payload
     ? `<div class="subject">${title ? `<div class="title">${esc(title)}</div>` : ""}<div class="host">${esc(host)}</div></div>`
     : "";
-  const reason = payload?.reason ? `<p class="reason">${esc(payload.reason)}</p>` : "";
+  const reason = payload
+    ? `<p class="reason">${esc(payload.reason || "Your family rules limit access to this page.")}</p>`
+    : "";
 
-  if (challenge) {
-    main.innerHTML = `<div class="column">
-      <div class="orb">${ICONS.question}</div>
-      <h1>Do you really want to open this?</h1>
-      <div class="stack">${subject}${reason}</div>
-      <p class="note">If you continue, your parents will be told.</p>
-      <div class="actions"><button class="secondary" data-act="continue">Continue</button><button class="primary" data-act="back">Go back</button></div>
-    </div>`;
-  } else {
-    main.innerHTML = `<div class="column">
-      <div class="orb">${ICONS.pause}</div>
-      <h1>This page is blocked</h1>
+  main.innerHTML = `<div class="column">
+      <div class="orb">${challenge ? ICONS.question : ICONS.pause}</div>
+      <h1>${challenge ? "Do you want to continue?" : "This page is blocked"}</h1>
       <div class="stack">${subject}${reason}</div>
       ${actionsHtml()}
     </div>`;
-  }
   // Keep the entrance animation for the first render only.
   if (main.dataset.shown) main.querySelector<HTMLElement>(".column")?.style.setProperty("animation", "none");
   main.dataset.shown = "1";
@@ -225,13 +245,16 @@ function render(): void {
 async function onAction(act: string): Promise<void> {
   switch (act) {
     case "back":
+      if (payload && embedded) {
+        await send({ type: "block_choice", payload, choice: "go_back" });
+        return;
+      }
       if (payload?.mode === "challenge") void send({ type: "block_choice", payload, choice: "go_back" });
       await goBack();
       break;
     case "continue":
       if (!payload) return;
       await send({ type: "block_choice", payload, choice: "continue" });
-      await openOriginal();
       break;
     case "ask":
       view = { kind: "compose" };
@@ -252,8 +275,8 @@ async function ask(): Promise<void> {
   view = { kind: "sending" };
   render();
   const message = draft.trim();
-  const attempt = sessionStorage.getItem(attemptKey) ?? crypto.randomUUID();
-  sessionStorage.setItem(attemptKey, attempt);
+  attempt ??= read(attemptKey) ?? crypto.randomUUID();
+  save(attemptKey, attempt);
   const res = (await send({
     type: "access_request",
     payload,
@@ -264,9 +287,13 @@ async function ask(): Promise<void> {
     setStatus("error");
     return;
   }
-  sessionStorage.removeItem(attemptKey);
+  save(attemptKey, null);
+  attempt = null;
   requestId = res.request_id;
-  sessionStorage.setItem(storeKey, JSON.stringify({ request_id: res.request_id, expires_at: res.expires_at }));
+  save(
+    storeKey,
+    JSON.stringify({ request_id: res.request_id, expires_at: res.expires_at, check_id: payload.check_id }),
+  );
   armExpiry(res.expires_at);
   setStatus(res.status);
 }
@@ -286,8 +313,7 @@ function setStatus(status: RequestStatus | "error"): void {
   view = { kind: "status", status };
   render();
   if (status === "approved") {
-    sessionStorage.removeItem(storeKey);
-    setTimeout(() => void openOriginal(), 700);
+    save(storeKey, null);
   }
 }
 
@@ -301,51 +327,51 @@ ext.storage.onChanged.addListener((changes, area) => {
 });
 
 async function restore(): Promise<void> {
-  const saved = storeKey ? sessionStorage.getItem(storeKey) : null;
-  if (!saved) {
-    if (payload?.request_id) {
-      requestId = payload.request_id;
-      const key = requestKey(requestId);
-      const stored = (await sessionArea()
-        .get(key)
-        .catch(() => ({}))) as Record<string, RequestStatus | undefined>;
-      const status = stored[key] ?? "pending";
-      if (status === "pending" && payload.request_expires_at && Date.parse(payload.request_expires_at) < Date.now()) {
-        setStatus("expired");
-      } else {
-        if (payload.request_expires_at) armExpiry(payload.request_expires_at);
-        setStatus(status);
-      }
+  if (!payload) return;
+  let id = payload.request_id;
+  let expiresAt = payload.request_expires_at;
+  let checkId = payload.check_id;
+  if (!id) {
+    const saved = read(storeKey);
+    if (!saved) return;
+    try {
+      const r = JSON.parse(saved) as { request_id: string; expires_at: string; check_id?: string };
+      id = r.request_id;
+      expiresAt = r.expires_at;
+      checkId = r.check_id;
+    } catch {
+      save(storeKey, null);
+      return;
     }
+  }
+  requestId = id;
+  const key = requestKey(id);
+  const stored = (await sessionArea()
+    .get(key)
+    .catch(() => ({}))) as Record<string, RequestStatus | undefined>;
+  if (view.kind !== "idle") return;
+  const status = stored[key] ?? "pending";
+  const expired = !!expiresAt && Date.parse(expiresAt) <= Date.now();
+  if (status === "approved" || (checkId !== payload.check_id && (expired || status !== "pending"))) {
+    save(storeKey, null);
+    requestId = null;
     return;
   }
-  try {
-    const r = JSON.parse(saved) as { request_id: string; expires_at: string };
-    requestId = r.request_id;
-    const key = requestKey(r.request_id);
-    const stored = (await sessionArea()
-      .get(key)
-      .catch(() => ({}))) as Record<string, RequestStatus | undefined>;
-    const status = stored[key] ?? "pending";
-    if (status === "pending" && Date.parse(r.expires_at) < Date.now()) setStatus("expired");
-    else {
-      armExpiry(r.expires_at);
-      setStatus(status);
-    }
-  } catch {
-    sessionStorage.removeItem(storeKey);
-  }
+  if (expiresAt) armExpiry(expiresAt);
+  setStatus(expired && status === "pending" ? "expired" : status);
 }
 
 function start(): void {
   render();
   void restore();
-  if (payload?.mode === "challenge") main()?.querySelector<HTMLButtonElement>("button.primary")?.focus();
+  if (payload && embedded) void send({ type: "guard_ready", subject_key: payload.subject_key });
+  const focusBack = () =>
+    document.querySelector<HTMLButtonElement>("button[data-act=back]")?.focus({ preventScroll: true });
+  if (embedded) window.addEventListener("focus", focusBack, { once: true });
+  focusBack();
 }
 
-function main(): HTMLElement | null {
-  return document.getElementById("app");
-}
+if (!embedded) window.addEventListener("hashchange", () => location.reload());
 
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
 else start();

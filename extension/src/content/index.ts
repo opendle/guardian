@@ -31,16 +31,30 @@ else startFrame();
 
 function startFrame(): void {
   let guarded = false;
+  const paused = new Set<HTMLMediaElement>();
+  const pause = (m: HTMLMediaElement) => {
+    if (!m.paused) {
+      paused.add(m);
+      m.pause();
+    }
+  };
   const onPlay = (e: Event) => {
-    if (guarded && e.target instanceof HTMLMediaElement) e.target.pause();
+    if (guarded && e.target instanceof HTMLMediaElement) pause(e.target);
   };
   document.addEventListener("play", onPlay, true);
   const onMsg = (msg: ToContent) => {
     if (msg.type !== "guard") return;
-    guarded = msg.guard.mode === "challenge" || msg.guard.mode === "offline";
-    if (guarded) for (const m of Array.from(document.querySelectorAll<HTMLMediaElement>("video, audio"))) m.pause();
+    guarded = msg.guard.mode !== "none";
+    if (guarded) for (const m of document.querySelectorAll<HTMLMediaElement>("video, audio")) pause(m);
+    else {
+      for (const m of paused) if (m.isConnected) void m.play().catch(() => undefined);
+      paused.clear();
+    }
   };
   ext.runtime.onMessage.addListener(onMsg);
+  void send({ type: "guard?" }).then((g) => {
+    if (g && typeof g === "object" && "mode" in g) onMsg({ type: "guard", guard: g as Guard });
+  });
   disposers.push(() => {
     document.removeEventListener("play", onPlay, true);
     ext.runtime.onMessage.removeListener(onMsg);
@@ -48,20 +62,8 @@ function startFrame(): void {
 }
 
 function startTop(): void {
-  const overlay = new Overlay({
-    onChoice: (choice) => {
-      void send({ type: "challenge_choice", choice });
-      if (choice === "continue") return;
-      // Keep the overlay until the next page has a decision.
-      overlay.show({ mode: "pending" });
-      if (history.length > 1) history.back();
-      else void send({ type: "close_tab" });
-    },
-  });
-  disposers.push(() => {
-    overlay.show({ mode: "none" });
-    overlay.clearNotice();
-  });
+  const overlay = new Overlay();
+  disposers.push(() => overlay.show({ mode: "none" }));
 
   const applyGuard = (g: Guard) => overlay.show(g);
 
@@ -160,17 +162,17 @@ function startTop(): void {
   // ---- Background messages ----
   const onMsg = (msg: ToContent, _sender: chrome.runtime.MessageSender, reply: (r: unknown) => void) => {
     switch (msg.type) {
+      case "current_guard":
+        reply(overlay.current());
+        return;
       case "guard":
         applyGuard(msg.guard);
         reply(true);
         return;
-      case "notice":
-        overlay.showNotice(msg.text);
+      case "go_back":
+        if (history.length > 1) history.back();
+        else void send({ type: "close_tab" });
         reply(true);
-        return;
-      case "redirect":
-        reply(true);
-        location.replace(msg.url);
         return;
       case "refresh":
         if (youtube) askYouTube();

@@ -88,7 +88,7 @@ export function startRuntime(adapter: PlatformAdapter): void {
           void injectIntoOpenTabs();
         }
         markConnected();
-        core.onConnected(ack.paired, ack.timing?.pending_ui_delay_ms);
+        core.onConnected(ack.paired);
         if (adapter.onReload && isNewerVersion(ack.extension_version, VERSION)) {
           void adapter.onReload(ack.extension_version);
         }
@@ -107,18 +107,12 @@ export function startRuntime(adapter: PlatformAdapter): void {
     {
       now: () => Date.now(),
       setTimeout: (fn, ms) => setTimeout(fn, ms),
-      clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
       send: (m) => transport.send(m),
       nextId: () => transport.nextId(),
       showGuard: async (tabId, guard: Guard) => (await sendContent(tabId, { type: "guard", guard })) === true,
-      showNotice: (tabId, text: string) => void sendContent(tabId, { type: "notice", text }, 0),
+      restorePage: (tabId, url) => void ext.tabs.update(tabId, { url }).catch(() => undefined),
       openBlockPage: (tabId, p) => {
-        void (async () => {
-          // Replacing the history entry keeps "Go back" simple. Needs a content script.
-          const ok =
-            (await sendContent(tabId, { type: "redirect", url: blockedUrl({ ...p, replaced: true }) }, 0)) === true;
-          if (!ok) await ext.tabs.update(tabId, { url: blockedUrl({ ...p, replaced: false }) }).catch(() => undefined);
-        })();
+        void ext.tabs.update(tabId, { url: blockedUrl({ ...p, replaced: false }) }).catch(() => undefined);
       },
       requestRefresh: (tabId) => void sendContent(tabId, { type: "refresh" }, 0),
       saveAccepted: (entries) =>
@@ -136,13 +130,10 @@ export function startRuntime(adapter: PlatformAdapter): void {
           failClosed = true;
           void ext.storage.local.set({ everPaired: true });
         }
-        core.onConnected(msg.paired, msg.timing?.pending_ui_delay_ms);
+        core.onConnected(msg.paired);
         break;
       case "decision":
         core.onDecision(msg);
-        break;
-      case "error":
-        if (msg.reply_to) core.onCheckError(msg.reply_to);
         break;
       case "recheck":
         core.onRecheck(msg);
@@ -151,6 +142,7 @@ export function startRuntime(adapter: PlatformAdapter): void {
         void adapter.onReload?.(msg.extension_version);
         break;
       case "request_resolved":
+        if (msg.status === "approved") core.onRequestApproved(msg.request_id);
         void sessionArea()
           .set({ [requestKey(msg.request_id)]: msg.status })
           .catch(() => undefined);
@@ -214,7 +206,15 @@ export function startRuntime(adapter: PlatformAdapter): void {
       if (active) focused = active.windowId;
     }
     core.init(snaps, focused, stored.accepted ?? []);
-    if (failClosed) await markDisconnected();
+    if (failClosed) {
+      await markDisconnected();
+      for (const tab of snaps) {
+        if (!isWebUrl(tab.url)) continue;
+        void sendContent(tab.id, { type: "current_guard" }, 0).then((g) => {
+          if (g && typeof g === "object" && "mode" in g) core.recoverGuard(tab.id, g as Guard);
+        });
+      }
+    }
     void transport.start();
   })();
 
@@ -291,10 +291,25 @@ export function startRuntime(adapter: PlatformAdapter): void {
   async function handle(msg: ToBackground, sender: chrome.runtime.MessageSender): Promise<unknown> {
     if (!managed) return msg.type === "guard?" ? { mode: "none" } : undefined;
     const tab = sender.tab;
-    if (!tab?.id) return undefined;
+    if (tab?.id === undefined) return undefined;
     // Block page messages come only from the extension's own pages, not from content scripts.
-    const fromOwnPage = sender.url?.startsWith(OWN_PAGES) ?? false;
-    if ((msg.type === "access_request" || msg.type === "block_choice") && !fromOwnPage) return undefined;
+    const fromOwnPage = sender.url?.startsWith(OWN_PAGES + "blocked.html") ?? false;
+    const embedded = fromOwnPage && (!!sender.frameId || isWebUrl(tab.url));
+    if (msg.type === "access_request" || msg.type === "block_choice") {
+      if (!fromOwnPage) return undefined;
+      const p = core.restrictionFor(tab.id);
+      if (
+        !p ||
+        msg.payload.subject_key !== p.subject_key ||
+        msg.payload.check_id !== p.check_id ||
+        msg.payload.mode !== p.mode
+      )
+        return undefined;
+      if (msg.type === "access_request") return accessRequest(tab.id, p, msg.request_id, msg.message);
+      if (p.mode === "challenge") core.onChallengeChoice(tab.id, msg.choice);
+      if (embedded && msg.choice === "go_back") await sendContent(tab.id, { type: "go_back" }, 0);
+      return true;
+    }
     switch (msg.type) {
       case "page":
         if ((sender.frameId ?? 0) === 0) {
@@ -309,17 +324,12 @@ export function startRuntime(adapter: PlatformAdapter): void {
         return true;
       case "guard?":
         return core.guardFor(tab.id);
-      case "challenge_choice":
-        core.onChallengeChoice(tab.id, msg.choice);
-        return true;
-      case "block_choice":
-        core.onBlockPageChoice(tab.id, msg.payload, msg.choice);
+      case "guard_ready":
+        if (embedded) core.onGuardReady(tab.id, msg.subject_key);
         return true;
       case "close_tab":
         await ext.tabs.remove(tab.id).catch(() => undefined);
         return true;
-      case "access_request":
-        return accessRequest(tab.id, msg.payload, msg.request_id, msg.message);
     }
   }
 
@@ -341,6 +351,8 @@ export function startRuntime(adapter: PlatformAdapter): void {
     try {
       const ack = await transport.request(req);
       if (ack.type !== "access_request_ack") return { ok: false };
+      core.trackRequest(tabId, p.subject_key, ack.request_id);
+      if (ack.status === "approved") core.onRequestApproved(ack.request_id);
       await sessionArea()
         .set({ [requestKey(ack.request_id)]: ack.status })
         .catch(() => undefined);

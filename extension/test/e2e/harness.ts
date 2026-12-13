@@ -20,6 +20,9 @@ interface Rule {
   verdict: Verdict;
   reason?: string;
   delayMs?: number;
+  checkId?: string;
+  requestId?: string;
+  source?: string;
 }
 
 /** Fake Mac app. Decides by URL path: /block…, /challenge…, /slow… (pending), else allow. */
@@ -118,11 +121,15 @@ export class FakeApp {
           tab_id: m.tab_id,
           subject_key: `web:${subject.url}`,
           decision: rule.verdict,
-          source: "rule",
-          check_id: this.checkIds.get(subject.url) ?? `check-${++this.seq}`,
+          source: rule.source ?? "rule",
+          check_id: rule.checkId ?? this.checkIds.get(subject.url) ?? `check-${++this.seq}`,
         };
         this.checkIds.set(subject.url, decision.check_id as string);
         if (rule.reason) decision.reason = rule.reason;
+        if (rule.requestId) {
+          decision.request_id = rule.requestId;
+          decision.request_expires_at = new Date(Date.now() + 3600_000).toISOString();
+        }
         setTimeout(() => send(decision), rule.delayMs ?? 0);
         return;
       }
@@ -322,4 +329,20 @@ export function hasGuard(page: Page): Promise<boolean> {
 
 export async function waitGuard(page: Page, present: boolean, timeout = 10_000): Promise<void> {
   await expect.poll(() => hasGuard(page), { timeout }).toBe(present);
+}
+
+export async function restriction(page: Page) {
+  const pattern = /^chrome-extension:\/\/[a-p]{32}\/blocked\.html#/;
+  await expect
+    .poll(async () =>
+      page
+        .frame({ url: pattern })
+        ?.getByRole("heading")
+        .isVisible()
+        .catch(() => false),
+    )
+    .toBe(true);
+  const frame = page.frame({ url: pattern })!;
+  await expect(frame.getByRole("heading")).toBeVisible();
+  return frame;
 }

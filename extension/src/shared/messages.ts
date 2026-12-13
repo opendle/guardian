@@ -2,11 +2,7 @@
 import type { PageInfo } from "../content/extract";
 import type { RequestStatus, WebSubject } from "./protocol";
 
-export type Guard =
-  | { mode: "none" }
-  | { mode: "pending" }
-  | { mode: "offline" }
-  | { mode: "challenge"; reason?: string; host: string; title: string };
+export type Guard = { mode: "none" } | { mode: "offline" } | { mode: "restricted"; payload: BlockPayload };
 
 /** Payload of blocked.html#<base64url JSON>. */
 export interface BlockPayload {
@@ -27,7 +23,7 @@ export type ToBackground =
   | { type: "page"; info: PageInfo; media_playing: boolean; visible: boolean }
   | { type: "media"; playing: boolean; visible: boolean }
   | { type: "guard?" }
-  | { type: "challenge_choice"; choice: "continue" | "go_back" }
+  | { type: "guard_ready"; subject_key: string }
   | { type: "close_tab" }
   | { type: "access_request"; payload: BlockPayload; request_id: string; message?: string }
   | { type: "block_choice"; payload: BlockPayload; choice: "continue" | "go_back" };
@@ -37,10 +33,7 @@ export type AccessRequestResult =
 
 // Service worker → content script
 export type ToContent =
-  | { type: "guard"; guard: Guard }
-  | { type: "notice"; text: string }
-  | { type: "redirect"; url: string }
-  | { type: "refresh" };
+  { type: "current_guard" } | { type: "guard"; guard: Guard } | { type: "go_back" } | { type: "refresh" };
 
 /** chrome.storage.session key for an access request status. */
 export const requestKey = (id: string) => `req:${id}`;

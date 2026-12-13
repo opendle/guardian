@@ -1,7 +1,7 @@
 // Tab tracking and enforcement state machine. No chrome.* calls here: index.ts wires the Env,
 // so tests drive this class directly.
 import { canonicalUrl, isWebUrl, subjectKey } from "../shared/canonical";
-import { displayHost, displayTitle } from "../shared/display";
+import { decodeJson } from "../shared/b64";
 import type { PageInfo } from "../content/extract";
 import type { BlockPayload, Guard } from "../shared/messages";
 import type { Decision, ExtToApp, MediaTab, Recheck, State, WebSubject } from "../shared/protocol";
@@ -9,20 +9,20 @@ import type { Decision, ExtToApp, MediaTab, Recheck, State, WebSubject } from ".
 export const WINDOW_NONE = -1;
 /** Max wait for page metadata (YouTube channel) before the check. Contract: 2 s. */
 export const READY_WAIT_MS = 2000;
-/** A continued challenge stays accepted for the max decision TTL. */
-export const ACCEPT_MS = 15 * 60 * 1000;
+// Only the same check ID can match. The device owns the decision lifetime.
+const OFFLINE_ACCEPT_MS = 60_000;
+const ACCEPT_MS = 24 * 60 * 60 * 1000;
 const STATE_DEBOUNCE_MS = 50;
 
 export interface Env {
   now(): number;
   setTimeout(fn: () => void, ms: number): unknown;
-  clearTimeout(handle: unknown): void;
   /** Sends to the Mac app. Returns false when the socket is not open. */
   send(msg: ExtToApp): boolean;
   nextId(): string;
   /** Resolves false when no content script answered (chrome:// pages, Web Store). */
   showGuard(tabId: number, guard: Guard): Promise<boolean>;
-  showNotice?(tabId: number, text: string): void;
+  restorePage(tabId: number, url: string): void;
   openBlockPage(tabId: number, payload: Omit<BlockPayload, "replaced">): void;
   requestRefresh(tabId: number): void;
   saveAccepted(entries: [string, number][]): void;
@@ -57,7 +57,9 @@ interface Tab {
   checkMsgId?: string;
   readyWaitKey?: string;
   readyForcedKey?: string;
-  pendingTimer?: unknown;
+  fallback?: BlockPayload;
+  guardReady?: boolean;
+  requestId?: string;
 }
 
 export class Core {
@@ -67,11 +69,9 @@ export class Core {
   private connected = false;
   private paired = false;
   private offline = false;
-  private pendingDelayMs = 400;
   private lastStateJson: string | null = null;
   private stateTimer: unknown;
   private accepted = new Map<string, number>();
-  private shownNotices = new Set<string>();
 
   constructor(
     private env: Env,
@@ -120,8 +120,6 @@ export class Core {
   }
 
   onRemoved(tabId: number): void {
-    const t = this.tabs.get(tabId);
-    if (t) this.env.clearTimeout(t.pendingTimer);
     this.tabs.delete(tabId);
     for (const [w, id] of this.activeByWindow) if (id === tabId) this.activeByWindow.delete(w);
     this.scheduleState();
@@ -148,13 +146,12 @@ export class Core {
 
   // ---- Mac app connection ----
 
-  onConnected(paired: boolean, pendingDelayMs?: number): void {
+  onConnected(paired: boolean): void {
     this.connected = true;
     this.paired = paired;
-    if (pendingDelayMs !== undefined) this.pendingDelayMs = pendingDelayMs;
     this.forgetChecks();
     this.lastStateJson = null;
-    if (!paired) for (const t of this.tabs.values()) this.applyGuard(t, { mode: "none" });
+    if (!paired) for (const t of this.tabs.values()) this.release(t);
     this.flushState();
     this.evaluate();
   }
@@ -185,45 +182,44 @@ export class Core {
     const t = this.tabs.get(d.tab_id);
     if (!t) return;
     const key = this.keyOf(t);
-    if (d.subject_key !== key) return;
-    this.env.clearTimeout(t.pendingTimer);
+    if (d.subject_key !== key || (d.reply_to && d.reply_to !== t.checkMsgId) || d.decision === "pending") return;
     t.decision = d;
-    switch (d.decision) {
-      case "allow":
-        this.applyGuard(t, { mode: "none" });
-        if (d.source === "llm" && d.reason) {
-          const nk = d.check_id ?? `${d.subject_key}|${d.reason}`;
-          if (!this.shownNotices.has(nk)) {
-            this.shownNotices.add(nk);
-            if (this.shownNotices.size > 200) this.shownNotices.clear();
-            this.env.showNotice?.(t.id, d.reason);
-          }
-        }
-        break;
-      case "pending":
-        this.applyGuard(t, { mode: "pending" });
-        break;
-      case "challenge":
-        if (this.isAccepted(key, d.check_id)) this.applyGuard(t, { mode: "none" });
-        else this.applyGuard(t, this.challengeGuard(t, d));
-        break;
-      case "block":
-        this.applyGuard(t, { mode: "pending" });
-        this.env.openBlockPage(t.id, this.blockPayload(t, "block", d));
-        break;
+    if (d.decision === "allow" || (d.decision === "challenge" && this.isAccepted(key, d.check_id))) {
+      this.release(t);
+      return;
+    }
+    const payload = this.blockPayload(t, d.decision, d);
+    if (t.fallback) {
+      if (
+        payload.mode !== t.fallback.mode ||
+        payload.reason !== t.fallback.reason ||
+        payload.check_id !== t.fallback.check_id ||
+        payload.request_id !== t.fallback.request_id ||
+        payload.request_expires_at !== t.fallback.request_expires_at
+      )
+        this.env.openBlockPage(t.id, payload);
+    } else {
+      this.applyGuard(t, { mode: "restricted", payload: { ...payload, replaced: true } });
     }
   }
 
-  /** The Mac app answered a check with `error`: it cannot decide, so do not keep the page covered. */
-  onCheckError(msgId: string): void {
-    for (const t of this.tabs.values()) {
-      if (t.checkMsgId !== msgId) continue;
-      this.env.clearTimeout(t.pendingTimer);
-      if (t.guard.mode === "pending") this.applyGuard(t, { mode: "none" });
-    }
+  // Safari can suspend the background script while a covered tab stays open.
+  recoverGuard(tabId: number, guard: Guard): void {
+    const t = this.tabs.get(tabId);
+    if (!t || t.decision || guard.mode === "none" || this.offline) return;
+    if (this.connected && !this.paired) return this.release(t);
+    if (guard.mode === "restricted" && guard.payload.subject_key !== this.keyOf(t)) return;
+    t.guard = guard;
+    t.guardKey = this.keyOf(t);
+    t.guardReady = true;
+    this.evaluate();
   }
 
-  /** Active tab and media tabs check again (other tabs check when they become active). */
+  private release(t: Tab): void {
+    this.applyGuard(t, { mode: "none" });
+    if (t.fallback) this.env.restorePage(t.id, t.fallback.url);
+  }
+
   onRecheck(r: Recheck): void {
     for (const t of this.tabs.values()) {
       if (r.all || r.subject_keys?.includes(this.keyOf(t))) t.checkedKey = undefined;
@@ -231,23 +227,41 @@ export class Core {
     this.evaluate();
   }
 
+  trackRequest(tabId: number, key: string, id: string): void {
+    const t = this.tabs.get(tabId);
+    if (t && this.keyOf(t) === key) t.requestId = id;
+  }
+
+  onRequestApproved(id: string): void {
+    for (const t of this.tabs.values()) {
+      if (t.requestId === id || t.decision?.request_id === id) t.checkedKey = undefined;
+    }
+    this.evaluate();
+  }
+
+  onGuardReady(tabId: number, key: string): void {
+    const t = this.tabs.get(tabId);
+    if (t && t.guardKey === key) t.guardReady = true;
+  }
+
   // ---- Kid choices ----
+
+  restrictionFor(tabId: number): BlockPayload | undefined {
+    const fallback = this.tabs.get(tabId)?.fallback;
+    if (fallback) return fallback;
+    const guard = this.guardFor(tabId);
+    return guard.mode === "restricted" ? guard.payload : undefined;
+  }
 
   onChallengeChoice(tabId: number, choice: "continue" | "go_back"): void {
     const t = this.tabs.get(tabId);
-    const d = t?.decision;
-    if (!t || !d || d.decision !== "challenge" || d.subject_key !== this.keyOf(t)) return;
-    this.sendChallengeResponse(tabId, this.subjectOf(t), d.check_id, choice);
+    const p = this.restrictionFor(tabId);
+    if (!t || p?.mode !== "challenge") return;
+    this.sendChallengeResponse(tabId, p.subject, p.check_id, choice);
     if (choice === "continue") {
-      this.accept(d.subject_key, d.check_id);
-      this.applyGuard(t, { mode: "none" });
+      this.accept(p.subject_key, p.check_id);
+      this.release(t);
     }
-  }
-
-  /** Challenge shown on blocked.html (pages without content scripts). */
-  onBlockPageChoice(tabId: number, payload: BlockPayload, choice: "continue" | "go_back"): void {
-    this.sendChallengeResponse(tabId, payload.subject, payload.check_id, choice);
-    if (choice === "continue") this.accept(payload.subject_key, payload.check_id);
   }
 
   /** Guard to show in a content script that just started. */
@@ -266,12 +280,12 @@ export class Core {
     const id = this.activeTabId();
     const t = id === undefined ? undefined : this.tabs.get(id);
     const tab =
-      t && t.url && !this.isOwnPage(t.url)
+      t && t.url && (t.fallback || !this.isOwnPage(t.url))
         ? {
             tab_id: t.id,
             window_id: t.windowId,
             subject: this.subjectOf(t),
-            media_playing: t.mediaPlaying || t.audible,
+            media_playing: !t.fallback && !this.isGuarded(t) && (t.mediaPlaying || t.audible),
           }
         : null;
     const state: State = { type: "state", window_focused: this.windowFocused(), tab };
@@ -299,7 +313,21 @@ export class Core {
       this.tabs.set(s.id, t);
     }
     t.windowId = s.windowId;
-    if (s.url !== undefined) t.url = s.url;
+    if (s.url !== undefined) {
+      t.url = s.url;
+      const prefix = this.ownUrlPrefix + "blocked.html#";
+      const p = t.url.startsWith(prefix) ? decodeJson<BlockPayload>(t.url.slice(prefix.length)) : null;
+      t.fallback =
+        p &&
+        (p.mode === "block" || p.mode === "challenge") &&
+        typeof p.url === "string" &&
+        /^(https?|chrome|edge|about):/.test(p.url) &&
+        p.subject?.kind === "web" &&
+        p.subject.url === canonicalUrl(p.url) &&
+        p.subject_key === subjectKey(p.subject.url)
+          ? p
+          : undefined;
+    }
     if (s.title !== undefined) t.title = s.title;
     if (s.audible !== undefined) t.audible = s.audible;
     if (s.muted !== undefined) t.muted = s.muted;
@@ -311,8 +339,10 @@ export class Core {
     t.readyForcedKey = undefined;
     // A page report for the new URL may come first (SPA navigation); its media state is current.
     if (!this.matchingInfo(t)) t.mediaPlaying = false;
-    // Keep a challenged page covered until the new subject has a decision.
-    if (t.guard.mode === "challenge" || t.guard.mode === "pending") this.applyGuard(t, { mode: "pending" });
+    t.requestId = undefined;
+    t.decision = undefined;
+    t.checkMsgId = undefined;
+    t.checkedKey = undefined;
   }
 
   private activeTabId(): number | undefined {
@@ -324,7 +354,7 @@ export class Core {
   }
 
   private keyOf(t: Tab): string {
-    return subjectKey(canonicalUrl(t.url));
+    return t.fallback?.subject_key ?? subjectKey(canonicalUrl(t.url));
   }
 
   private matchingInfo(t: Tab): PageInfo | undefined {
@@ -332,6 +362,7 @@ export class Core {
   }
 
   private subjectOf(t: Tab): WebSubject {
+    if (t.fallback) return t.fallback.subject;
     const url = canonicalUrl(t.url);
     const info = this.matchingInfo(t);
     if (!info) return { kind: "web", url, title: t.title, meta: { site: null } };
@@ -382,13 +413,13 @@ export class Core {
   private evaluate(): void {
     const active = this.activeTabId();
     for (const t of this.tabs.values()) {
-      if (t.id === active || this.playsMedia(t) || t.guard.mode !== "none") this.evaluateTab(t);
+      if (t.id === active || this.playsMedia(t) || t.guard.mode !== "none" || t.fallback) this.evaluateTab(t);
     }
   }
 
   private evaluateTab(t: Tab): void {
     // about:blank is the start state of new tabs and popups: nothing to decide.
-    if (!t.url || t.url === "about:blank" || this.isOwnPage(t.url)) return;
+    if (!t.url || t.url === "about:blank" || (this.isOwnPage(t.url) && !t.fallback)) return;
     const key = this.keyOf(t);
     if (t.checkedKey === key) return;
     if (!this.connected || !this.paired) return;
@@ -409,39 +440,52 @@ export class Core {
     if (!this.env.send({ type: "check", id: msgId, tab_id: t.id, subject: this.subjectOf(t) })) return;
     t.checkedKey = key;
     t.checkMsgId = msgId;
-    this.env.clearTimeout(t.pendingTimer);
-    t.pendingTimer = this.env.setTimeout(() => {
-      if (this.keyOf(t) === key && t.decision?.subject_key !== key) this.applyGuard(t, { mode: "pending" });
-    }, this.pendingDelayMs);
   }
 
   private applyGuard(t: Tab, guard: Guard): void {
+    if (
+      t.guard.mode !== "restricted" ||
+      guard.mode !== "restricted" ||
+      JSON.stringify(t.guard.payload) !== JSON.stringify(guard.payload)
+    )
+      t.guardReady = false;
     t.guard = guard;
     t.guardKey = this.keyOf(t);
     this.scheduleState();
     if (this.offline && isWebUrl(t.url)) return;
     void this.env.showGuard(t.id, guard).then((shown) => {
-      if (!shown && guard.mode === "challenge" && t.decision) {
-        this.env.openBlockPage(t.id, this.blockPayload(t, "challenge", t.decision));
-      }
+      if (guard.mode !== "restricted") return;
+      const fallback = () => {
+        if (
+          this.tabs.get(t.id) === t &&
+          t.guard === guard &&
+          this.keyOf(t) === guard.payload.subject_key &&
+          !t.fallback &&
+          !t.guardReady
+        ) {
+          this.env.openBlockPage(t.id, guard.payload);
+        }
+      };
+      // Some sites prevent the extension frame from loading.
+      if (!shown) fallback();
+      else if (!t.guardReady) this.env.setTimeout(fallback, 2500);
     });
-  }
-
-  private challengeGuard(t: Tab, d: Decision): Guard {
-    const s = this.subjectOf(t);
-    const g: Guard = { mode: "challenge", host: displayHost(s.url), title: displayTitle(s) };
-    if (d.reason) g.reason = d.reason;
-    return g;
   }
 
   private blockPayload(t: Tab, mode: "block" | "challenge", d: Decision): Omit<BlockPayload, "replaced"> {
     const p: Omit<BlockPayload, "replaced"> = {
       mode,
-      url: t.url,
+      url: t.fallback?.url ?? t.url,
       subject_key: d.subject_key,
       subject: this.subjectOf(t),
     };
-    if (d.reason) p.reason = d.reason;
+    p.reason =
+      d.reason?.trim() ||
+      (d.source === "default"
+        ? "Guardian could not check this page."
+        : mode === "block"
+          ? "Your family rules limit access to this page."
+          : "Your family rules ask you to check before you continue.");
     if (d.check_id) p.check_id = d.check_id;
     if (d.request_id) p.request_id = d.request_id;
     if (d.request_expires_at) p.request_expires_at = d.request_expires_at;
@@ -466,7 +510,7 @@ export class Core {
   private accept(key: string, checkId: string | null | undefined): void {
     const now = this.env.now();
     for (const [k, exp] of this.accepted) if (exp <= now) this.accepted.delete(k);
-    this.accepted.set(this.acceptKey(key, checkId), now + ACCEPT_MS);
+    this.accepted.set(this.acceptKey(key, checkId), now + (checkId ? ACCEPT_MS : OFFLINE_ACCEPT_MS));
     this.env.saveAccepted([...this.accepted]);
   }
 

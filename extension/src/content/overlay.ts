@@ -1,5 +1,6 @@
-// In-page guard: pending, challenge and offline states in a closed shadow root.
+// In-page guard: block, challenge and offline states in a closed shadow root.
 // It blocks input to the page and comes back if page scripts remove it.
+import { encodeJson } from "../shared/b64";
 import { ext } from "../shared/browser";
 import type { Guard } from "../shared/messages";
 import { FONT_FAMILY, FONT_FILE, ICONS, themeCss } from "../ui/theme";
@@ -25,9 +26,6 @@ ${themeCss(":host")}
   opacity: 1 !important;
   pointer-events: auto !important;
 }
-:host([data-passthrough]) {
-  pointer-events: none !important;
-}
 * { box-sizing: border-box; }
 .veil {
   position: absolute;
@@ -44,48 +42,13 @@ ${themeCss(":host")}
   padding: 24px;
   animation: pc-fade 220ms ease-out both;
 }
-.corner {
-  position: absolute;
-  top: 16px;
-  right: 16px;
-  pointer-events: none;
-  font-family: var(--body);
-  color: var(--ink);
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
+iframe {
+  display:block;
+  width:100%;
+  height:100%;
+  border:0;
+  background:var(--bg);
 }
-.pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  max-width: min(320px, calc(100vw - 32px));
-  padding: 10px 14px;
-  border-radius: 999px;
-  background: var(--card);
-  border: 1px solid var(--card-edge);
-  box-shadow: var(--shadow);
-  font: 600 13.5px/1.3 var(--body);
-  color: var(--ink);
-  --spin-size: 16px;
-  animation: pc-rise 220ms cubic-bezier(0.2, 0.9, 0.25, 1.1) both;
-}
-.pill.compact {
-  width: 40px;
-  height: 40px;
-  padding: 0;
-  justify-content: center;
-}
-.pill .check {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--ok);
-  color: #fff;
-  flex: none;
-  display: grid;
-  place-items: center;
-}
-.pill .check svg { width: 12px; height: 12px; }
 .card {
   width: min(400px, 100%);
   display: flex;
@@ -100,36 +63,14 @@ ${themeCss(":host")}
   text-align: center;
   animation: pc-rise 320ms cubic-bezier(0.2, 0.9, 0.25, 1.1) both;
 }
-.card h1 { margin-top: 4px; }
-.card .actions { margin-top: 6px; }
-.stack { display: grid; gap: 10px; justify-items: center; width: 100%; }
-.waiting {
-  width: 64px;
-  height: 64px;
-  border-radius: 20px;
-  display: grid;
-  place-items: center;
-  background: var(--card);
-  border: 1px solid var(--card-edge);
-  box-shadow: var(--shadow);
-  --spin-size: 24px;
-  animation: pc-fade 200ms ease-out both;
-}
 @keyframes pc-fade { from { opacity: 0; } }
 @keyframes pc-rise { from { opacity: 0; transform: translateY(10px) scale(0.97); } }
 @media (prefers-reduced-motion: reduce) {
-  .veil, .card, .waiting { animation: none; }
+  .veil, .card { animation: none; }
 }
 `;
 
 const HOST_TAG = "pc-guard";
-const NOTICE_TAG = "pc-notice";
-const NOTICE_MS = 4500;
-
-export interface OverlayCallbacks {
-  onChoice(choice: "continue" | "go_back"): void;
-}
-
 let fontLoaded = false;
 function loadFont(): void {
   if (fontLoaded) return;
@@ -143,24 +84,17 @@ function loadFont(): void {
   }
 }
 
-function esc(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-}
-
 export class Overlay {
   private host: HTMLElement | null = null;
   private root: ShadowRoot | null = null;
-  private noticeHost: HTMLElement | null = null;
-  private noticeRoot: ShadowRoot | null = null;
-  private noticeTimer: ReturnType<typeof setTimeout> | undefined;
   private guard: Guard = { mode: "none" };
   private observer: MutationObserver | null = null;
   private checkTimer: ReturnType<typeof setInterval> | undefined;
   private paused = new Set<HTMLMediaElement>();
 
-  constructor(private cb: OverlayCallbacks) {
+  constructor() {
     const block = (e: Event) => {
-      if (!this.blocksPage() || e.target === this.host) return;
+      if (!this.active() || e.target === this.host) return;
       e.stopImmediatePropagation();
       // Keep browser shortcuts (Cmd+L, Cmd+[) working.
       if (!(e instanceof KeyboardEvent && (e.metaKey || e.ctrlKey))) e.preventDefault();
@@ -183,73 +117,31 @@ export class Overlay {
     window.addEventListener(
       "focusin",
       (e) => {
-        if (this.blocksPage() && e.target !== this.host) this.focusPrimary();
+        if (this.active() && e.target !== this.host) this.focusPrimary();
       },
       true,
     );
     document.addEventListener(
       "play",
       (e) => {
-        if (this.blocksPage() && e.target instanceof HTMLMediaElement) this.pause(e.target);
+        if (this.active() && e.target instanceof HTMLMediaElement) this.pause(e.target);
       },
       true,
     );
     document.addEventListener("fullscreenchange", () => {
-      if (this.blocksPage() && document.fullscreenElement) {
+      if (this.active() && document.fullscreenElement) {
         void document.exitFullscreen().catch(() => undefined);
         this.raise();
       }
     });
   }
 
+  current(): Guard {
+    return this.guard;
+  }
+
   active(): boolean {
     return this.guard.mode !== "none";
-  }
-
-  private blocksPage(): boolean {
-    return this.guard.mode === "challenge" || this.guard.mode === "offline";
-  }
-
-  mode(): Guard["mode"] {
-    return this.guard.mode;
-  }
-
-  showNotice(text: string): void {
-    const trimmed = text.trim();
-    if (!trimmed) return;
-    loadFont();
-    clearTimeout(this.noticeTimer);
-    if (!this.noticeHost) {
-      this.noticeHost = document.createElement(NOTICE_TAG);
-      this.noticeRoot = this.noticeHost.attachShadow({ mode: "closed" });
-      this.noticeHost.setAttribute("popover", "manual");
-      this.noticeHost.setAttribute("data-passthrough", "");
-    }
-    if (this.noticeHost.parentNode !== document.documentElement) {
-      document.documentElement.appendChild(this.noticeHost);
-    }
-    this.noticeRoot!.innerHTML = `<style>${CSS}</style><div class="corner"><div class="pill" role="status"><span class="check">${ICONS.check}</span><span>${esc(trimmed)}</span></div></div>`;
-    try {
-      if (this.noticeHost.matches(":popover-open")) this.noticeHost.hidePopover();
-      this.noticeHost.showPopover();
-    } catch {
-      // Ignore.
-    }
-    this.noticeTimer = setTimeout(() => this.clearNotice(), NOTICE_MS);
-  }
-
-  clearNotice(): void {
-    clearTimeout(this.noticeTimer);
-    this.noticeTimer = undefined;
-    const h = this.noticeHost;
-    if (h) {
-      try {
-        if (h.matches(":popover-open")) h.hidePopover();
-      } catch {
-        // Ignore.
-      }
-      h.remove();
-    }
   }
 
   show(guard: Guard): void {
@@ -257,20 +149,16 @@ export class Overlay {
     this.guard = guard;
     if (guard.mode === "none") {
       this.teardown();
-      // Resume media this overlay paused, so a short check does not stop a video.
-      if (prev.mode === "pending" || prev.mode === "challenge") this.resume();
+      this.resume();
       this.paused.clear();
       return;
     }
-    if (this.blocksPage()) this.clearNotice();
     if (JSON.stringify(prev) === JSON.stringify(guard) && this.host?.isConnected) return;
-    loadFont();
+    if (guard.mode === "offline") loadFont();
     this.mount();
     this.render();
-    if (this.blocksPage()) {
-      this.pauseAll();
-      if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
-    }
+    this.pauseAll();
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
   }
 
   private mount(): void {
@@ -291,16 +179,14 @@ export class Overlay {
   private ensureAttached(): void {
     const host = this.host;
     if (!host || !this.active()) return;
-    if (host.parentNode !== document.documentElement || host.nextSibling) {
+    if (host.parentNode !== document.documentElement) {
       document.documentElement.appendChild(host);
       this.observer?.observe(document.documentElement, { childList: true });
     }
     for (const a of Array.from(host.attributes)) {
-      if (a.name !== "popover" && a.name !== "data-passthrough") host.removeAttribute(a.name);
+      if (a.name !== "popover") host.removeAttribute(a.name);
     }
     if (host.getAttribute("popover") !== "manual") host.setAttribute("popover", "manual");
-    if (this.blocksPage()) host.removeAttribute("data-passthrough");
-    else if (!host.hasAttribute("data-passthrough")) host.setAttribute("data-passthrough", "");
     if (!this.isOpen()) this.raise();
   }
 
@@ -335,6 +221,7 @@ export class Overlay {
         // Ignore.
       }
       host.remove();
+      this.root?.replaceChildren();
     }
   }
 
@@ -342,47 +229,27 @@ export class Overlay {
     const root = this.root;
     if (!root) return;
     const g = this.guard;
-    let body = "";
-    if (g.mode === "pending") {
-      body = `<div class="corner"><div class="pill compact" role="status" aria-label="Checking"><div class="spinner"></div></div></div>`;
+    if (g.mode === "restricted") {
+      // The extension frame isolates parent requests and keyboard input from the site.
+      const frame = document.createElement("iframe");
+      frame.title = "Guardian";
+      frame.src = ext.runtime.getURL("blocked.html#" + encodeJson(g.payload));
+      frame.addEventListener("load", () => frame.contentWindow?.focus());
+      const style = document.createElement("style");
+      style.textContent = CSS;
+      root.replaceChildren(style, frame);
     } else if (g.mode === "offline") {
-      body = `<div class="veil"><div class="card" role="alertdialog" aria-modal="true" aria-labelledby="t">
+      root.innerHTML = `<style>${CSS}</style><div class="veil"><div class="card" role="alertdialog" aria-modal="true" aria-labelledby="t">
         <div class="orb off">${ICONS.power}</div>
         <h1 id="t">Guardian is not running</h1>
       </div></div>`;
-    } else if (g.mode === "challenge") {
-      body = `<div class="veil"><div class="card" role="alertdialog" aria-modal="true" aria-labelledby="t">
-        <div class="orb">${ICONS.question}</div>
-        <h1 id="t">Do you really want to open this?</h1>
-        <div class="stack">
-          <div class="subject">${g.title ? `<div class="title">${esc(g.title)}</div>` : ""}<div class="host">${esc(g.host)}</div></div>
-          ${g.reason ? `<p class="reason">${esc(g.reason)}</p>` : ""}
-        </div>
-        <p class="note">If you continue, your parents will be told.</p>
-        <div class="actions">
-          <button class="secondary" data-choice="continue">Continue</button>
-          <button class="primary" data-choice="go_back">Go back</button>
-        </div>
-      </div></div>`;
     }
-    root.innerHTML = `<style>${CSS}</style>${body}`;
-    // Focus rings only after keyboard navigation, not on the first programmatic focus.
-    root.firstElementChild?.nextElementSibling?.addEventListener("keydown", (e) => {
-      if ((e as KeyboardEvent).key === "Tab") (e.currentTarget as HTMLElement).classList.add("kbd");
-    });
-    for (const b of Array.from(root.querySelectorAll<HTMLButtonElement>("button[data-choice]"))) {
-      b.addEventListener("click", () => {
-        const choice = b.dataset.choice as "continue" | "go_back";
-        for (const x of Array.from(root.querySelectorAll("button"))) x.disabled = true;
-        this.cb.onChoice(choice);
-      });
-    }
-    if (this.blocksPage()) this.focusPrimary();
+    this.focusPrimary();
   }
 
   private focusPrimary(): void {
-    const btn = this.root?.querySelector<HTMLButtonElement>("button.primary");
-    if (btn) btn.focus({ preventScroll: true });
+    const frame = this.root?.querySelector("iframe");
+    if (frame) frame.focus({ preventScroll: true });
     else if (document.activeElement instanceof HTMLElement && document.activeElement !== this.host) {
       document.activeElement.blur();
     }

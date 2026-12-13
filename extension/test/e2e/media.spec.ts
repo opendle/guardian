@@ -1,6 +1,6 @@
 // Background media (tabs that play but are not the active tab of the focused window) and Chrome app windows.
 import type { Worker } from "@playwright/test";
-import { EXTENSION_ID, expect, test, waitGuard } from "./harness";
+import { restriction, expect, test, waitGuard } from "./harness";
 
 type MediaTab = { tab_id: number; window_id: number; subject: { url: string } };
 type StateMsg = { type: "state"; tab: { subject: { url: string } } | null; media_tabs?: MediaTab[] };
@@ -56,7 +56,7 @@ test("autoplay in an unfocused window: the next subject is checked and blocked",
   // As YouTube autoplay: SPA navigation to the next video while the media keeps playing.
   await bg.evaluate(() => history.pushState({}, "", "/block-next?media=1"));
   await app.waitFor("check", (m) => JSON.stringify(m).includes("videos.test/block-next"));
-  await expect(bg).toHaveURL(new RegExp(`^chrome-extension://${EXTENSION_ID}/blocked.html#`));
+  await restriction(bg);
   await expect.poll(() => mediaUrls(app)).toEqual([]);
 });
 
@@ -69,9 +69,15 @@ test.describe("Chrome app window (installed web app)", () => {
       .poll(async () =>
         sw.evaluate(async () => {
           const wins = await chrome.windows.getAll({ populate: true, windowTypes: ["app"] });
-          return wins[0]?.tabs?.[0]?.url ?? "";
+          const tabId = wins[0]?.tabs?.[0]?.id;
+          if (tabId === undefined) return false;
+          const [result] = await chrome.scripting.executeScript({
+            target: { tabId },
+            func: () => !!document.querySelector("pc-guard"),
+          });
+          return result?.result;
         }),
       )
-      .toMatch(new RegExp(`^chrome-extension://${EXTENSION_ID}/blocked.html#`));
+      .toBe(true);
   });
 });

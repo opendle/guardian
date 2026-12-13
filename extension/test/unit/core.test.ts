@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Core, READY_WAIT_MS, WINDOW_NONE, type Env, type TabSnapshot } from "../../src/background/core";
 import type { PageInfo } from "../../src/content/extract";
+import { encodeJson } from "../../src/shared/b64";
 import type { BlockPayload, Guard } from "../../src/shared/messages";
 import { parseAppMessage, type Decision, type ExtToApp } from "../../src/shared/protocol";
 
@@ -15,7 +16,7 @@ const OWN = "chrome-extension://bmelmhjknkcpdfhhpjhdmdpbjmjogcag/";
 class FakeEnv implements Env {
   sent: ExtToApp[] = [];
   guards: { tabId: number; guard: Guard }[] = [];
-  notices: { tabId: number; text: string }[] = [];
+  restored: { tabId: number; url: string }[] = [];
   blocks: { tabId: number; payload: Omit<BlockPayload, "replaced"> }[] = [];
   refreshes: number[] = [];
   scriptable = true;
@@ -23,7 +24,6 @@ class FakeEnv implements Env {
   private n = 0;
   now = () => Date.now();
   setTimeout = (fn: () => void, ms: number) => setTimeout(fn, ms);
-  clearTimeout = (h: unknown) => clearTimeout(h as ReturnType<typeof setTimeout>);
   send = (m: ExtToApp) => {
     if (!this.connected) return false;
     this.sent.push(m);
@@ -34,8 +34,8 @@ class FakeEnv implements Env {
     this.guards.push({ tabId, guard });
     return Promise.resolve(this.scriptable);
   };
-  showNotice = (tabId: number, text: string) => {
-    this.notices.push({ tabId, text });
+  restorePage = (tabId: number, url: string) => {
+    this.restored.push({ tabId, url });
   };
   openBlockPage = (tabId: number, payload: Omit<BlockPayload, "replaced">) => {
     this.blocks.push({ tabId, payload });
@@ -76,7 +76,7 @@ function start(
   focused = 10,
 ) {
   core.init(tabs, focused);
-  core.onConnected(true, 400);
+  core.onConnected(true);
 }
 
 describe("checks", () => {
@@ -177,35 +177,47 @@ describe("decisions", () => {
     core.onPage(1, 10, page(url, "A"), false);
   };
 
-  it("shows pending after the delay, then clears on allow", async () => {
-    ready();
-    vi.advanceTimersByTime(399);
-    expect(env.lastGuard(1)).toBeUndefined();
-    vi.advanceTimersByTime(1);
-    expect(env.lastGuard(1)).toEqual({ mode: "pending" });
-    core.onDecision(decision(1, url, "allow"));
-    expect(env.lastGuard(1)).toEqual({ mode: "none" });
-  });
-
-  it("does not show pending when the decision is fast", () => {
-    ready();
-    core.onDecision(decision(1, url, "allow"));
-    vi.advanceTimersByTime(1000);
-    expect(env.guards.map((g) => g.guard.mode)).toEqual(["none"]);
-  });
-
-  it("shows pending when the app pushes it", () => {
+  it("keeps a slow check and an AI approval silent", () => {
     ready();
     core.onDecision(decision(1, url, "pending"));
-    expect(env.lastGuard(1)).toEqual({ mode: "pending" });
+    vi.advanceTimersByTime(5000);
+    expect(env.lastGuard(1)).toBeUndefined();
+    core.onDecision(decision(1, url, "allow", { source: "llm", reason: "Great video." }));
+    expect(env.guards).toEqual([{ tabId: 1, guard: { mode: "none" } }]);
+    expect(env.blocks).toHaveLength(0);
   });
 
-  it("removes pending when the app answers the check with an error", () => {
+  it("keeps the existing restriction until the latest check completes", () => {
     ready();
-    vi.advanceTimersByTime(500);
-    expect(env.lastGuard(1)).toEqual({ mode: "pending" });
-    core.onCheckError(env.ofType("check")[0]!.id);
-    expect(env.lastGuard(1)).toEqual({ mode: "none" });
+    const first = env.ofType("check")[0]!.id;
+    core.onDecision(decision(1, url, "block", { reply_to: first }));
+    core.onRecheck({ type: "recheck", all: true });
+    const second = env.ofType("check")[1]!.id;
+    core.onDecision(decision(1, url, "pending", { reply_to: second }));
+    core.onDecision(decision(1, url, "allow", { reply_to: first }));
+    expect(core.guardFor(1)).toMatchObject({
+      mode: "restricted",
+      payload: { mode: "block", reason: expect.stringMatching(/\S/) },
+    });
+    core.onDecision(decision(1, url, "allow", { reply_to: second }));
+    core.onDecision(decision(1, url, "block", { reply_to: first }));
+    expect(core.guardFor(1)).toEqual({ mode: "none" });
+  });
+
+  it("uses the fallback page only if the restriction frame fails to load", async () => {
+    ready();
+    core.onDecision(decision(1, url, "block"));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(env.blocks[0]).toMatchObject({ tabId: 1, payload: { mode: "block", url } });
+  });
+
+  it("never redirects a tab after the parent unlocks it", async () => {
+    ready();
+    core.onDecision(decision(1, url, "block"));
+    await vi.advanceTimersByTimeAsync(500);
+    core.onDecision(decision(1, url, "allow"));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(env.blocks).toHaveLength(0);
   });
 
   it("ignores decisions for another subject", () => {
@@ -214,13 +226,17 @@ describe("decisions", () => {
     expect(env.blocks).toHaveLength(0);
   });
 
-  it("opens the block page on block", () => {
+  it("keeps the blocked page in place and shows the reason", async () => {
     ready();
     core.onDecision(decision(1, url, "block", { reason: "Not now.", check_id: "c1" }));
-    expect(env.blocks[0]).toEqual({
-      tabId: 1,
+    core.onGuardReady(1, `web:${url}`);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(env.blocks).toHaveLength(0);
+    expect(env.lastGuard(1)).toEqual({
+      mode: "restricted",
       payload: {
         mode: "block",
+        replaced: true,
         url,
         subject_key: `web:${url}`,
         reason: "Not now.",
@@ -233,14 +249,44 @@ describe("decisions", () => {
   it("shows the challenge, sends the choice, and does not repeat it after continue", async () => {
     ready();
     core.onDecision(decision(1, url, "challenge", { reason: "Long day.", check_id: "c2" }));
-    expect(env.lastGuard(1)).toEqual({ mode: "challenge", host: "a.test", title: "A", reason: "Long day." });
+    expect(env.lastGuard(1)).toMatchObject({ mode: "restricted", payload: { mode: "challenge", reason: "Long day." } });
     core.onChallengeChoice(1, "continue");
     expect(env.ofType("challenge_response")[0]).toMatchObject({ tab_id: 1, check_id: "c2", choice: "continue" });
     expect(env.lastGuard(1)).toEqual({ mode: "none" });
+    vi.advanceTimersByTime(60 * 60 * 1000);
     core.onDecision(decision(1, url, "challenge", { check_id: "c2" }));
     expect(env.lastGuard(1)).toEqual({ mode: "none" });
     core.onDecision(decision(1, url, "challenge", { check_id: "c3" }));
-    expect(env.lastGuard(1)?.mode).toBe("challenge");
+    expect(env.lastGuard(1)).toMatchObject({ mode: "restricted", payload: { mode: "challenge", check_id: "c3" } });
+  });
+
+  it("rechecks a background restriction after the worker wakes", async () => {
+    ready();
+    core.onDecision(decision(1, url, "block"));
+    const guard = core.guardFor(1);
+    const restarted = new Core(env, OWN);
+    restarted.init([{ id: 1, windowId: 10, url }], WINDOW_NONE);
+    restarted.recoverGuard(1, guard);
+    restarted.onConnected(true);
+    await vi.advanceTimersByTimeAsync(READY_WAIT_MS);
+    expect(env.ofType("check")).toHaveLength(2);
+    restarted.onDecision(decision(1, url, "allow"));
+    expect(restarted.guardFor(1)).toEqual({ mode: "none" });
+  });
+
+  it("limits an offline continuation without a check ID to one minute", () => {
+    ready();
+    const d = decision(1, url, "challenge", { source: "default" });
+    core.onDecision(d);
+    core.onChallengeChoice(1, "continue");
+    core.onDecision(d);
+    expect(env.lastGuard(1)).toEqual({ mode: "none" });
+    vi.advanceTimersByTime(60_000);
+    core.onDecision(d);
+    expect(env.lastGuard(1)).toMatchObject({
+      mode: "restricted",
+      payload: { mode: "challenge", reason: "Guardian could not check this page." },
+    });
   });
 
   it("uses the block page for a challenge where no content script runs", async () => {
@@ -252,12 +298,24 @@ describe("decisions", () => {
     expect(env.blocks[0]?.payload.mode).toBe("challenge");
   });
 
-  it("keeps a challenged tab covered after navigation", () => {
+  it("reports the original subject for a fallback page and restores it on unlock", () => {
+    const original = "chrome://version/";
+    const subject = { kind: "web", url: original, title: "Version", meta: { site: null } };
+    const fallback = { mode: "block", subject, subject_key: `web:${original}`, url: original, replaced: false };
+    start([{ id: 1, windowId: 10, url: OWN + "blocked.html#" + encodeJson(fallback), active: true }]);
+    expect(core.currentState().tab).toMatchObject({ subject, media_playing: false });
+    expect(env.ofType("check")[0]?.subject).toEqual(subject);
+    core.onDecision(decision(1, original, "allow"));
+    expect(env.restored).toEqual([{ tabId: 1, url: original }]);
+  });
+
+  it("ignores the old challenge when the tab changes subject", () => {
     ready();
     core.onDecision(decision(1, url, "challenge"));
     core.onUpdated({ id: 1, windowId: 10, url: "https://b.test/" });
-    expect(env.lastGuard(1)).toEqual({ mode: "pending" });
-    expect(core.guardFor(1)).toEqual({ mode: "pending" });
+    core.onChallengeChoice(1, "continue");
+    expect(env.ofType("challenge_response")).toHaveLength(0);
+    expect(core.guardFor(1)).toEqual({ mode: "none" });
   });
 });
 
@@ -371,20 +429,26 @@ describe("media tabs (background media)", () => {
     core.onMedia(2, true, true);
     expect(checksFor(2)).toHaveLength(1);
     core.onDecision(decision(2, "https://video.test/v1", "challenge", { check_id: "c1" }));
-    expect(env.lastGuard(2)).toMatchObject({ mode: "challenge" });
+    expect(env.lastGuard(2)).toMatchObject({ mode: "restricted", payload: { mode: "challenge" } });
     vi.advanceTimersByTime(100);
     expect(mediaTabs()).toBeUndefined();
   });
 
-  it("shows pending on a background tab without a decision, and blocks it", () => {
+  it("blocks a background tab and checks it again after approval", () => {
     start(twoWindows);
     core.onPage(3, 11, page("https://other.test/", "Other"), false, false);
     core.onUpdated({ id: 3, windowId: 11, audible: true });
     expect(checksFor(3)).toHaveLength(1);
     vi.advanceTimersByTime(400);
-    expect(env.lastGuard(3)).toEqual({ mode: "pending" });
+    expect(env.lastGuard(3)).toBeUndefined();
     core.onDecision(decision(3, "https://other.test/", "block", { reason: "No." }));
-    expect(env.blocks.at(-1)).toMatchObject({ tabId: 3, payload: { mode: "block", reason: "No." } });
+    expect(env.lastGuard(3)).toMatchObject({ mode: "restricted", payload: { mode: "block", reason: "No." } });
+    core.onUpdated({ id: 3, windowId: 11, audible: false });
+    core.trackRequest(3, "web:https://other.test/", "req");
+    core.onRequestApproved("other");
+    expect(checksFor(3)).toHaveLength(1);
+    core.onRequestApproved("req");
+    expect(checksFor(3)).toHaveLength(2);
   });
 
   it("checks again when the subject changes while media plays (autoplay)", () => {
@@ -426,24 +490,9 @@ describe("media tabs (background media)", () => {
     core.onUpdated({ id: 2, windowId: 11, audible: true });
     core.onDecision(decision(2, "https://video.test/v1", "challenge"));
     core.onUpdated({ id: 2, windowId: 11, audible: false, url: "https://video.test/v2" });
-    expect(env.lastGuard(2)).toEqual({ mode: "pending" });
+    expect(core.guardFor(2)).toEqual({ mode: "none" });
     vi.advanceTimersByTime(READY_WAIT_MS);
     expect(checksFor(2).at(-1)?.subject.url).toBe("https://video.test/v2");
-  });
-
-  it("shows a non-blocking notice once when the LLM allows with a reason", () => {
-    start();
-    core.onPage(1, 10, page("https://a.test/", "A"), false);
-    const d = decision(1, "https://a.test/", "allow", {
-      source: "llm",
-      reason: "Great science video.",
-      check_id: "c-llm-1",
-    });
-    core.onDecision(d);
-    expect(env.lastGuard(1)).toEqual({ mode: "none" });
-    expect(env.notices).toEqual([{ tabId: 1, text: "Great science video." }]);
-    core.onDecision(d);
-    expect(env.notices).toHaveLength(1);
   });
 
   it("forwards request_id and request_expires_at on block_ask decisions", () => {
@@ -458,10 +507,13 @@ describe("media tabs (background media)", () => {
         request_expires_at: "2026-12-05T22:30:00.000Z",
       }),
     );
-    expect(env.blocks.at(-1)?.payload).toMatchObject({
-      mode: "block",
-      request_id: "req-1",
-      request_expires_at: "2026-12-05T22:30:00.000Z",
+    expect(env.lastGuard(1)).toMatchObject({
+      mode: "restricted",
+      payload: {
+        mode: "block",
+        request_id: "req-1",
+        request_expires_at: "2026-12-05T22:30:00.000Z",
+      },
     });
   });
 });

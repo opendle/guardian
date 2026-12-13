@@ -14,7 +14,7 @@ ${scope} {
   --ink: #17202a;
   --ink-2: #5b6672;
   --line: rgba(23, 32, 42, 0.08);
-  --accent: #0a6fe0;
+  --accent: #075fbf;
   --accent-ink: #ffffff;
   --quiet: rgba(10, 111, 224, 0.09);
   --quiet-hover: rgba(10, 111, 224, 0.15);
@@ -37,8 +37,8 @@ ${scope} {
     --ink: #edf2f7;
     --ink-2: #9aa5b1;
     --line: rgba(237, 242, 247, 0.09);
-    --accent: #3a8dff;
-    --accent-ink: #ffffff;
+    --accent: #75b7ff;
+    --accent-ink: #0b1c2f;
     --quiet: rgba(58, 141, 255, 0.14);
     --quiet-hover: rgba(58, 141, 255, 0.22);
     --ok: #4ade80;
@@ -50,6 +50,23 @@ ${scope} {
   }
 }
 
+${scope}[data-mode="block"] {
+  --bg: #fff6f1;
+  --orb: radial-gradient(circle at 34% 28%, #fff8f1 0%, #ffc59d 22%, #ef7754 58%, #b33328 100%);
+  --orb-glow: rgba(235, 100, 54, 0.32);
+  --accent: #ad3920;
+  --quiet: rgba(174, 53, 33, 0.08);
+  --quiet-hover: rgba(174, 53, 33, 0.14);
+}
+@media (prefers-color-scheme: dark) {
+  ${scope}[data-mode="block"] {
+    --bg: #1e1514;
+    --accent: #ffad89;
+    --accent-ink: #39170f;
+    --quiet: rgba(255, 170, 128, 0.1);
+    --quiet-hover: rgba(255, 170, 128, 0.18);
+  }
+}
 .orb {
   position: relative;
   width: var(--orb-size, 76px);

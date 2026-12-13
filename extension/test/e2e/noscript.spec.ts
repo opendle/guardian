@@ -13,7 +13,7 @@ test("chrome:// page: challenge uses the block page with Continue", async ({ app
     url.startsWith("chrome://version") ? { verdict: "challenge", reason: "Settings are for parents." } : undefined;
   const page = await context.newPage();
   await page.goto("chrome://version");
-  await expect(page.getByRole("heading", { name: "Do you really want to open this?" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Do you want to continue?" })).toBeVisible();
   await expect(page.getByText("Settings are for parents.")).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click();
   const resp = await app.waitFor("challenge_response");
@@ -21,5 +21,15 @@ test("chrome:// page: challenge uses the block page with Continue", async ({ app
   // Same decision (same check) is accepted: the page stays.
   await expect(page).toHaveURL("chrome://version/");
   await page.waitForTimeout(1000);
+  await expect(page).toHaveURL("chrome://version/");
+});
+
+test("an unlock restores a blocked browser page", async ({ app, context }) => {
+  app.override = () => ({ verdict: "block" });
+  const page = await context.newPage();
+  await page.goto("chrome://version");
+  await expect(page.getByRole("heading", { name: "This page is blocked" })).toBeVisible();
+  app.override = () => ({ verdict: "allow" });
+  app.push({ type: "recheck", all: true });
   await expect(page).toHaveURL("chrome://version/");
 });
