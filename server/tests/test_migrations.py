@@ -4,6 +4,7 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
@@ -170,3 +171,49 @@ def test_0011_preserves_long_matcher_values(tmp_path: Path) -> None:
         row = conn.execute(text("SELECT value, label FROM matcher WHERE id = 'm1'")).fetchone()
     engine.dispose()
     assert row == (long_url, "Search")
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "name", "expected_name"),
+    [(5, 20, "Always allowed", "Skip AI checks"), (35, 35, "School pages", "School pages")],
+)
+def test_0014_upgrades_existing_family(
+    tmp_path: Path, before: int, after: int, name: str, expected_name: str
+) -> None:
+    url = f"sqlite:///{tmp_path / 'm.db'}"
+    command.upgrade(alembic_config(url), "0013")
+    engine = make_engine(url)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO settings (id, timezone, global_instructions, default_app_action, "
+                "default_web_action, offline_default_action, llm_wait_seconds, silent_after_minutes, "
+                "extension_missing_seconds, idle_seconds, notify_challenge_continue, "
+                "notify_device_alerts, config_version) "
+                "VALUES (1, 'UTC', '', 'allow', 'allow', 'challenge', 8, :minutes, 20, 120, 1, 1, 42)"
+            ),
+            {"minutes": before},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO kid (id, name, instructions, color, created_at) "
+                "VALUES ('k1', 'Alice', '', '#fff', '2026-12-01 00:00:00.000000')"
+            )
+        )
+        conn.execute(
+            text(
+                'INSERT INTO "group" (id, name, color, seed_key, created_at) '
+                "VALUES ('g1', :name, '#fff', 'always_allow', '2026-12-01 00:00:00.000000')"
+            ),
+            {"name": name},
+        )
+    command.upgrade(alembic_config(url), "0014")
+    with engine.connect() as conn:
+        timing = conn.execute(
+            text("SELECT silent_after_minutes, cache_minutes, config_version FROM settings")
+        )
+        assert timing.one() == (after, 60, 43)
+        focus = conn.execute(text("SELECT focus_until, focus_group_ids, focus_suspended_grants FROM kid"))
+        assert focus.one() == (None, "[]", "[]")
+        assert conn.scalar(text("SELECT name FROM \"group\" WHERE id = 'g1'")) == expected_name
+    engine.dispose()
