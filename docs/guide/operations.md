@@ -47,6 +47,15 @@ Then copy these files to your backup:
    docker compose up -d
    ```
 
+## Timing
+
+Open **Settings** > **Timing**.
+
+- **Remember decisions for** sets the maximum time for the same page or app. The default is 60 minutes. A schedule change, usage limit or the end of a grant can require an earlier check.
+- **Alert if a device is silent for** sets the time without contact before Guardian sends an alert. The default is 20 minutes. The update changes the old 5-minute setting to 20 minutes. It keeps other values.
+
+Guardian sends at most one **Silent** notification per Mac in four hours. A missing extension or an app that stops can still cause a separate alert.
+
 ## Device status
 
 The web app shows the status of each device on the kid page (**Devices**) and on the **Live** page. A bad status also shows a red dot next to the kid.
@@ -58,7 +67,7 @@ The web app shows the status of each device on the kid page (**Devices**) and on
 | Asleep | The Mac sleeps. | |
 | Off | The Mac is shut down, or the kid logged out. | |
 | App stopped | The app was quit. | "The app was quit. Protection is off." |
-| Silent | No contact for 5 minutes: no network, or the app was killed. Also after 24 hours asleep with no contact (no push). | "No contact. Protection may be off." |
+| Silent | No contact for the selected time. A Mac that sleeps for 24 hours without contact also shows this status without a notification. | "No contact. Protection may be off." |
 | Extension missing | Chrome is open without the extension. | "The Chrome extension is missing or off." |
 | Unpaired | The kid unpaired the Mac from the menu. | "The device was unpaired." |
 | Waiting to pair | The device has a pairing code, but is not paired. | |

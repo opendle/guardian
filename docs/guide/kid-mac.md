@@ -52,9 +52,29 @@ Use this only if you do not want a managed Chrome profile. The kid can turn off 
 
 In the web app, open **Live**. The kid Mac shows **Online**, with the app or the page on screen.
 
-## Use the kid Mac yourself
+## Limit access to selected groups
 
-To use a kid Mac without limits for some time:
+1. Open **Live** or the kid page.
+2. Select **Block except…**.
+3. Select the kids and the groups they can use.
+4. Select a duration or enter the date and time in **End time**.
+5. Select **Start block**.
+
+This ends active unlocks. The usual rules apply in the selected groups. A kid can ask for access to other items. Approve the request for a limited time to make an exception. **Always skip AI** only stops AI review.
+
+To change the block for one kid, select **Blocked until** on the kid page or in **Live**. Change the groups or end time. Select **Save changes** or **End block**.
+
+## Unlock all devices for one kid
+
+1. Open the kid page.
+2. Select **Unlock** next to **Message**.
+3. Select a duration and confirm the unlock.
+
+This ends the group block. Blocked pages resume in place where possible. If the browser had to replace a page, it opens the original address again.
+
+To end the unlock early, select **Unlocked** and then **End unlock**.
+
+## Unlock one Mac with a code
 
 1. In the web app, open the kid > **Devices** > **Unlock code**. Select the duration (15 minutes to 2 hours). The code is valid for 10 minutes, one time.
 2. On the Mac, select the menu bar icon > **Unlock This Mac…**. Enter the code and select **Unlock**.
