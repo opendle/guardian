@@ -11,6 +11,15 @@ const MARK_ROBER = "https://www.youtube.com/watch?v=hFZFjoX2cGg"
 const MRBEAST = "https://www.youtube.com/watch?v=0e3GPea1Tyg"
 const EXT_PAGE = /^chrome-extension:\/\/[a-p]{32}\/blocked\.html/
 
+async function restriction(page: Page) {
+  await expect
+    .poll(() => page.frame({ url: EXT_PAGE })?.getByRole("heading").isVisible().catch(() => false), {
+      timeout: 150_000,
+    })
+    .toBe(true)
+  return page.frame({ url: EXT_PAGE })!
+}
+
 let parent: Page
 let mac: L.MacApp
 let pages: L.PageServer
@@ -172,10 +181,12 @@ test("parent sets rules in the web UI", async () => {
   await parent.goto("/rules")
   await parent.getByRole("link", { name: /^Video streaming/ }).click()
   const policy = parent.getByTestId("policy").first()
+  const toggle = parent.waitForResponse((response) =>
+    response.url().includes("/api/policies/") && response.request().method() === "PATCH",
+  )
   await policy.getByRole("switch").click()
+  expect((await toggle).ok()).toBe(true)
   await expect(policy.getByText("On", { exact: true })).toBeVisible()
-  const save = policy.getByRole("button", { name: "Save" })
-  if (await save.isVisible()) await save.click()
 
   await parent.goto("/settings")
   const instructions = parent.getByRole("textbox", { name: "Instructions for the AI, all kids" })
@@ -219,8 +230,7 @@ test("challenge: kid continues, parent gets a push and sees it in the timeline",
   await expect.poll(() => L.hasGuard(tab)).toBe(true)
   await tab.waitForTimeout(500)
   await L.shot(tab, "02-challenge")
-  await tab.keyboard.press("Shift+Tab")
-  await tab.keyboard.press("Enter")
+  await (await restriction(tab)).getByRole("button", { name: "Continue" }).click()
   await expect.poll(() => L.hasGuard(tab)).toBe(false)
 
   const p = await push.waitFor((m) => m.type === "challenge_continue")
@@ -234,10 +244,10 @@ test("challenge: kid continues, parent gets a push and sees it in the timeline",
 
 test("block: kid asks a parent, parent approves in the web UI, page opens", async () => {
   await tab.goto("http://games.test/play")
-  await expect(tab).toHaveURL(EXT_PAGE)
-  await tab.getByRole("button", { name: "Ask a parent" }).click()
-  await tab.getByPlaceholder("Add a message").fill("Homework is done")
-  await tab.getByRole("button", { name: "Send" }).click()
+  const guard = await restriction(tab)
+  await guard.getByRole("button", { name: "Ask a parent" }).click()
+  await guard.getByPlaceholder("Add a message").fill("Homework is done")
+  await guard.getByRole("button", { name: "Send" }).click()
   await L.shot(tab, "04-block-waiting")
 
   const p = await push.waitFor((m) => m.type === "access_request")
@@ -254,15 +264,41 @@ test("block: kid asks a parent, parent approves in the web UI, page opens", asyn
 
 test("deny: parent refuses, the block page says so", async () => {
   await tab.goto("http://casino.test/")
-  await expect(tab).toHaveURL(EXT_PAGE)
-  await tab.getByRole("button", { name: "Ask a parent" }).click()
-  await tab.getByRole("button", { name: "Send" }).click()
+  const guard = await restriction(tab)
+  await guard.getByRole("button", { name: "Ask a parent" }).click()
+  await guard.getByRole("button", { name: "Send" }).click()
   const p = await push.waitFor((m) => m.type === "access_request" && m.title.includes("casino.test"))
   await parent.goto(p.url)
   await parent.getByTestId("request").filter({ hasText: "casino.test" }).getByRole("button", { name: "Deny" }).click()
-  await expect(tab.getByRole("status")).toHaveText("A parent said no")
+  await expect(guard.getByRole("status")).toHaveText("A parent said no")
   await L.shot(tab, "06-block-denied")
-  await expect(tab).toHaveURL(EXT_PAGE)
+  await expect(guard.getByRole("heading")).toBeVisible()
+})
+
+test("a full unlock restores blocked tabs in place and a group block checks them again", async () => {
+  await tab.evaluate(() => (document.body.dataset.draft = "unfinished work"))
+  const other = await kid.newPage()
+  await other.goto("http://casino.test/other")
+  await restriction(other)
+  await openKid("Alice")
+  const modal = parent.getByRole("dialog")
+  await parent.getByRole("button", { name: "Unlock", exact: true }).click()
+  await modal.getByRole("button", { name: "Unlock for 30 min" }).click()
+  for (const page of [tab, other]) await expect.poll(() => L.hasGuard(page)).toBe(false)
+  expect(await tab.evaluate(() => document.body.dataset.draft)).toBe("unfinished work")
+  await other.goto("http://home.test/study")
+  await parent.getByRole("button", { name: "Block except…" }).click()
+  await modal.getByRole("button", { name: "Education" }).click()
+  await modal.getByRole("button", { name: "Start block" }).click()
+  const guard = await restriction(other)
+  await expect(guard.getByText(/limited access to Education/)).toBeVisible()
+  await parent.locator(".active-block").click()
+  await modal.getByRole("button", { name: "End block" }).click()
+  await expect.poll(() => L.hasGuard(other)).toBe(false)
+  await other.close()
+  await tab.bringToFront()
+  await restriction(tab)
+  expect(await tab.evaluate(() => document.body.dataset.draft)).toBe("unfinished work")
 })
 
 test("AI decides on real YouTube videos (live LLM)", async () => {
@@ -277,7 +313,7 @@ test("AI decides on real YouTube videos (live LLM)", async () => {
   expect(good.decision).toBe("allow")
   expect(bad.source).toBe("llm")
   expect(["block", "challenge"]).toContain(bad.decision)
-  if (bad.decision === "block") await expect(tab).toHaveURL(EXT_PAGE)
+  await restriction(tab)
   await L.shot(tab, "07-youtube-mrbeast")
   await openKid("Alice")
   await L.shot(parent, "08-timeline-llm")
@@ -300,7 +336,7 @@ test("on-screen time: background tab does not count; usage limit blocks", async 
   await L.shot(parent, "09-live-alice")
 
   // Limit: 1 min a day, then block.
-  await expect(fg).toHaveURL(EXT_PAGE, { timeout: 150_000 })
+  await restriction(fg)
   const onScreen = (Date.now() - started) / 1000
   console.log(`blocked after ${onScreen.toFixed(0)} s on screen`)
   expect(onScreen).toBeGreaterThan(55)
@@ -338,7 +374,7 @@ test("extension missing: parent sees the alert", async () => {
   await expect.poll(async () => (await device()).open_alerts.map((a) => a.kind), { timeout: 30_000 }).toContain(
     "extension_missing",
   )
-  const p = await push.waitFor((m) => m.type === "device_alert" && m.body.includes("extension"))
+  const p = await push.waitFor((m) => m.type === "device_alert" && m.tag === `alert-${ids.device}-extension_missing`)
   expect(p.url).toBe(`/devices/${ids.device}`)
   await parent.goto(p.url)
   await expect(parent.getByText("Extension missing").first()).toBeVisible({ timeout: 90_000 })
