@@ -40,21 +40,21 @@ A store extension (installed by policy or from the Chrome Web Store) has no `con
 |---|---|---|
 | `hello` | `id, token, protocol: 1, extension_version, instance_id, chrome_version` | first message |
 | `heartbeat` | `window_focused: bool` | every 10 s |
-| `state` | `window_focused: bool, tab: {tab_id, window_id, subject, media_playing: bool} \| null, media_tabs?: [{tab_id, window_id, subject}]` | on every change: tab activated, URL or metadata changed, window focus changed, media started/stopped. `tab` = active tab of the focused window, `null` if no Chrome window is focused or the active tab shows an extension page (block page). `media_playing` = the tab is audible or has a playing `<video>`/`<audio>`. `media_tabs` = other http(s) tabs (any window) that play media: audible and not muted, or a playing `<video>`/`<audio>` while the page is visible (`document.visibilityState`). Never the tab in `tab`; never a tab with an overlay or a block page (its media is paused). Omitted when empty. The Mac app records each subject key in `media_tabs` as one `background: true` segment. When Chrome is not frontmost, the Mac app treats `tab` with `media_playing: true` as a media tab too |
+| `state` | `window_focused: bool, tab: {tab_id, window_id, subject, media_playing: bool} \| null, media_tabs?: [{tab_id, window_id, subject}]` | on every change: tab activated, URL or metadata changed, window focus changed, media started/stopped. `tab` = active tab of the focused window, `null` if no Chrome window is focused or the active tab shows an extension page. For a valid fallback block page, report the original subject with `media_playing: false` so the app can check it again at expiry. `media_playing` = the tab is audible or has a playing `<video>`/`<audio>`. `media_tabs` = other http(s) tabs (any window) that play media: audible and not muted, or a playing `<video>`/`<audio>` while the page is visible (`document.visibilityState`). Never the tab in `tab`; never a tab with an overlay or a block page (its media is paused). Omitted when empty. The Mac app records each subject key in `media_tabs` as one `background: true` segment. When Chrome is not frontmost, the Mac app treats `tab` with `media_playing: true` as a media tab too |
 | `check` | `id, tab_id, subject` | request a decision; reply `decision` |
 | `challenge_response` | `id, tab_id, check_id?, subject, choice: "continue"\|"go_back"` | reply `ack` |
 | `access_request` | `id, tab_id, request_id, check_id?, subject, message?` | reply `access_request_ack`. `request_id`: UUID made once per "Ask a parent" submit, the same on each retry. The Mac app sends it as the device-protocol access request `id`. Absent (old extension): the Mac app makes one |
 
 `subject` = web subject of the device protocol (canonical URL, `meta`). The extension canonicalizes URLs.
 
-When to `check`: when the active tab of the focused window shows a new subject key (navigation, SPA navigation, tab switch, window focus). On YouTube, wait until `meta.channel_id` is known (max 2 s) before the check. Background tabs are checked when they become active. Media tabs are checked when they start to play media and when their subject key changes while they play (YouTube autoplay), and the extension applies their decisions (overlay and pause media, block page). No `check` for `about:blank` and extension pages. Keep the page usable while the first check runs.
+When to `check`: when the active tab of the focused window shows a new subject key (navigation, SPA navigation, tab switch, window focus). On YouTube, wait until `meta.channel_id` is known (max 2 s) before the check. Background tabs are checked when they become active. Media tabs are checked when they start to play media and when their subject key changes while they play (YouTube autoplay), and the extension applies their decisions (overlay and pause media, block page). Skip `about:blank` and extension URLs. On a fallback block page, check the original subject. Keep the page usable while the first check runs.
 
 ## Mac app → extension
 
 | Type | Fields | Notes |
 |---|---|---|
 | `hello_ack` | `reply_to, app_version, extension_version, paired: bool, timing: {pending_ui_delay_ms}` | `extension_version` = version the app ships |
-| `decision` | `reply_to?, tab_id, subject_key, decision: "allow"\|"block"\|"challenge"\|"pending", reason?, source?, check_id?` | reply to `check`, or pushed when a decision changes (TTL re-check, `invalidate_cache`, grant). `pending` = wait for the result |
+| `decision` | `reply_to?, tab_id, subject_key, decision: "allow"\|"block"\|"challenge"\|"pending", reason?, source?, check_id?, request_id?, request_expires_at?` | reply to `check`, or pushed when a decision changes (TTL re-check, `invalidate_cache`, grant). `pending` = wait for the result |
 | `ack` | `reply_to` | |
 | `access_request_ack` | `reply_to, request_id, status, expires_at` | |
 | `request_resolved` | `request_id, status, grant?` | |
@@ -79,6 +79,8 @@ The Mac app owns the decision cache, server calls, offline queue and usage segme
 - Extension gone or disabled: the Mac app sees no `state`/`heartbeat` with `window_focused: true` while Chrome is frontmost for `extension_missing_seconds` → native overlay over Chrome, `extension_missing` event to the server. The overlay has one button that opens `chrome://extensions` and hides the overlay for 60 s.
 
 ## Changes
+
+- 2026-12-13: Report the original subject on a fallback block page (extension).
 
 - 2026-12-13: Keep blocked pages in place. Check them again on unlock. Keep approvals silent (Mac and extension).
 
