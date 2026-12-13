@@ -47,18 +47,18 @@ A store extension (installed by policy or from the Chrome Web Store) has no `con
 
 `subject` = web subject of the device protocol (canonical URL, `meta`). The extension canonicalizes URLs.
 
-When to `check`: when the active tab of the focused window shows a new subject key (navigation, SPA navigation, tab switch, window focus). On YouTube, wait until `meta.channel_id` is known (max 2 s) before the check. Background tabs are checked when they become active. Media tabs are checked when they start to play media and when their subject key changes while they play (YouTube autoplay), and the extension applies their decisions (overlay and pause media, block page). No `check` for `about:blank` and extension pages. Without a decision after `hello_ack.timing.pending_ui_delay_ms`, the extension shows the pending state by itself.
+When to `check`: when the active tab of the focused window shows a new subject key (navigation, SPA navigation, tab switch, window focus). On YouTube, wait until `meta.channel_id` is known (max 2 s) before the check. Background tabs are checked when they become active. Media tabs are checked when they start to play media and when their subject key changes while they play (YouTube autoplay), and the extension applies their decisions (overlay and pause media, block page). No `check` for `about:blank` and extension pages. Keep the page usable while the first check runs.
 
 ## Mac app → extension
 
 | Type | Fields | Notes |
 |---|---|---|
 | `hello_ack` | `reply_to, app_version, extension_version, paired: bool, timing: {pending_ui_delay_ms}` | `extension_version` = version the app ships |
-| `decision` | `reply_to?, tab_id, subject_key, decision: "allow"\|"block"\|"challenge"\|"pending", reason?, source?, check_id?` | reply to `check`, or pushed when a decision changes (TTL re-check, `invalidate_cache`, grant). `pending` = show the pending state now |
+| `decision` | `reply_to?, tab_id, subject_key, decision: "allow"\|"block"\|"challenge"\|"pending", reason?, source?, check_id?` | reply to `check`, or pushed when a decision changes (TTL re-check, `invalidate_cache`, grant). `pending` = wait for the result |
 | `ack` | `reply_to` | |
 | `access_request_ack` | `reply_to, request_id, status, expires_at` | |
 | `request_resolved` | `request_id, status, grant?` | |
-| `recheck` | `subject_keys?: [..], all?: bool` | the extension sends `check` again for the active tab and the media tabs that match. The Mac app sends it at TTL expiry for the subject of `tab` and of each `media_tabs` entry |
+| `recheck` | `subject_keys?: [..], all?: bool` | the extension sends `check` again for all matching active, media and restricted tabs. The Mac app sends it at TTL expiry for the subject of `tab` and of each `media_tabs` entry |
 | `reload` | `extension_version` | call `chrome.runtime.reload()` |
 | `error` | `reply_to?, code, message` | |
 
@@ -66,10 +66,10 @@ The Mac app owns the decision cache, server calls, offline queue and usage segme
 
 ## Enforcement in Chrome
 
-- `pending`: in-page overlay (closed shadow root, max z-index), dims the page, small spinner; pause all `<video>`/`<audio>`; block input.
-- `challenge`: in-page modal over the paused page: the reason if any, a short line that parents will be told, buttons **Go back** (primary) and **Continue**. Choice → `challenge_response`, then `go_back` = `history.back()`, or close the tab if there is no history.
-- `block`: redirect the tab to the extension page `blocked.html#<base64url JSON {url, subject_key, reason, check_id, mode, subject, replaced}>` (internal to the extension; `blocked.html` is web-accessible so the page can replace its own history entry). The page shows the reason and **Ask a parent** (optional message) and **Go back**. After `request_resolved` approved, it goes to the original URL.
-- `allow`: remove any overlay.
+- `pending`: show no notice. Keep any active restriction until the decision arrives.
+- `challenge`: pause media. Show the reason and **Go back**, **Ask a parent** and **Continue**. Send `challenge_response` for **Go back** or **Continue**.
+- `block`: pause media. Show the reason and **Ask a parent** and **Go back**. Use a distinct color for each state.
+- `allow`: remove the overlay without a notice. Keep the page in place. On a fallback block page, return to the original URL.
 - Overlays are re-added if page scripts remove them (MutationObserver).
 - Pages where scripts cannot run (`chrome://`, Chrome Web Store): `block` uses the redirect; `challenge` uses the redirect to `blocked.html` with a challenge layout.
 
@@ -79,6 +79,8 @@ The Mac app owns the decision cache, server calls, offline queue and usage segme
 - Extension gone or disabled: the Mac app sees no `state`/`heartbeat` with `window_focused: true` while Chrome is frontmost for `extension_missing_seconds` → native overlay over Chrome, `extension_missing` event to the server. The overlay has one button that opens `chrome://extensions` and hides the overlay for 60 s.
 
 ## Changes
+
+- 2026-12-13: Keep blocked pages in place. Check them again on unlock. Keep approvals silent (Mac and extension).
 
 - 2026-12-03: v1 first version.
 - 2026-12-03: `access_request.request_id` (stable on retries); `state.media_tabs` (background media) (extension and mac must act).

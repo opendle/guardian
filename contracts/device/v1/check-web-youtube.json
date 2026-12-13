@@ -29,8 +29,8 @@
     "subject_key": "web:https://www.youtube.com/watch?v=dQw4w9WgXcQ",
     "decision": "allow",
     "source": "llm",
-    "reason": "Science and engineering video. Enjoy!",
-    "ttl_seconds": 900,
+    "reason": null,
+    "ttl_seconds": 3600,
     "llm_pending": false
   }}
 }

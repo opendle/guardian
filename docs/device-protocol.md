@@ -86,6 +86,7 @@ Platform behavior:
 ```json
 {
   "config_version": 42,
+  "unlocked_until": null,
   "device": {"id": "…", "name": "Alice MacBook"},
   "kid": {"id": "…", "name": "Alice"},
   "timing": {
@@ -95,7 +96,7 @@ Platform behavior:
     "extension_missing_seconds": 20,
     "check_timeout_seconds": 12,
     "pending_ui_delay_ms": 400,
-    "max_ttl_seconds": 900,
+    "max_ttl_seconds": 3600,
     "stale_cache_max_seconds": 86400
   },
   "offline_default_action": "challenge",
@@ -104,6 +105,8 @@ Platform behavior:
 ```
 
 `processes`: terminal commands to look for (see [Terminal commands](#terminal-commands)), from all `process` matchers. `name` is lowercase. `label` is the matcher label, else `name`. A change to `process` matchers changes `config_version`.
+
+The optional `unlocked_until` gives the end of a full unlock in UTC. A parent can unlock all paired devices for one kid. A new group restriction ends the unlock. The server sends `config_changed` and `invalidate_cache` for these changes. The client checks all blocked pages again when an unlock starts or ends.
 
 The client fetches config at start, on `config_changed`, and on each stream (re)connect.
 
@@ -121,7 +124,7 @@ Response 200:
 | `decision` | `allow`\|`block`\|`challenge` | |
 | `source` | `rule`\|`llm`\|`default`\|`grant` | |
 | `reason` | string? | kid-facing, show as is |
-| `ttl_seconds` | int | 5–900 |
+| `ttl_seconds` | int | 5–86400 |
 | `llm_pending` | bool | true when the LLM did not answer in time (see below) |
 | `request_id` | uuid? | set when AI `block_ask` created or reused a pending access request |
 | `request_expires_at` | ts? | expiry of `request_id` |
@@ -129,8 +132,7 @@ Response 200:
 Client rules:
 - Cache by exact subject key for `ttl_seconds`. A cache hit makes no request.
 - On TTL expiry, if the subject is still on screen, check again at once (schedule boundaries and limits apply on time because the server lowers the TTL).
-- While no answer: after `pending_ui_delay_ms`, show a small non-blocking corner spinner pill. Remove it when the answer comes.
-- When `decision` is `allow` and `source` is `llm` with a `reason`: show a small non-blocking corner toast (once per check) and keep the app or page usable.
+- Keep pending checks and approvals silent. Show the reason for each block or challenge.
 - Server waits up to `llm_wait_seconds` (8) for the LLM. On timeout, it answers `allow`, source `default`, no reason, `ttl_seconds: 60`, `llm_pending: true`, and keeps the LLM call running. When the LLM answers, the server sends `invalidate_cache {keys: [subject_key]}` on the stream; the client checks again and gets the cached LLM answer. When the LLM is not configured or fails, it answers `challenge`, `llm_pending: false`.
 - Client timeout `check_timeout_seconds` (12) or no network: use the last cached decision for this key if it is younger than `stale_cache_max_seconds`, else `offline_default_action`. Local fallback decisions: source `default`, `check_id: null`, cache 60 s.
 - A `challenge` the kid continued stays accepted until the cache entry expires (no repeat challenge on each focus).
@@ -161,7 +163,7 @@ Request: `{id, check_id?, subject, choice: "continue"|"go_back", at, sent_at}` �
 
 ## Access request
 
-`POST /access-requests`: from the block screen ("Ask a parent"). Bypasses the LLM.
+`POST /access-requests`: from a block or challenge screen ("Ask a parent"). Bypasses the LLM.
 
 Request: `{id, check_id?, subject, message?}` (`message` max 300 chars) → `201 {request_id, status: "pending", expires_at}`. Same `id` twice → same request, no second notification. The client makes `id` once per "Ask a parent" action and sends the same `id` on each retry (web: the extension `request_id`). Unanswered requests expire after 60 min.
 
@@ -260,6 +262,8 @@ Response 200: `{server_time, config_version}`. Updates `device.last_seen_at`; no
 Sparkle feed: `{server_url}/updates/macos/appcast.xml`. No auth.
 
 ## Changes
+
+- 2026-12-13: Add optional `unlocked_until` to config. Use the configured cache duration. Keep approvals silent and show reasons for restrictions (server, Mac, iPad and extension).
 
 - 2026-12-03: v1 first version.
 - 2026-12-03: app subject `is_browser`; segment `background`; final `open: false` segment version wins (may shrink); stable access request `id` on retries; late `sleep` closes `silent` (mac must act; server done).
