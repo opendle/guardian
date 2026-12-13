@@ -26,7 +26,7 @@ Self-hosted smart parental control for two kids. Main goal: stop abuse (too much
 
 ### Decisions and caching
 - Client asks the server for each focused app or page. Server answers allow / block / challenge.
-- Client caches answers up to 15 minutes for the **exact same request** (same app, or same full URL — not per domain). The server may give a shorter TTL.
+- The client remembers a decision for the same app or full URL for up to 60 minutes by default. Parents can select 5 minutes to 24 hours. The server can shorten this time.
 
 ### Groups and rules
 - Groups of apps/sites. Groups can overlap (an app or site can be in many groups; groups act like tags).
@@ -48,8 +48,10 @@ Self-hosted smart parental control for two kids. Main goal: stop abuse (too much
 - Real-time page: what each kid does now (current tab/app + recent history). Can show many kids at the same time (home-schooling supervision).
 
 ### Kid-facing behavior
-- **Block**: shows the block, with an option to ask a parent (this bypasses the LLM). Parent gets a notification and approves or refuses.
-- **Challenge**: NOT a block. A modal over the content asks the kid to think: does it really want to access this, and parents will be notified. Kid chooses to continue or go back. LLM challenges can include the reason.
+- Approvals and pending checks show no message.
+- A block shows a short reason. The kid can ask a parent for access.
+- A challenge uses a different color. It shows a short reason. The kid can continue, go back or ask a parent.
+- The parent sees the reason and any private AI note with the request. History shows the challenge and the response together.
 - **LLM decision**: the LLM gets the full URL details or app, kid details (age — not birthdate —, parent instructions, global instructions), and the history for the day (for example YouTube used that long, which video titles, how long each). The LLM outputs the decision (allow / challenge / block + reason). Model is likely `gpt-6-luna`. Configured via `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` (local test values in the gitignored `.env`; never commit the key).
 
 ### Tamper detection
@@ -74,3 +76,7 @@ Architecture decisions live in `docs/architecture.md`. Add short product-level c
 - 2026-12-05: YouTube is part of "Video streaming" by default (all-day AI review + daily limits), not a separate default group.
 - 2026-12-06: iPadOS support starts with Option A (companion app + Safari Web Extension for web and YouTube review; Apple Screen Time handles native apps), designed so Option B (`FamilyControls` app shields) can be added later.
 - 2026-12-07: AI review sends a notice or requests approval only when there is a specific, serious concern that a parent can act on. Limit repeat usage alerts for each kid and service.
+
+- On 2026-12-13, we added **Always skip AI**. This exception and an active group allow schedule skip AI review. Blocks, challenges, downtime and usage limits still apply.
+- On 2026-12-13, we added **Block except…** for one or more kids. Normal rules apply in the selected groups. Parents can approve temporary exceptions, change the groups or end time, or end the block.
+- On 2026-12-13, we added **Unlock** for all paired devices of one kid. This ends the group block. Open pages resume in place when the browser permits it.

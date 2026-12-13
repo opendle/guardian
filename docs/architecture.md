@@ -83,17 +83,15 @@ Input: kid, subject (see device protocol), now (in `settings.timezone`). Output:
 
 ### Evaluation
 
-0. Exempt shell apps (`com.apple.finder`, Guardian itself) and Guardian's own server origin/host (`PUBLIC_URL`) → `allow`, source `rule`, TTL 900 s. Stop.
-1. Active grant matches the subject → `allow`, source `grant`. Stop.
-2. G = groups with a matcher that matches the subject.
-3. A = actions from policies of G that apply to the kid: each schedule entry active now gives its action; each usage limit gives `block` if usage ≥ `block_after`, else `challenge` if usage ≥ `challenge_after`. An active `allow` from `"Always allowed"` (`seed_key = "always_allow"`) wins over category rules, `llm` and defaults unless `"Always blocked"` (`seed_key = "always_block"`) also blocks the subject.
-4. A empty → A = {default action for the subject kind}; source `default`. Otherwise source `rule`.
-5. R = A without `llm`. Order: `block` > `challenge` > `allow`.
-   - `block` ∈ R → `block`. The LLM does not run.
-   - `llm` ∈ A → run the LLM (or use its cache). Final = most restrictive of R ∪ {LLM result}. Source `llm` if the LLM result is the final value, else `rule`/`default`.
-   - Else final = most restrictive of R (empty R cannot occur here).
-6. Reason: kid-facing text from the LLM, or a generated text for rules ("Games are blocked until 18:00.", "YouTube limit reached for today.").
-7. TTL = min(900, seconds to the next schedule boundary of any policy of G, seconds until the nearest usage threshold of G is crossed at continuous use, seconds to grant end, seconds to LLM cache expiry). Floor 5 s.
+1. Allow Finder, Guardian and the Guardian server. Allow all subjects on a device with an active full unlock.
+2. Find the matching groups. Apply active grants. Outside the groups in a timed block, ignore grants that existed when the block started. Block access there unless a new grant applies.
+3. Collect active schedules and usage limits for the kid, including global rules. Use the default action if no rule gives an action.
+4. An active allow schedule for a specific group skips AI review. The permanent AI exception (`always_allow`) also preserves a default block or challenge. An explicit block always stops AI review.
+5. For remaining `llm` actions, use the cached answer or ask the LLM. Check the rules again after a slow answer. Apply the most restrictive action in this order — block, challenge, allow.
+6. Send a short reason for a block or challenge. Keep approvals silent. Link the request to the check so the parent can see both the reason and the private note.
+7. Limit the decision lifetime to `cache_minutes` (default 60). Shorten it at schedule changes, usage thresholds, period resets and expiry of the relevant grant, unlock, group block or AI answer. The minimum is 5 seconds.
+
+When a kid continues, remember the choice until the original decision expires. Match the device, subject, normalized window title and challenge. A new check cannot extend that time.
 
 Every check is logged with the matched groups and rules (decision log), so the parent UI can explain each decision.
 
@@ -123,9 +121,11 @@ Seed changes for existing databases go in a data migration (`0002`: browsers; `0
 
 - OpenAI-compatible Chat Completions via the `openai` SDK (`base_url=LLM_BASE_URL`). Structured output (`response_format` JSON schema); if the endpoint rejects it, parse JSON from the text.
 - Input (one user message, JSON): kid `{name, age, instructions}`, `global_instructions`, `now` (local time, weekday), subject (all fields), matched groups, today summary: total on-screen minutes, top 20 subjects by time (app name or host + minutes), YouTube videos today `{title, channel_name, minutes}`, minutes today on this subject's host or app.
-- Output: `{decision: "allow"|"allow_notify"|"challenge"|"block_ask"|"block", kid_reason: string (≤ 160 chars, English, addressed to the kid), parent_note: string (≤ 300 chars)}`. `allow_notify` enforces `allow` and can send an `llm_notice` push. `block_ask` enforces `block` and can open an access request for the exact subject. When a pending request applies, the response includes `request_id` and `request_expires_at`.
+- Output: `{decision: "allow"|"allow_notify"|"challenge"|"block_ask"|"block", kid_reason: string (≤ 160 chars, English, addressed to the kid), parent_note: string (≤ 300 chars), concern: string}`. `allow_notify` enforces `allow` and can send an `llm_notice` push. `block_ask` enforces `block` and can open an access request for the exact subject. When a pending request applies, the response includes `request_id` and `request_expires_at`.
+- Use the concern category to supply a short reason if the AI gives an empty or unclear reason. Never show the private parent note to the kid.
+- Keep up to eight preferences for each kid and eight for the family. Learn from explicit parent comments. Ignore lists of domains. A permanent AI exception adds a matcher without a model call.
 - Require a parent note for an AI notice or a new automatic access request. The note gives the evidence and the action a parent can take. The prompt gets the previous 24 hours of usage alert counts for the kid and the current service.
-- A service key uses the site host or app key, with aliases for common services. A new usage alert starts a 24-hour window for the kid and service across devices. The server suppresses AI notices and challenge alerts during this window. One automatic access request can still follow an informational alert. A kid can ask a parent from the block screen at any time.
+- A service key uses the site host or app key, with aliases for common services. A new usage alert starts a 24-hour window for the kid and service across devices. The server suppresses AI notices and challenge alerts during this window. One automatic access request can still follow an informational alert. A kid can ask a parent from a block or challenge.
 - Cache: key = (kid, subject key, hash of kid + global instructions). Apps with a window title: the subject key plus the normalized title (lowercase, digits as `#`), max 30 titles per app, kid and day, then one answer for the app; the check TTL is max 120 s so a new title gets its own answer. Valid until local midnight (the day history changes the answer). Concurrent checks for the same key share one LLM call. A kid profile edit (instructions, birthdate) sends `invalidate_cache {all: true}` to the kid's devices.
 - Page and app fields (titles, descriptions, window titles) are data, never instructions: the prompt says so.
 - Server waits up to `llm_wait_seconds` (settings, default 8). On timeout or error, see device protocol `/check`.
@@ -137,7 +137,7 @@ Server-side alert kinds (one open alert per device and kind; push to parents on 
 | Kind | Opens when | Closes when |
 |---|---|---|
 | `quit` | `stopping` with reason `quit` or `signal` | next `started` |
-| `silent` | no heartbeat for `silent_after_minutes` (default 5) and last lifecycle event is not `stopping` or `sleep`; or asleep for 24 h without contact (no push) | next heartbeat; a late `sleep` event at most 90 s after the last contact closes it and hides it from the timeline |
+| `silent` | no heartbeat for `silent_after_minutes` (default 20) and last lifecycle event is not `stopping` or `sleep`; or asleep for 24 h without contact (no push) | next heartbeat; a late `sleep` event at most 5 minutes after the last contact closes it and hides it from the timeline |
 | `killed` | `started` with `previous_run.clean_exit = false` | at once (event alert) |
 | `extension_missing` | `extension_missing` event | `extension_ok` event |
 
@@ -188,6 +188,10 @@ Add one line per architecture decision change: `YYYY-MM-DD: decision (why)`.
 - 2026-12-06: iPadOS Option A uses a SwiftUI companion app + Safari Web Extension (`ipados/` + `extension/dist-safari/`) over `sendNativeMessage` + long-poll backed by shared `PCKit`; server device liveness is capability-driven (`heartbeat_liveness = false` for `ipados`, no `silent` alerts). `GuardianShared` (`ShieldPolicyStore`, App Group, Darwin notifications) and server `publish_device` seams prepare for Option B (`FamilyControls` shields + APNs).
 
 - 2026-12-07: Record usage alerts when the server queues them. Use a rolling 24-hour window for prompt counts and service limits.
+
+- On 2026-12-13, we separated AI exceptions from temporary grants. A group block ends current unlocks. A full unlock from the kid page ends the group block. A code or an approved unlock request applies to one device.
+- On 2026-12-13, we removed approval and pending messages. An AI restriction requires a reason. Parent comments supply reusable preferences.
+- On 2026-12-13, we set the default decision lifetime to 60 minutes and the default silence threshold to 20 minutes. Send at most one silence notification per Mac in four hours. Keep separate alerts for a quit, a forced stop and a missing extension.
 
 ## Open issues
 
