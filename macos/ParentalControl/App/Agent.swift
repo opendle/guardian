@@ -51,7 +51,6 @@ final class Agent {
     private var shown: Decision?
     private var checking: String?
     private var requests: [String: AccessRequestInfo] = [:]
-    private var shownNotices: Set<String> = []
 
     struct AccessRequestInfo {
         var requestID: String
@@ -88,7 +87,6 @@ final class Agent {
 
     init() {
         lifecycle = Lifecycle(env: env)
-        decisions = DecisionService(store: JSONFileStore(url: env.file("decisions.json")))
         configStore = JSONFileStore(url: env.file("config.json"))
         outboxStore = JSONFileStore(url: env.file("outbox.json"))
         unlockStore = JSONFileStore(url: env.file("unlock.json"))
@@ -97,7 +95,11 @@ final class Agent {
         o.closeOrphanSegments()
         o.prune(now: Date())
         outbox = o
-        config = configStore.load()
+        let savedConfig = configStore.load()
+        config = savedConfig
+        decisions = DecisionService(
+            store: JSONFileStore(url: env.file("decisions.json")), timing: savedConfig?.timing ?? Timing())
+        decisions.unlock = unlock
 
         let installer = ExtensionInstaller(bundled: env.bundledExtensionDir, installDir: env.extensionDir)
         do {
@@ -256,9 +258,12 @@ final class Agent {
         guard let api else { return }
         do {
             let c = try await api.config()
+            guard pairing?.deviceID == c.device.id, c.configVersion >= (config?.configVersion ?? 0) else { return }
             config = c
             configStore.save(c)
             applyTiming()
+            let next = c.updatedUnlock(unlock, now: decisions.now)
+            if next != unlock { setUnlock(next) }
             if c.kid.name != pairing?.kidName || c.device.name != pairing?.deviceName {
                 PairingStore.update(kidName: c.kid.name, deviceName: c.device.name)
                 pairing?.kidName = c.kid.name
@@ -405,7 +410,7 @@ final class Agent {
     func unlock(code: String) async throws {
         guard let api else { throw APIError.transport("not paired") }
         let r = try await api.unlock(UnlockRequest(code: code, sentAt: Date()))
-        setUnlock(UnlockState(startedAt: MonotonicClock.shared.now(), minutes: r.minutes))
+        setUnlock(UnlockState(startedAt: decisions.now, until: r.until))
         Log.info("unlocked for \(r.minutes) min")
     }
 
@@ -427,7 +432,9 @@ final class Agent {
     }
 
     private func setUnlock(_ u: UnlockState?) {
+        guard unlock != u else { return }
         unlock = u
+        decisions.unlock = u
         if let u { unlockStore.save(u) } else { unlockStore.delete() }
         // The extension asks again: allow while unlocked, the real decisions after.
         hub.broadcast(.recheck(subjectKeys: nil, all: true))
@@ -506,7 +513,10 @@ final class Agent {
         recheckExpiredWeb()
 
         var usage = r.subject
-        if let s = usage, coversContent(s.key) { usage = nil }
+        if let s = usage, s.kind == .web ? decisions.coversPage(s.key) : coversContent(s.key) {
+            usage = nil
+            onScreenKey = nil
+        }
         for s in segments.update(subject: usage, now: now, endAt: r.endAt, mediaPlaying: media) {
             enqueue(s)
             kickUpload()
@@ -601,7 +611,7 @@ final class Agent {
             if let t, decisions.fresh(t.key) == nil, checking != t.key { evaluateTarget() }
             return
         }
-        if let old = target, shown?.effective == .block, env.mayEnforce(old.subject.bundleID ?? "") {
+        if !isUnlocked, let old = target, shown?.effective == .block, env.mayEnforce(old.subject.bundleID ?? "") {
             // A blocked app that loses the front must not stay visible behind other windows.
             NSRunningApplication(processIdentifier: old.pid)?.hide()
         }
@@ -624,12 +634,8 @@ final class Agent {
         }
         guard checking != t.key else { return }
         checking = t.key
-        let firstLook = shown == nil
         Task {
-            let d = await decisions.decide(t.subject) {
-                guard firstLook, self.target?.key == t.key, self.shown == nil else { return }
-                self.showOverlay(.pending)
-            }
+            let d = await decisions.decide(t.subject)
             guard target?.key == t.key else { return }
             checking = nil
             shown = d
@@ -640,15 +646,8 @@ final class Agent {
     }
 
     private func applyDecisionSideEffects(_ d: Decision, target t: Target) {
-        if d.effective == .allow {
+        if d.effective == .allow || requests[t.key]?.phase == .approved {
             requests[t.key] = nil
-            if d.source == "llm", let reason = d.reason, !reason.isEmpty, env.mayEnforce(t.subject.bundleID ?? "") {
-                let nk = d.checkID ?? "\(t.key)|\(reason)"
-                if shownNotices.insert(nk).inserted {
-                    if shownNotices.count > 200 { shownNotices = [nk] }
-                    overlay.showNotice(reason, on: monitor.screen(for: t.pid))
-                }
-            }
         } else if d.effective == .block, let reqID = d.requestID, requests[t.key]?.requestID != reqID {
             requests[t.key] = AccessRequestInfo(requestID: reqID, subjectKey: t.key, phase: .waiting)
         }
@@ -671,8 +670,6 @@ final class Agent {
             return
         }
         guard let d = shown else {
-            // Keep a pending dim until the answer comes.
-            if case .pending? = overlay.model.content { return }
             overlay.hide()
             return
         }
@@ -680,9 +677,9 @@ final class Agent {
         case .allow:
             overlay.hide()
         case .block:
-            showOverlay(.block(t.info, reason: d.reason, request: requests[t.key]?.phase ?? .idle))
+            showOverlay(.block(t.info, reason: d.kidReason, request: requests[t.key]?.phase ?? .idle))
         case .challenge:
-            showOverlay(.challenge(t.info, reason: d.reason))
+            showOverlay(.challenge(t.info, reason: d.kidReason, request: requests[t.key]?.phase ?? .idle))
         }
     }
 
@@ -695,6 +692,7 @@ final class Agent {
         m.onGoBack = { [weak self] in self?.goBack() }
         m.onContinue = { [weak self] in self?.continueChallenge() }
         m.onCompose = { [weak self] in self?.setRequestPhase(.composing) }
+        m.onCancel = { [weak self] in self?.setRequestPhase(.idle) }
         m.onAsk = { [weak self] msg in self?.askParent(message: msg) }
         m.onOpenExtensions = { [weak self] in self?.openChromeExtensions(snooze: true) }
     }
@@ -713,7 +711,7 @@ final class Agent {
     }
 
     private func continueChallenge() {
-        guard let t = target, let d = shown else { return }
+        guard let t = target, let d = shown, d.effective == .challenge else { return }
         decisions.markContinued(t.key)
         shown?.continued = true
         postChallengeResponse(subject: t.subject, checkID: d.checkID, choice: .continue)
@@ -767,10 +765,8 @@ final class Agent {
                 requests[Self.unlockSubject.key] = info
             }
             if status.status == .approved, let endsAt = status.grant?.endsAt {
-                let minutes = max(1, Int(ceil(endsAt.timeIntervalSinceNow / 60)))
-                setUnlock(UnlockState(startedAt: MonotonicClock.shared.now(), minutes: minutes))
+                if endsAt > decisions.now { setUnlock(UnlockState(startedAt: decisions.now, until: endsAt)) }
                 requests[Self.unlockSubject.key] = nil
-                Log.info("unlocked by parent request for \(minutes) min")
             }
             onUnlockRequestChanged?(status.status)
             return
@@ -934,7 +930,9 @@ final class Agent {
     private func backgroundTick(_ now: Date, exclude: Set<String>) {
         var subjects: [Subject] = []
         if screen != .asleep {
-            subjects = hub.mediaSubjects(onScreenKey: nil).filter { !exclude.contains($0.key) }
+            subjects = hub.mediaSubjects(onScreenKey: nil).filter {
+                !exclude.contains($0.key) && !decisions.coversPage($0.key)
+            }
             let pids = monitor.mediaPIDs()
             for app in NSWorkspace.shared.runningApplications
             where app.activationPolicy == .regular && pids.contains(app.processIdentifier) {
@@ -1074,6 +1072,7 @@ final class Agent {
 
     private func systemDidWake() {
         guard pairing != nil else { return }
+        nextHeartbeatAt = .distantPast
         enqueue(DeviceEvent(type: .wake, at: Date(), sessionID: lifecycle.sessionID))
         // The network is often not back yet; the upload retries with backoff.
         kickUpload()
@@ -1092,8 +1091,11 @@ extension Agent: ExtensionHubDelegate {
 
     func hubCheck(_ subject: Subject, onPending: @escaping @MainActor () -> Void) async -> Decision? {
         guard pairing != nil else { return nil }
-        if isUnlocked { return Decision(subjectKey: subject.key, value: .allow, source: "unlock") }
-        return await decisions.decide(subject, onPending: onPending)
+        let d = await decisions.decide(subject, onPending: onPending)
+        if let id = d.requestID, requests[subject.key]?.requestID != id {
+            requests[subject.key] = AccessRequestInfo(requestID: id, subjectKey: subject.key, phase: .waiting)
+        }
+        return d
     }
 
     func hubChallengeResponse(subject: Subject, checkID: String?, choice: ChallengeChoice) {

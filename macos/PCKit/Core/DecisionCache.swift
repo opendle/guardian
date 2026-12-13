@@ -35,6 +35,14 @@ public struct Decision: Codable, Sendable, Equatable {
             llmPending: r.llmPending, requestID: r.requestID, requestExpiresAt: r.requestExpiresAt)
     }
 
+    public var kidReason: String? {
+        guard effective != .allow else { return nil }
+        if let text = reason?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty { return text }
+        if source == "default" && checkID == nil { return "Guardian could not reach the server." }
+        if source == "llm" { return "Guardian could not verify this content." }
+        return effective == .block ? "A family rule limits access now." : "A family rule asks you to pause first."
+    }
+
     /// What the kid sees: a continued challenge acts as allow.
     public var effective: DecisionValue { value == .challenge && continued ? .allow : value }
 }
@@ -86,7 +94,9 @@ public struct DecisionCache: Codable, Sendable, Equatable {
         _ key: String, now: Date, staleMax: TimeInterval, offlineDefault: DecisionValue
     ) -> Decision {
         let previous = entries[key]
-        if let previous, let at = previous.serverAt, (0..<staleMax).contains(now.timeIntervalSince(at)) {
+        if let previous, previous.decision.source != "grant", let at = previous.serverAt,
+            (0..<staleMax).contains(now.timeIntervalSince(at))
+        {
             var d = previous.decision
             d.source = "default"
             d.checkID = nil

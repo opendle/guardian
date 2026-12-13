@@ -249,7 +249,7 @@ final class AppModel: ObservableObject {
             defer { unlockBusy = false }
             do {
                 let res = try await api.unlock(UnlockRequest(code: normalized, sentAt: Date()))
-                applyUnlock(minutes: res.minutes)
+                applyUnlock(until: res.until)
                 unlockCode = ""
                 showUnlockSheet = false
             } catch APIError.unpaired {
@@ -304,8 +304,10 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func applyUnlock(minutes: Int) {
-        let state = UnlockState(startedAt: MonotonicClock.shared.now(), minutes: max(1, minutes))
+    private func applyUnlock(until: Date) {
+        let now = MonotonicClock.shared.now()
+        guard until > now else { return }
+        let state = UnlockState(startedAt: now, until: until)
         unlock = state
         unlockStore.save(state)
         DarwinNotifier.post(container.stateChangedNotificationName)
@@ -319,8 +321,7 @@ final class AppModel: ObservableObject {
             unlockRequest = .approved
             unlockRequestID = nil
             if let endsAt = grant?.endsAt {
-                let minutes = max(1, Int(ceil(endsAt.timeIntervalSinceNow / 60)))
-                applyUnlock(minutes: minutes)
+                applyUnlock(until: endsAt)
             }
             Task {
                 try? await Task.sleep(for: .milliseconds(600))
@@ -526,8 +527,17 @@ final class AppModel: ObservableObject {
         guard let api else { return }
         do {
             let latest = try await api.config()
+            guard pairing?.deviceID == latest.device.id, latest.configVersion >= (config?.configVersion ?? 0) else {
+                return
+            }
             config = latest
             configStore.save(latest)
+            let next = latest.updatedUnlock(unlock, now: MonotonicClock.shared.now())
+            if next != unlock {
+                unlock = next
+                if let next { unlockStore.save(next) } else { unlockStore.delete() }
+                DarwinNotifier.post(container.stateChangedNotificationName)
+            }
             if latest.kid.name != pairing?.kidName || latest.device.name != pairing?.deviceName {
                 pairingStore.update(kidName: latest.kid.name, deviceName: latest.device.name)
                 pairing?.kidName = latest.kid.name

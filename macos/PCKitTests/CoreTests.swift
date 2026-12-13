@@ -55,6 +55,29 @@ final class DecisionCacheTests: XCTestCase {
         XCTAssertEqual(d2.value, .block)
     }
 
+    func testOnlyRestrictionsShowReasons() {
+        var d = Decision(subjectKey: "app:a", value: .challenge, source: "llm", reason: "  ")
+        XCTAssertFalse(d.kidReason?.isEmpty ?? true)
+        d.reason = "You used your game time."
+        XCTAssertEqual(d.kidReason, d.reason)
+        d.continued = true
+        XCTAssertNil(d.kidReason)
+        d.value = .allow
+        XCTAssertNil(d.kidReason)
+        d.value = .block
+        XCTAssertEqual(d.kidReason, d.reason)
+    }
+
+    func testExpiredGrantDoesNotExtendOffline() {
+        var cache = DecisionCache()
+        var grant = response("app:a", .allow, ttl: 60)
+        grant.source = "grant"
+        cache.store(grant, forKey: "app:a", now: t0, maxTTL: 3600)
+        let offline = cache.fallback("app:a", now: t0 + 61, staleMax: 86400, offlineDefault: .challenge)
+        XCTAssertEqual(offline.value, .challenge)
+        XCTAssertEqual(offline.kidReason, "Guardian could not reach the server.")
+    }
+
     func testContinuedChallenge() {
         var c = DecisionCache()
         c.store(response("app:a", .challenge), forKey: "app:a", now: t0, maxTTL: 900)

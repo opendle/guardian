@@ -100,6 +100,7 @@ final class ExtensionServerTests: XCTestCase {
         XCTAssertEqual(d["reply_to"], "2")
         XCTAssertEqual(d["tab_id"], 812)
         XCTAssertEqual(d["decision"], "allow")
+        XCTAssertNil(d["reason"])
         XCTAssertEqual(d["subject_key"], "web:https://www.youtube.com/watch?v=dQw4w9WgXcQ")
     }
 

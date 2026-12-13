@@ -21,20 +21,23 @@ struct TargetInfo: Equatable {
 }
 
 enum OverlayContent: Equatable {
-    case pending
     case block(TargetInfo, reason: String?, request: RequestPhase)
-    case challenge(TargetInfo, reason: String?)
+    case challenge(TargetInfo, reason: String?, request: RequestPhase)
     case extensionMissing(icon: NSImage?)
 
-    var isBackdropOpaque: Bool {
-        if case .pending = self { return false }
-        return true
+    var subjectKey: String? {
+        switch self {
+        case .block(let info, _, _), .challenge(let info, _, _): info.key
+        case .extensionMissing: nil
+        }
     }
 
-    /// Pending checks show a small corner pill without blocking interaction.
-    var isPassthrough: Bool {
-        if case .pending = self { return true }
-        return false
+    var tint: Color {
+        switch self {
+        case .block: Color(red: 0.74, green: 0.27, blue: 0.15)
+        case .challenge: Color(red: 0.13, green: 0.39, blue: 0.78)
+        case .extensionMissing: Theme.accent
+        }
     }
 }
 
@@ -45,6 +48,7 @@ final class OverlayModel: ObservableObject {
 
     var onAsk: ((String?) -> Void)?
     var onCompose: (() -> Void)?
+    var onCancel: (() -> Void)?
     var onGoBack: (() -> Void)?
     var onContinue: (() -> Void)?
     var onOpenExtensions: (() -> Void)?
@@ -72,7 +76,7 @@ struct OverlayRoot: View {
     }
 
     @ViewBuilder private var backdrop: some View {
-        if model.content?.isBackdropOpaque == true {
+        if let content = model.content {
             ZStack {
                 if snapshot {
                     Rectangle().fill(.black.opacity(0.35))
@@ -80,7 +84,7 @@ struct OverlayRoot: View {
                     VisualEffect(material: .fullScreenUI)
                 }
                 LinearGradient(
-                    colors: [Color(red: 0.07, green: 0.08, blue: 0.16).opacity(0.55), Color.black.opacity(0.65)],
+                    colors: [content.tint.opacity(0.42), Color.black.opacity(0.7)],
                     startPoint: .top, endPoint: .bottom)
             }
             .transition(.opacity)
@@ -91,41 +95,17 @@ struct OverlayRoot: View {
 
     @ViewBuilder private func foreground(_ content: OverlayContent) -> some View {
         switch content {
-        case .pending:
-            VStack {
-                HStack {
-                    Spacer()
-                    ProgressView()
-                        .controlSize(.small)
-                        .padding(11)
-                        .background(.ultraThinMaterial, in: Circle())
-                        .overlay(Circle().strokeBorder(.white.opacity(0.14), lineWidth: 1))
-                        .shadow(color: .black.opacity(0.25), radius: 14, y: 6)
-                }
-                Spacer()
-            }
-            .padding(.top, 44)
-            .padding(.trailing, 18)
         case .block(let t, let reason, let request):
             Card {
-                BadgedIcon(icon: t.icon, symbol: "lock.fill", tint: Theme.warm)
+                BadgedIcon(icon: t.icon, symbol: "lock.fill", tint: content.tint)
                 Headline(title: "\(t.name) is blocked", detail: reason)
-                BlockActions(model: model, phase: request)
+                AccessActions(model: model, phase: request, challenge: false, tint: content.tint)
             }
-        case .challenge(let t, let reason):
+        case .challenge(let t, let reason, let request):
             Card {
-                BadgedIcon(icon: t.icon, symbol: "hand.raised.fill", tint: Theme.accent)
+                BadgedIcon(icon: t.icon, symbol: "hand.raised.fill", tint: content.tint)
                 Headline(title: "Open \(t.name)?", detail: reason)
-                Label("Your parents will be told.", systemImage: "bell.fill")
-                    .font(.rounded(13, .medium))
-                    .foregroundStyle(.secondary)
-                HStack(spacing: 12) {
-                    Button("Continue") { model.onContinue?() }.buttonStyle(PillButtonStyle(kind: .secondary))
-                    Button("Go back") { model.onGoBack?() }
-                        .buttonStyle(PillButtonStyle(kind: .primary))
-                        .keyboardShortcut(.defaultAction)
-                }
-                .padding(.top, 6)
+                AccessActions(model: model, phase: request, challenge: true, tint: content.tint)
             }
         case .extensionMissing(let icon):
             Card {
@@ -201,16 +181,26 @@ private struct Headline: View {
     }
 }
 
-private struct BlockActions: View {
+private struct AccessActions: View {
     @ObservedObject var model: OverlayModel
     let phase: RequestPhase
+    let challenge: Bool
+    let tint: Color
     @FocusState private var fieldFocused: Bool
 
     var body: some View {
         VStack(spacing: 14) {
             switch phase {
             case .idle:
-                buttons(primary: "Ask a parent") { model.onCompose?() }
+                if challenge {
+                    Label("If you continue, Guardian will tell your parents.", systemImage: "bell.fill")
+                        .font(.rounded(13, .medium))
+                        .foregroundStyle(.secondary)
+                    challengeButtons
+                    Button("Ask a parent") { model.onCompose?() }.buttonStyle(PillButtonStyle(kind: .quiet))
+                } else {
+                    buttons(primary: "Ask a parent") { model.onCompose?() }
+                }
             case .composing, .sending:
                 TextField("Add a message", text: $model.message, axis: .vertical)
                     .textFieldStyle(.plain)
@@ -225,23 +215,30 @@ private struct BlockActions: View {
                     .onSubmit(send)
                     .disabled(phase == .sending)
                 HStack(spacing: 12) {
-                    Button("Go back") { model.onGoBack?() }.buttonStyle(PillButtonStyle(kind: .secondary))
+                    Button("Cancel") { model.onCancel?() }
+                        .buttonStyle(PillButtonStyle(kind: .secondary))
+                        .keyboardShortcut(.cancelAction)
+                        .disabled(phase == .sending)
                     Button(action: send) {
                         if phase == .sending { ProgressView().controlSize(.small) } else { Text("Send") }
                     }
-                    .buttonStyle(PillButtonStyle(kind: .primary))
+                    .buttonStyle(PillButtonStyle(kind: .primary, tint: tint))
                     .keyboardShortcut(.defaultAction)
                     .disabled(phase == .sending)
                 }
             case .waiting:
-                Status(symbol: nil, text: "Waiting for a parent", tint: Theme.accent, pulsing: true)
-                Button("Go back") { model.onGoBack?() }.buttonStyle(PillButtonStyle(kind: .secondary))
+                Status(symbol: nil, text: "Waiting for a parent", tint: tint, pulsing: true)
+                if challenge {
+                    challengeButtons
+                } else {
+                    Button("Go back") { model.onGoBack?() }.buttonStyle(PillButtonStyle(kind: .secondary))
+                }
             case .approved:
                 Status(symbol: "checkmark.circle.fill", text: "Approved", tint: Theme.calm, pulsing: false)
             case .denied:
                 Status(symbol: "xmark.circle.fill", text: "A parent said no", tint: Theme.warm, pulsing: false)
                 Button("Go back") { model.onGoBack?() }
-                    .buttonStyle(PillButtonStyle(kind: .primary))
+                    .buttonStyle(PillButtonStyle(kind: .primary, tint: tint))
                     .keyboardShortcut(.defaultAction)
             case .expired:
                 Status(symbol: "clock.fill", text: "No answer yet", tint: .secondary, pulsing: false)
@@ -255,6 +252,15 @@ private struct BlockActions: View {
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: phase)
     }
 
+    private var challengeButtons: some View {
+        HStack(spacing: 12) {
+            Button("Continue") { model.onContinue?() }.buttonStyle(PillButtonStyle(kind: .secondary))
+            Button("Go back") { model.onGoBack?() }
+                .buttonStyle(PillButtonStyle(kind: .primary, tint: tint))
+                .keyboardShortcut(.defaultAction)
+        }
+    }
+
     private func send() {
         let m = model.message.trimmingCharacters(in: .whitespacesAndNewlines)
         model.onAsk?(m.isEmpty ? nil : m)
@@ -264,7 +270,7 @@ private struct BlockActions: View {
         HStack(spacing: 12) {
             Button("Go back") { model.onGoBack?() }.buttonStyle(PillButtonStyle(kind: .secondary))
             Button(primary, action: action)
-                .buttonStyle(PillButtonStyle(kind: .primary))
+                .buttonStyle(PillButtonStyle(kind: .primary, tint: tint))
                 .keyboardShortcut(.defaultAction)
         }
     }

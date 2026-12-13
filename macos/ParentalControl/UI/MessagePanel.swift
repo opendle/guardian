@@ -83,7 +83,6 @@ final class MessagePanelController {
                 styleMask: [.borderless, .nonactivatingPanel],
                 backing: .buffered,
                 defer: false)
-            p.passthrough = false
             p.isFloatingPanel = true
             p.level = Self.level
             p.hidesOnDeactivate = false

@@ -20,35 +20,60 @@ func withTimeout<T: Sendable>(_ seconds: TimeInterval, _ op: @escaping @Sendable
 @MainActor
 public final class DecisionService {
     public private(set) var cache: DecisionCache
-    public var timing = Timing()
+    public var timing: Timing {
+        didSet {
+            if timing.maxTTLSeconds < oldValue.maxTTLSeconds {
+                cache.capExpiry(now: clock(), maxTTL: timing.maxTTLSeconds)
+            }
+        }
+    }
+    public var unlock: UnlockState? {
+        didSet {
+            if oldValue != unlock { invalidate(keys: [], all: true) }
+        }
+    }
     public var offlineDefault: DecisionValue = .challenge
     public var api: (any DeviceAPI)?
     public var onUnpaired: (() -> Void)?
 
     private let store: JSONFileStore<DecisionCache>?
     private let clock: () -> Date
-    private var inflight: [String: Task<Decision, Never>] = [:]
+    private var inflight: [String: Task<Decision?, Never>] = [:]
     /// Bumped on invalidation. A check answer from an older generation is not stored.
     private var generation = 0
     private var keyGeneration: [String: Int] = [:]
-    static let maxRechecks = 3
 
     /// - Parameter clock: monotonic by default (`MonotonicClock`), so clock changes do not move expiry.
-    public init(store: JSONFileStore<DecisionCache>?, clock: @escaping () -> Date = MonotonicClock.shared.now) {
+    public init(
+        store: JSONFileStore<DecisionCache>?, timing: Timing = Timing(),
+        clock: @escaping () -> Date = MonotonicClock.shared.now
+    ) {
         self.store = store
+        self.timing = timing
         self.clock = clock
         var c = store?.load() ?? DecisionCache()
-        c.prune(now: clock(), staleMax: Timing().staleCacheMaxSeconds)
-        c.capExpiry(now: clock(), maxTTL: Timing().maxTTLSeconds)
+        c.prune(now: clock(), staleMax: timing.staleCacheMaxSeconds)
+        c.capExpiry(now: clock(), maxTTL: timing.maxTTLSeconds)
         cache = c
     }
 
     /// Time on the service clock. Compare it with `expiresAt`.
     public var now: Date { clock() }
 
-    public func fresh(_ key: String) -> Decision? { cache.fresh(key, now: clock()) }
+    public func fresh(_ key: String) -> Decision? {
+        if unlock?.isActive(now: clock()) == true {
+            return Decision(subjectKey: key, value: .allow, source: "unlock")
+        }
+        return cache.fresh(key, now: clock())
+    }
 
     private func generation(_ key: String) -> Int { generation + (keyGeneration[key] ?? 0) }
+
+    /// The extension keeps the last restriction on the page during a recheck.
+    public func coversPage(_ key: String) -> Bool {
+        guard unlock?.isActive(now: now) != true, let entry = cache.entries[key] else { return false }
+        return entry.decision.effective != .allow
+    }
 
     public func expiresAt(_ key: String) -> Date? { cache.expiresAt(key) }
 
@@ -56,7 +81,7 @@ public final class DecisionService {
     /// `pending_ui_delay_ms`.
     public func decide(_ subject: Subject, onPending: (@MainActor () -> Void)? = nil) async -> Decision {
         let key = subject.key
-        if let d = cache.fresh(key, now: clock()) { return d }
+        if let d = fresh(key) { return d }
         var pendingTask: Task<Void, Never>?
         if let onPending {
             let delay = timing.pendingUIDelayMs
@@ -66,38 +91,36 @@ public final class DecisionService {
             }
         }
         defer { pendingTask?.cancel() }
-        let task: Task<Decision, Never>
-        if let t = inflight[key] {
-            task = t
-        } else {
-            task = Task { await self.fetch(subject) }
+        while true {
+            if let d = fresh(key) { return d }
+            let gen = generation(key)
+            let task = inflight[key] ?? Task { await self.fetch(subject, generation: gen) }
             inflight[key] = task
+            let result = await task.value
+            if generation(key) == gen, let result { return result }
         }
-        return await task.value
     }
 
-    private func fetch(_ subject: Subject) async -> Decision {
+    private func fetch(_ subject: Subject, generation gen: Int) async -> Decision? {
         let key = subject.key
-        defer { inflight[key] = nil }
+        defer { if generation(key) == gen { inflight[key] = nil } }
         guard let api else { return fallback(key) }
         do {
-            var attempt = 0
-            while true {
-                let gen = generation(key)
-                let req = CheckRequest(subject: subject, sentAt: Date())
-                let r = try await withTimeout(timing.checkTimeoutSeconds) { try await api.check(req, timeout: 60) }
-                attempt += 1
-                // The cache was cleared while the check ran: the answer may be from the old rules.
-                if gen != generation(key), attempt < Self.maxRechecks { continue }
-                let d = cache.store(r, forKey: key, now: clock(), maxTTL: timing.maxTTLSeconds)
-                save()
-                return d
-            }
-        } catch APIError.unpaired {
-            onUnpaired?()
-            return fallback(key)
+            try Task.checkCancellation()
+            let req = CheckRequest(subject: subject, sentAt: Date())
+            let r = try await withTimeout(timing.checkTimeoutSeconds) { try await api.check(req, timeout: 60) }
+            try Task.checkCancellation()
+            let d = cache.store(r, forKey: key, now: clock(), maxTTL: timing.maxTTLSeconds)
+            save()
+            return d
         } catch {
-            Log.info("check \(key) failed: \(error)")
+            // The caller joins the new check after invalidation. Do not cache a fallback for the old check.
+            if Task.isCancelled { return nil }
+            if case APIError.unpaired = error {
+                onUnpaired?()
+            } else {
+                Log.info("check \(key) failed: \(error)")
+            }
             return fallback(key)
         }
     }
@@ -122,12 +145,15 @@ public final class DecisionService {
         } else {
             for k in keys { keyGeneration[k, default: 0] += 1 }
         }
+        for key in all ? Array(inflight.keys) : keys { inflight.removeValue(forKey: key)?.cancel() }
         let dropped = all ? cache.invalidateAll(now: clock()) : cache.invalidate(keys, now: clock())
         save()
         return dropped
     }
 
     public func reset() {
+        unlock = nil
+        invalidate(keys: [], all: true)
         cache = DecisionCache()
         store?.delete()
     }

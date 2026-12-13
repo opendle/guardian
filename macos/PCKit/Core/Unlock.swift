@@ -1,13 +1,17 @@
 import Foundation
 
-/// A parent unlock code turned protection off on this Mac until `until`.
+/// Protection is off until the parent unlock expires.
 public struct UnlockState: Codable, Sendable, Equatable {
     public var startedAt: Date
     public var until: Date
 
     public init(startedAt: Date, minutes: Int) {
+        self.init(startedAt: startedAt, until: startedAt + TimeInterval(minutes * 60))
+    }
+
+    public init(startedAt: Date, until: Date) {
         self.startedAt = startedAt
-        self.until = startedAt + TimeInterval(minutes * 60)
+        self.until = until
     }
 
     /// `now` comes from `MonotonicClock`, so a clock change in this session does not extend the unlock.

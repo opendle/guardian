@@ -17,14 +17,17 @@
             let t = TargetInfo(key: "app:com.apple.TextEdit", name: "TextEdit", icon: icon)
             let reason = "Games are blocked until 18:00."
             let overlays: [(String, OverlayContent, String)] = [
-                ("pending", .pending, ""),
                 ("block", .block(t, reason: reason, request: .idle), ""),
                 ("block-composing", .block(t, reason: reason, request: .composing), "Can I finish my homework?"),
                 ("block-waiting", .block(t, reason: reason, request: .waiting), ""),
                 ("block-denied", .block(t, reason: nil, request: .denied), ""),
                 ("block-expired", .block(t, reason: reason, request: .expired), ""),
-                ("challenge", .challenge(t, reason: "You used AI chat for 45 minutes today."), ""),
-                ("challenge-noreason", .challenge(t, reason: nil), ""),
+                ("challenge", .challenge(t, reason: "You used AI chat for 45 minutes today.", request: .idle), ""),
+                (
+                    "challenge-composing",
+                    .challenge(t, reason: "You used AI chat for 45 minutes today.", request: .composing),
+                    "Can I finish my homework?"
+                ),
                 ("extension-missing", .extensionMissing(icon: chrome), ""),
             ]
             for (name, content, message) in overlays {

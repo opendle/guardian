@@ -265,6 +265,45 @@ final class DecisionServiceTests: XCTestCase {
         XCTAssertEqual(api.calls, 2)
     }
 
+    func testUnlockCancelsPendingCheckAndEndsAtExactTime() async throws {
+        let api = StubAPI(.success(response("x", .block)))
+        api.delay = 0.3
+        var now = t0
+        let s = DecisionService(store: nil, clock: { now })
+        s.api = api
+        let subject = self.subject
+        let t = Task { await s.decide(subject) }
+        while api.lock.withLock({ api.calls }) == 0 { await Task.yield() }
+        s.unlock = UnlockState(startedAt: now, until: now + 71)
+        let result = await t.value
+        XCTAssertEqual(result.effective, .allow)
+        XCTAssertEqual(result.source, "unlock")
+        XCTAssertTrue(s.cache.entries.isEmpty)
+        now += 71
+        XCTAssertNil(s.fresh(subject.key))
+        s.unlock = nil
+        let checked = await s.decide(subject)
+        XCTAssertEqual(checked.effective, .block)
+        XCTAssertEqual(api.calls, 2)
+    }
+
+    func testConfiguredCacheSurvivesRestart() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("cache-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var timing = Timing()
+        timing.maxTTLSeconds = 7200
+        let service = DecisionService(store: JSONFileStore(url: url), timing: timing, clock: { t0 })
+        service.api = StubAPI(.success(response("x", .challenge, ttl: 8000)))
+        _ = await service.decide(subject)
+        service.markContinued(subject.key)
+        var now = t0 + 1
+        let restarted = DecisionService(store: JSONFileStore(url: url), timing: timing, clock: { now })
+        now = t0 + 7199
+        XCTAssertEqual(restarted.fresh(subject.key)?.effective, .allow)
+        now = t0 + 7200
+        XCTAssertNil(restarted.fresh(subject.key))
+    }
+
     func testPersistence() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("cache-\(UUID()).json")
         defer { try? FileManager.default.removeItem(at: url) }

@@ -52,6 +52,9 @@ final class DeviceContractTests: XCTestCase {
         try assertRoundTrip(DeviceConfig.self, c["response"]?["body"])
         let cfg = try XCTUnwrap(c["response"]?["body"]).decode(DeviceConfig.self)
         XCTAssertEqual(cfg.timing.pendingUIDelayMs, 400)
+        XCTAssertEqual(cfg.timing.maxTTLSeconds, 3600)
+        XCTAssertTrue(cfg.hasUnlockStatus)
+        XCTAssertNil(cfg.updatedUnlock(UnlockState(startedAt: t0, minutes: 5), now: t0))
         XCTAssertEqual(cfg.offlineDefaultAction, .challenge)
         XCTAssertEqual(cfg.processes.first, WatchedProcess(name: "claude", label: "Claude Code"))
     }
@@ -63,6 +66,8 @@ final class DeviceContractTests: XCTestCase {
         ]
         let cfg = try v.decode(DeviceConfig.self)
         XCTAssertEqual(cfg.timing, Timing())
+        let state = UnlockState(startedAt: t0, minutes: 5)
+        XCTAssertEqual(cfg.updatedUnlock(state, now: t0), state)
         XCTAssertEqual(cfg.processes, [])
     }
 

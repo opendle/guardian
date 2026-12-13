@@ -442,6 +442,32 @@ final class SafariRuntimeTests: XCTestCase {
         XCTAssertEqual(MockHTTPServer.recordedRequests().filter { $0.path == "/api/device/v1/check" }.count, 1)
     }
 
+    func testCoveredPageKeepsItsCheckButDoesNotCountAsUsage() async throws {
+        savePairing()
+        let rt = makeRuntime()
+        MockHTTPServer.set(
+            "POST /api/device/v1/check", status: 200,
+            body: [
+                "check_id": "c1", "subject_key": .string(wikipedia.key), "decision": "challenge", "source": "llm",
+                "ttl_seconds": 3600, "reason": "The article includes upsetting images.",
+            ])
+        _ = await rt.handleIncoming(.ext(.check(id: "c1", tabID: 1, subject: wikipedia)))
+        let tab = ExtTab(tabID: 1, windowID: 1, subject: wikipedia, mediaPlaying: false)
+        _ = await rt.handleIncoming(.ext(.state(windowFocused: true, tab: tab, mediaTabs: [])))
+        XCTAssertTrue(rt.decisions.coversPage(wikipedia.key))
+        XCTAssertFalse(MockHTTPServer.recordedRequests().contains { $0.path == "/api/device/v1/usage" })
+
+        wallNow += 90
+        clockNow += 90
+        _ = await rt.handleIncoming(
+            .ext(.challengeResponse(id: "cr1", tabID: 1, checkID: "c1", subject: wikipedia, choice: .continue)))
+        XCTAssertFalse(rt.decisions.coversPage(wikipedia.key))
+        await waitUntil { MockHTTPServer.recordedRequests().contains { $0.path == "/api/device/v1/usage" } }
+        let upload = try XCTUnwrap(MockHTTPServer.recordedRequests().first { $0.path == "/api/device/v1/usage" })
+        let usage = try JSONCoding.decoder.decode(UsageRequest.self, from: XCTUnwrap(upload.body))
+        XCTAssertEqual(usage.segments.first?.startedAt, wallNow)
+    }
+
     func testStateBuildsActiveAndBackgroundSegmentsAndUploadsUsage() async throws {
         savePairing()
         let rt = makeRuntime()
@@ -493,6 +519,47 @@ final class SafariRuntimeTests: XCTestCase {
         XCTAssertEqual(hbReply.events, [.recheck(subjectKeys: nil, all: true)])
         XCTAssertFalse(rt.isUnlocked)
         XCTAssertNil(container.unlockStore.load())
+    }
+
+    func testRemoteUnlockAndFocusChangeRecheckAllTabs() async throws {
+        savePairing()
+        let rt = makeRuntime()
+        _ = await rt.handleIncoming(.ext(.heartbeat(windowFocused: true)))
+        await waitUntil { rt.config != nil }
+
+        var cfg = try XCTUnwrap(rt.config)
+        cfg.configVersion += 1
+        let end = clockNow + 119
+        var control = DeviceConfig(
+            configVersion: cfg.configVersion, device: cfg.device, kid: cfg.kid, timing: cfg.timing,
+            offlineDefaultAction: .challenge, unlockedUntil: end)
+        MockHTTPServer.set("GET /api/device/v1/config", status: 200, body: try JSONValue(encoding: control))
+        fakeStream.emit(.event(.configChanged(configVersion: control.configVersion)))
+        let resumed = await rt.handleIncoming(.poll(timeoutMs: 2000))
+        XCTAssertEqual(resumed.events, [.recheck(subjectKeys: nil, all: true)])
+        XCTAssertEqual(container.unlockStore.load()?.until, end)
+        let allowed = await rt.handleIncoming(.ext(.check(id: "c1", tabID: 1, subject: youtube)))
+        XCTAssertEqual(allowed.reply?.json["source"], "unlock")
+        XCTAssertFalse(MockHTTPServer.recordedRequests().contains { $0.path == "/api/device/v1/check" })
+
+        control.configVersion += 1
+        control.unlockedUntil = nil
+        MockHTTPServer.set("GET /api/device/v1/config", status: 200, body: try JSONValue(encoding: control))
+        fakeStream.emit(.event(.configChanged(configVersion: control.configVersion)))
+        let restricted = await rt.handleIncoming(.poll(timeoutMs: 2000))
+        XCTAssertEqual(restricted.events, [.recheck(subjectKeys: nil, all: true)])
+        XCTAssertFalse(rt.isUnlocked)
+        XCTAssertNil(container.unlockStore.load())
+
+        MockHTTPServer.set(
+            "POST /api/device/v1/check", status: 200,
+            body: [
+                "check_id": "c2", "subject_key": .string(youtube.key), "decision": "block", "source": "rule",
+                "ttl_seconds": 300, "reason": "Only Education is available.",
+            ])
+        let blocked = await rt.handleIncoming(.ext(.check(id: "c2", tabID: 1, subject: youtube)))
+        XCTAssertEqual(blocked.reply?.json["decision"], "block")
+        XCTAssertEqual(blocked.reply?.json["reason"], "Only Education is available.")
     }
 
     func testRevokedDevice401ClearsPairing() async throws {
@@ -577,7 +644,7 @@ final class SafariRuntimeTests: XCTestCase {
         XCTAssertEqual(
             checkReply.reply,
             .decision(
-                replyTo: "c-slow", tabID: 9, subjectKey: youtube.key, decision: .allow, reason: "Educational video.",
+                replyTo: "c-slow", tabID: 9, subjectKey: youtube.key, decision: .allow, reason: nil,
                 source: "llm", checkID: "chk-slow"))
     }
 

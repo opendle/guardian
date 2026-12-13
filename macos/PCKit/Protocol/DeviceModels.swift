@@ -67,7 +67,7 @@ public struct Timing: Codable, Sendable, Equatable {
     public var extensionMissingSeconds: Double = 20
     public var checkTimeoutSeconds: Double = 12
     public var pendingUIDelayMs: Double = 400
-    public var maxTTLSeconds: Double = 900
+    public var maxTTLSeconds: Double = 3600
     public var staleCacheMaxSeconds: Double = 86400
 
     enum CodingKeys: String, CodingKey {
@@ -112,6 +112,9 @@ public struct WatchedProcess: Codable, Sendable, Equatable, Hashable {
 }
 
 public struct DeviceConfig: Codable, Sendable, Equatable {
+    public var unlockedUntil: Date?
+    // Older servers omit this key. An explicit null ends an active unlock.
+    public private(set) var hasUnlockStatus = true
     public var configVersion: Int
     public var device: NamedRef
     public var kid: NamedRef
@@ -121,6 +124,7 @@ public struct DeviceConfig: Codable, Sendable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case configVersion = "config_version"
+        case unlockedUntil = "unlocked_until"
         case device, kid, timing
         case offlineDefaultAction = "offline_default_action"
         case processes
@@ -128,8 +132,9 @@ public struct DeviceConfig: Codable, Sendable, Equatable {
 
     public init(
         configVersion: Int, device: NamedRef, kid: NamedRef, timing: Timing, offlineDefaultAction: DecisionValue,
-        processes: [WatchedProcess] = []
+        processes: [WatchedProcess] = [], unlockedUntil: Date? = nil
     ) {
+        self.unlockedUntil = unlockedUntil
         self.configVersion = configVersion
         self.device = device
         self.kid = kid
@@ -141,12 +146,32 @@ public struct DeviceConfig: Codable, Sendable, Equatable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         configVersion = try c.decode(Int.self, forKey: .configVersion)
+        hasUnlockStatus = c.contains(.unlockedUntil)
+        unlockedUntil = try c.decodeIfPresent(Date.self, forKey: .unlockedUntil)
         device = try c.decode(NamedRef.self, forKey: .device)
         kid = try c.decode(NamedRef.self, forKey: .kid)
         timing = try c.decode(Timing.self, forKey: .timing)
         offlineDefaultAction = try c.decode(DecisionValue.self, forKey: .offlineDefaultAction)
         // Older servers and saved configs have no `processes`.
         processes = (try? c.decodeIfPresent([WatchedProcess].self, forKey: .processes)) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(configVersion, forKey: .configVersion)
+        if hasUnlockStatus { try c.encode(unlockedUntil, forKey: .unlockedUntil) }
+        try c.encode(device, forKey: .device)
+        try c.encode(kid, forKey: .kid)
+        try c.encode(timing, forKey: .timing)
+        try c.encode(offlineDefaultAction, forKey: .offlineDefaultAction)
+        try c.encode(processes, forKey: .processes)
+    }
+
+    public func updatedUnlock(_ current: UnlockState?, now: Date) -> UnlockState? {
+        guard hasUnlockStatus else { return current }
+        guard let unlockedUntil, unlockedUntil > now else { return nil }
+        if let current, current.until == unlockedUntil, current.isActive(now: now) { return current }
+        return UnlockState(startedAt: now, until: unlockedUntil)
     }
 }
 

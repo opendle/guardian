@@ -41,7 +41,9 @@ public final class SafariRuntime {
     public let decisions: DecisionService
     public private(set) var pairing: PairingRecord?
     public private(set) var config: DeviceConfig?
-    public private(set) var unlock: UnlockState?
+    public private(set) var unlock: UnlockState? {
+        didSet { decisions.unlock = unlock }
+    }
     public private(set) var streamConnected = false
 
     private var api: APIClient?
@@ -111,9 +113,11 @@ public final class SafariRuntime {
         self.now = now
         self.idleShutdownSeconds = idleShutdownSeconds
 
-        decisions = DecisionService(store: container.decisionsStore, clock: clock)
-        config = configStore.load()
+        let saved = configStore.load()
+        decisions = DecisionService(store: container.decisionsStore, timing: saved?.timing ?? Timing(), clock: clock)
+        config = saved
         unlock = unlockStore.load()
+        decisions.unlock = unlock
         var loadedOutbox = outboxStore.load() ?? Outbox()
         let beforePrune = loadedOutbox
         loadedOutbox.closeOrphanSegments()
@@ -204,9 +208,10 @@ public final class SafariRuntime {
             }
         }
 
-        if latestUnlock != unlock {
+        if isPaired, latestUnlock != unlock {
             unlock = latestUnlock
             if isUnlocked { closeOpenSegments(at: now()) }
+            recheckSentFor.removeAll()
             needsRecheck = true
         }
 
@@ -305,7 +310,7 @@ public final class SafariRuntime {
         case .hello(let id, _, _, let extVersion, let instanceID, _):
             lastExtensionVersion = extVersion
             lastInstanceID = instanceID
-            reloadFromSharedContainer(pushRecheckOnChange: false)
+            reloadFromSharedContainer(pushRecheckOnChange: true)
             recordSafariStatus()
             if isPaired {
                 ensureStreamStarted()
@@ -355,7 +360,7 @@ public final class SafariRuntime {
             return NativeReply(reply: nil, events: drainEvents())
 
         case .check(let id, let tabID, let subject):
-            reloadFromSharedContainer(pushRecheckOnChange: false)
+            reloadFromSharedContainer(pushRecheckOnChange: true)
             guard isPaired else {
                 return NativeReply(
                     reply: .error(replyTo: id, code: "not_paired", message: "Guardian is not paired."),
@@ -364,13 +369,6 @@ public final class SafariRuntime {
             ensureStreamStarted()
             checkUnlockExpiry()
             let key = subject.key
-            if isUnlocked {
-                return NativeReply(
-                    reply: .decision(
-                        replyTo: id, tabID: tabID, subjectKey: key, decision: .allow, reason: nil, source: "unlock",
-                        checkID: nil),
-                    events: drainEvents())
-            }
             let decision = await decisions.decide(subject) { [weak self] in
                 self?.pushEvent(
                     .decision(
@@ -385,6 +383,7 @@ public final class SafariRuntime {
             if decision.effective == .block, let reqID = decision.requestID {
                 pendingRequests[reqID] = key
             }
+            updateUsageSegments(at: now())
             scheduleTTLRecheck()
             let extDecision = ExtDecision(rawValue: decision.effective.rawValue) ?? .challenge
             return NativeReply(
@@ -393,7 +392,7 @@ public final class SafariRuntime {
                     tabID: tabID,
                     subjectKey: key,
                     decision: extDecision,
-                    reason: decision.reason,
+                    reason: decision.kidReason,
                     source: decision.source,
                     checkID: decision.checkID,
                     requestID: decision.requestID,
@@ -401,7 +400,7 @@ public final class SafariRuntime {
                 events: drainEvents())
 
         case .challengeResponse(let id, _, let checkID, let subject, let choice):
-            reloadFromSharedContainer(pushRecheckOnChange: false)
+            reloadFromSharedContainer(pushRecheckOnChange: true)
             guard isPaired else {
                 return NativeReply(
                     reply: .error(replyTo: id, code: "not_paired", message: "Guardian is not paired."),
@@ -409,12 +408,13 @@ public final class SafariRuntime {
             }
             if choice == .continue {
                 decisions.markContinued(subject.key)
+                updateUsageSegments(at: now())
             }
             postChallengeResponse(subject: subject, checkID: checkID, choice: choice)
             return NativeReply(reply: .ack(replyTo: id), events: drainEvents())
 
         case .accessRequest(let id, _, let requestID, let checkID, let subject, let message):
-            reloadFromSharedContainer(pushRecheckOnChange: false)
+            reloadFromSharedContainer(pushRecheckOnChange: true)
             guard isPaired, let api else {
                 return NativeReply(
                     reply: .error(replyTo: id, code: "not_paired", message: "Guardian is not paired."),
@@ -528,14 +528,8 @@ public final class SafariRuntime {
 
     private func resolveRequest(_ status: AccessRequestStatus) {
         if status.grant?.scope.kind == "unlock" {
-            if status.status == .approved, let endsAt = status.grant?.endsAt {
-                let minutes = max(1, Int(ceil(endsAt.timeIntervalSince(now()) / 60)))
-                let state = UnlockState(startedAt: clock(), minutes: minutes)
-                unlock = state
-                unlockStore.save(state)
-                closeOpenSegments(at: now())
-                DarwinNotifier.post(container.stateChangedNotificationName)
-                pushEvent(.recheck(subjectKeys: nil, all: true))
+            if status.status == .approved, let endsAt = status.grant?.endsAt, endsAt > clock() {
+                setUnlock(UnlockState(startedAt: clock(), until: endsAt))
             }
             return
         }
@@ -618,9 +612,13 @@ public final class SafariRuntime {
         guard let api else { return }
         do {
             let latest = try await api.config()
+            guard pairing?.deviceID == latest.device.id, latest.configVersion >= (config?.configVersion ?? 0) else {
+                return
+            }
             config = latest
             configStore.save(latest)
             applyTiming()
+            setUnlock(latest.updatedUnlock(unlock, now: clock()))
             if latest.kid.name != pairing?.kidName || latest.device.name != pairing?.deviceName {
                 pairingStore.update(kidName: latest.kid.name, deviceName: latest.device.name)
                 pairing?.kidName = latest.kid.name
@@ -654,9 +652,19 @@ public final class SafariRuntime {
 
     private func checkUnlockExpiry() {
         guard unlock != nil, !isUnlocked else { return }
-        Log.info("unlock ended")
-        unlock = nil
-        unlockStore.delete()
+        setUnlock(nil)
+    }
+
+    private func setUnlock(_ next: UnlockState?) {
+        guard next != unlock else { return }
+        unlock = next
+        if let next {
+            unlockStore.save(next)
+            closeOpenSegments(at: now())
+        } else {
+            unlockStore.delete()
+        }
+        recheckSentFor.removeAll()
         DarwinNotifier.post(container.stateChangedNotificationName)
         pushEvent(.recheck(subjectKeys: nil, all: true))
     }
@@ -693,6 +701,7 @@ public final class SafariRuntime {
     }
 
     private func recheckExpiredKeys() {
+        guard !isUnlocked else { return }
         let keys = activeSubjectKeys()
         var nextSent: [String: Date] = [:]
         var due: [String] = []
@@ -757,12 +766,17 @@ public final class SafariRuntime {
 
     // MARK: Usage Segments, Heartbeats & Uploads
 
+    private func visibleSubject(_ subject: Subject?) -> Subject? {
+        guard let subject = validSubject(subject), !decisions.coversPage(subject.key) else { return nil }
+        return subject
+    }
+
     private func updateUsageSegments(at timestamp: Date) {
         if isUnlocked {
             closeOpenSegments(at: timestamp)
             return
         }
-        let activeSubject = windowFocused ? validSubject(activeTab?.subject) : nil
+        let activeSubject = windowFocused ? visibleSubject(activeTab?.subject) : nil
         let activeMedia = activeSubject != nil ? (activeTab?.mediaPlaying ?? false) : false
         var added = false
         for seg in segments.update(subject: activeSubject, now: timestamp, endAt: timestamp, mediaPlaying: activeMedia)
@@ -805,10 +819,10 @@ public final class SafariRuntime {
         var seen: Set<String> = activeKey.map { [$0] } ?? []
         var list: [Subject] = []
         for tab in mediaTabs {
-            guard let subject = validSubject(tab.subject), seen.insert(subject.key).inserted else { continue }
+            guard let subject = visibleSubject(tab.subject), seen.insert(subject.key).inserted else { continue }
             list.append(subject)
         }
-        if !windowFocused, let tab = activeTab, tab.mediaPlaying, let subject = validSubject(tab.subject),
+        if !windowFocused, let tab = activeTab, tab.mediaPlaying, let subject = visibleSubject(tab.subject),
             seen.insert(subject.key).inserted
         {
             list.append(subject)
@@ -901,7 +915,7 @@ public final class SafariRuntime {
         guard let api, !heartbeatInFlight, current >= nextHeartbeatAt else { return }
         heartbeatInFlight = true
         nextHeartbeatAt = current + timing.heartbeatSeconds
-        let subjectKey = isUnlocked ? nil : (windowFocused ? validSubject(activeTab?.subject)?.key : nil)
+        let subjectKey = isUnlocked ? nil : (windowFocused ? visibleSubject(activeTab?.subject)?.key : nil)
         let req = HeartbeatRequest(
             sentAt: current,
             sessionID: sessionID,

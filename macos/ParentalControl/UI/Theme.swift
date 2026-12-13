@@ -19,15 +19,17 @@ struct PillButtonStyle: ButtonStyle {
     enum Kind { case primary, secondary, quiet }
     var kind: Kind = .primary
     var minWidth: CGFloat = 132
+    var tint = Theme.accent
 
     func makeBody(configuration: Configuration) -> some View {
-        PillBody(configuration: configuration, kind: kind, minWidth: minWidth)
+        PillBody(configuration: configuration, kind: kind, minWidth: minWidth, tint: tint)
     }
 
     private struct PillBody: View {
         let configuration: Configuration
         let kind: Kind
         let minWidth: CGFloat
+        let tint: Color
         @Environment(\.isEnabled) private var enabled
         @State private var hover = false
 
@@ -57,7 +59,7 @@ struct PillButtonStyle: ButtonStyle {
 
         private var background: AnyShapeStyle {
             switch kind {
-            case .primary: AnyShapeStyle(Theme.accent.gradient)
+            case .primary: AnyShapeStyle(tint.gradient)
             case .secondary: AnyShapeStyle(.white.opacity(0.12))
             case .quiet: AnyShapeStyle(.clear)
             }
