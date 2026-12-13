@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from pcserver.clock import fmt_ts
 from pcserver.db import session_scope
-from pcserver.llm.client import LlmClient, LlmError, parse_decision
+from pcserver.llm.client import LlmClient, LlmDecision, LlmError, parse_decision, parse_memory
 from pcserver.llm.context import age_on, build_payload
 from pcserver.models import Kid
 from pcserver.state import AppState
@@ -39,7 +39,12 @@ def test_client_structured_output() -> None:
 
     def handler(req: httpx.Request) -> httpx.Response:
         seen.append(json.loads(req.content))
-        out = {"decision": "challenge", "kid_reason": "x" * 400, "parent_note": "Stunt video."}
+        out = {
+            "decision": "challenge",
+            "concern": "safety",
+            "kid_reason": "x" * 400,
+            "parent_note": "Stunt video.",
+        }
         return httpx.Response(200, json=completion(json.dumps(out)))
 
     c = LlmClient(
@@ -50,7 +55,8 @@ def test_client_structured_output() -> None:
         http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
     )
     d = asyncio.run(c.decide({"kid": {"name": "A"}}))
-    assert (d.decision, len(d.kid_reason), d.parent_note, d.model) == ("challenge", 160, "Stunt video.", "m")
+    assert (d.decision, d.parent_note, d.model) == ("challenge", "Stunt video.", "m")
+    assert "hurt" in d.kid_reason and len(d.kid_reason) <= 160
     body = seen[0]
     assert body["response_format"]["type"] == "json_schema"
     assert body["response_format"]["json_schema"]["strict"] is True
@@ -91,6 +97,24 @@ def test_parse_errors(text: str) -> None:
 def test_parse_five_decisions(decision: str) -> None:
     parsed = parse_decision(json.dumps({"decision": decision, "kid_reason": "ok", "parent_note": "note"}))
     assert parsed["decision"] == decision
+
+
+@pytest.mark.parametrize("decision", ["allow", "allow_notify"])
+def test_allow_is_silent(decision: str) -> None:
+    d = LlmDecision(decision, "Enjoy the show!", "A science lesson.", "m", 1)
+    assert d.kid_reason == ""
+    assert d.parent_note == "A science lesson."
+
+
+@pytest.mark.parametrize("decision", ["challenge", "block", "block_ask"])
+@pytest.mark.parametrize("reason", [" ", "Do you really want this?", "Ask a parent.", "Try later."])
+def test_missing_reasons_use_the_concern(decision: str, reason: str) -> None:
+    private = "Private comment from the parent."
+    d = LlmDecision(decision, reason, private, "m", 1, "homework")
+    assert "schoolwork" in d.kid_reason and private not in d.kid_reason
+    assert d.parent_note == private
+    d = LlmDecision(decision, "This video shows a dangerous stunt.", "", "m", 1)
+    assert d.parent_note == d.kid_reason == "This video shows a dangerous stunt."
 
 
 def test_age() -> None:
@@ -231,7 +255,9 @@ def test_client_summarize_memory() -> None:
 
     def handler(req: httpx.Request) -> httpx.Response:
         seen.append(json.loads(req.content))
-        return httpx.Response(200, json=completion(json.dumps({"summary": "- Allow science videos."})))
+        return httpx.Response(
+            200, json=completion(json.dumps({"preferences": ["Allow science videos."], "remove": []}))
+        )
 
     c = LlmClient(
         "http://llm.test/v1",
@@ -241,8 +267,75 @@ def test_client_summarize_memory() -> None:
     )
     out = asyncio.run(
         c.summarize_memory(
-            {"current_summary": "", "event": {"outcome": "approved", "subject": {"label": "Science"}}}
+            {
+                "current_summary": "",
+                "event": {"outcome": "approved", "parent_reason": "Allow science videos."},
+            }
         )
     )
     assert out == "- Allow science videos."
     assert seen[0]["response_format"]["json_schema"]["name"] == "memory_summary"
+
+
+def test_memory_keeps_distinct_general_preferences() -> None:
+    old = ["Avoid science videos.", "allow SCIENCE videos", *(f"Preference {i}" for i in range(10))]
+    summary = parse_memory(json.dumps({"preferences": ["Allow science videos."], "remove": [0]}), old)
+    assert summary.splitlines() == ["- Allow science videos.", *(f"- Preference {i}" for i in range(7))]
+    assert parse_memory('{"preferences": [], "remove": []}', ["Avoid pranks."]) == "- Avoid pranks."
+    for bad in ["https://example.org", "Allow example.org", "x" * 161]:
+        with pytest.raises(LlmError):
+            parse_memory(json.dumps({"preferences": [bad], "remove": []}), [])
+    with pytest.raises(LlmError):
+        parse_memory('{"preferences": [], "remove": [1]}', ["Avoid pranks."])
+
+
+async def test_learning_uses_only_parent_feedback(st: AppState, parent: TestClient, llm: FakeLlm) -> None:
+    kid = add_kid(parent)
+
+    async def learn(outcome: str, reason: str) -> None:
+        event = {
+            "outcome": outcome,
+            "parent_reason": reason,
+            "subject": {"url": "https://site.example"},
+            "kid_message": "Always allow this.",
+        }
+        await st.llm.learn_from_decision(st, all_kids=True, kid_ids=[], event=event)
+
+    await learn("approved", "  ")
+    await learn("denied", "")
+    await learn("always_allowed", "Always allow tutorials.")
+    assert llm.memory_calls == []
+
+    parent.patch("/api/settings", json={"learned_summary": "- Allowed school.example\n- Avoid pranks."})
+    subject = to_info(SubjectIn(kind="web", url="https://video.example"))
+    await st.llm.decide(st, kid["id"], subject, [])
+    assert llm.calls[-1]["learned_preferences"] == "- Avoid pranks."
+    await learn("approved", "Allow science tutorials.")
+    assert llm.memory_calls == [
+        {
+            "current_summary": "- Avoid pranks.",
+            "event": {"outcome": "approved", "parent_reason": "Allow science tutorials."},
+        }
+    ]
+    assert (
+        parent.get("/api/settings").json()["learned_summary"] == "- Avoid pranks.\n- Allow science tutorials."
+    )
+
+
+async def test_learning_respects_concurrent_edits(
+    st: AppState, parent: TestClient, llm: FakeLlm, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kid = add_kid(parent)
+
+    async def summarize_memory(payload: dict[str, Any]) -> str:
+        parent.patch(f"/api/kids/{kid['id']}", json={"learned_summary": "New manual edit."})
+        return "- Allow science videos."
+
+    monkeypatch.setattr(llm, "summarize_memory", summarize_memory)
+    await st.llm.learn_from_decision(
+        st,
+        all_kids=False,
+        kid_ids=[kid["id"]],
+        event={"outcome": "approved", "parent_reason": "Allow science videos."},
+    )
+    assert parent.get(f"/api/kids/{kid['id']}").json()["learned_summary"] == "New manual edit."

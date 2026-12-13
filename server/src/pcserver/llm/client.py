@@ -12,6 +12,7 @@ from typing import Any
 from openai import AsyncOpenAI, BadRequestError
 
 from .prompt import (
+    CONCERNS,
     MEMORY_OUTPUT_SCHEMA,
     MEMORY_SYSTEM_PROMPT,
     OUTPUT_SCHEMA,
@@ -22,6 +23,28 @@ from .prompt import (
 log = logging.getLogger(__name__)
 
 
+def _clean(value: object) -> str:
+    return " ".join(value.split()) if isinstance(value, str) else ""
+
+
+def _vague(text: str) -> bool:
+    return len(text.split()) < 2 or text.casefold().rstrip(".!") in {
+        "ask a parent",
+        "ask your parents",
+        "access is blocked",
+        "blocked by ai",
+        "this is blocked",
+        "take a break",
+        "please think again",
+        "please try later",
+        "not now",
+        "try later",
+        "not allowed",
+        "access denied",
+        "think again",
+    }
+
+
 @dataclass
 class LlmDecision:
     decision: str
@@ -29,6 +52,22 @@ class LlmDecision:
     parent_note: str
     model: str
     latency_ms: int
+    concern: str = "none"
+
+    def __post_init__(self) -> None:
+        self.parent_note = _clean(self.parent_note)[:300]
+        if self.decision in ("allow", "allow_notify"):
+            self.kid_reason = ""
+            return
+        reason = _clean(self.kid_reason)
+        if _vague(reason) or len(reason.split()) < 3 or "?" in reason or len(reason) > 160:
+            # A parent note can contain private information. Never show it to the child.
+            reason = CONCERNS.get(
+                self.concern, "Guardian could not confirm that this activity fits your family's rules."
+            )
+        self.kid_reason = reason
+        if _vague(self.parent_note):
+            self.parent_note = reason
 
 
 class LlmError(Exception):
@@ -49,16 +88,39 @@ def parse_decision(text: str) -> dict[str, Any]:
     return data
 
 
-def parse_memory(text: str) -> str:
+def parse_memory(text: str, previous: list[str]) -> str:
     text = text.strip()
     m = re.search(r"\{.*\}", text, re.DOTALL)
     if not m:
         raise LlmError("no JSON in memory LLM output")
     data = json.loads(m.group(0))
-    summary = data.get("summary")
-    if not isinstance(summary, str):
-        raise LlmError("missing summary in memory LLM output")
-    return summary.strip()[:4000]
+    preferences = data.get("preferences")
+    remove = data.get("remove")
+    if not isinstance(preferences, list) or not isinstance(remove, list):
+        raise LlmError("missing preference changes in memory LLM output")
+    if not all(type(i) is int and 0 <= i < len(previous) for i in remove):
+        raise LlmError("invalid preference index")
+    additions = [_clean(p).lstrip("-• ") for p in preferences]
+    if any(not line or len(line) > 160 or SITE.search(line) for line in additions):
+        raise LlmError("invalid preference")
+    lines: dict[str, str] = {}
+    remaining = [line for i, line in enumerate(previous) if i not in remove]
+    for item in additions + remaining:
+        line = _clean(item).lstrip("-• ")
+        if not line:
+            continue
+        lines.setdefault(line.casefold().rstrip("."), f"- {line}")
+        if len(lines) == 8:
+            break
+    return "\n".join(lines.values())
+
+
+SITE = re.compile(r"https?://|\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b", re.I)
+
+
+def preferences_for_review(summary: str) -> str:
+    """Keep legacy lists of sites out of reviews until the next summary update."""
+    return "\n".join(line for line in summary.splitlines() if not SITE.search(line)).strip()
 
 
 class LlmClient:
@@ -90,22 +152,28 @@ class LlmClient:
         data = parse_decision(text)
         return LlmDecision(
             decision=data["decision"],
-            kid_reason=str(data.get("kid_reason") or "")[:160],
-            parent_note=str(data.get("parent_note") or "")[:300],
+            kid_reason=data.get("kid_reason", ""),
+            parent_note=data.get("parent_note", ""),
+            concern=_clean(data.get("concern")),
             model=self.model,
             latency_ms=int((time.monotonic() - t0) * 1000),
         )
 
     async def summarize_memory(self, payload: dict[str, Any]) -> str:
+        previous = [
+            line.strip().lstrip("-• ")
+            for line in preferences_for_review(payload["current_summary"]).splitlines()
+            if line.strip()
+        ]
         messages: list[Any] = [
             {"role": "system", "content": MEMORY_SYSTEM_PROMPT},
-            {"role": "user", "content": user_message(payload)},
+            {"role": "user", "content": user_message({"existing": previous, "event": payload["event"]})},
         ]
         extra: dict[str, Any] = {}
         if self.reasoning_effort:
             extra["reasoning_effort"] = self.reasoning_effort
         text = await self._complete(messages, extra, "memory_summary", MEMORY_OUTPUT_SCHEMA)
-        return parse_memory(text)
+        return parse_memory(text, previous)
 
     async def _complete(
         self, messages: list[Any], extra: dict[str, Any], schema_name: str, schema: dict[str, Any]

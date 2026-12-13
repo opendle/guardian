@@ -54,9 +54,7 @@ class FakeLlm:
             raise RuntimeError("LLM down")
         cur = str(payload.get("current_summary") or "").strip()
         ev = payload["event"]
-        line = f"- {ev['outcome']}: {ev['subject']['label']}"
-        if ev.get("parent_reason"):
-            line += f" ({ev['parent_reason']})"
+        line = f"- {ev['parent_reason']}"
         return f"{cur}\n{line}".strip()
 
 

@@ -202,4 +202,28 @@ def test_prompt(client: LlmClient, name: str, data: dict[str, Any], expected: se
     dt = time.monotonic() - t0
     print(f"\n[{name}] {d.decision} in {dt:.1f}s\n  kid: {d.kid_reason}\n  parent: {d.parent_note}")
     assert d.decision in expected
-    assert d.kid_reason and len(d.kid_reason) <= 160
+    assert len(d.parent_note) <= 300
+    if d.decision != "allow":
+        assert d.parent_note
+    if d.decision in {"allow", "allow_notify"}:
+        assert d.kid_reason == ""
+    else:
+        assert d.concern != "none"
+        assert d.kid_reason and len(d.kid_reason) <= 160 and "?" not in d.kid_reason
+
+
+def test_learn_preferences(client: LlmClient) -> None:
+    summary = asyncio.run(
+        client.summarize_memory(
+            {
+                "current_summary": "- Allowed video.example and school.example.\n- Avoid prank videos.",
+                "event": {
+                    "outcome": "approved",
+                    "parent_reason": "Coding tutorials are fine when they explain how a program works.",
+                },
+            }
+        )
+    )
+    assert ".example" not in summary
+    assert "prank" in summary.lower()
+    assert "tutorial" in summary.lower() or "coding" in summary.lower()

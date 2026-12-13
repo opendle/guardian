@@ -14,6 +14,7 @@ from ..push.usage import REQUEST_NOTIFICATIONS, recent_notifications, service_ke
 from ..rules import timeutil
 from ..rules.service import screen_seconds, subject_infos, subject_seconds
 from ..subjects import SubjectInfo
+from .client import preferences_for_review
 
 
 def age_on(birthdate: date | None, today: date) -> int | None:
@@ -100,8 +101,8 @@ def build_payload(
         "age": age_on(kid.birthdate, local.date()),
         "instructions": kid.instructions or "",
     }
-    if kid.learned_summary:
-        kid_info["learned_preferences"] = kid.learned_summary
+    if preferences := preferences_for_review(kid.learned_summary):
+        kid_info["learned_preferences"] = preferences
     notices = recent_notifications(db, kid.id, now)
     key = service_key(subject)
     service_notices = [notice for notice in notices if notice.service_key == key]
@@ -118,6 +119,6 @@ def build_payload(
             "requests_for_this_service": sum(n.kind in REQUEST_NOTIFICATIONS for n in service_notices),
         },
     }
-    if global_learned_summary:
-        out["learned_preferences"] = global_learned_summary
+    if preferences := preferences_for_review(global_learned_summary):
+        out["learned_preferences"] = preferences
     return out

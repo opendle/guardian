@@ -9,17 +9,17 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from starlette.concurrency import run_in_threadpool
 
 from ..api.common import publish_devices
 from ..db import session_scope
-from ..models import Device, Kid, LlmAnswer
+from ..models import Device, Kid, LlmAnswer, Settings
 from ..rules import timeutil
 from ..rules.service import get_settings, tz_of
 from ..security import sha256
 from ..subjects import SubjectInfo
-from .client import LlmDecision
+from .client import LlmDecision, preferences_for_review
 from .context import age_on, build_payload
 from .prompt import PROMPT_VERSION
 
@@ -248,16 +248,18 @@ class LlmService:
         kid_ids: list[str],
         event: dict[str, Any],
     ) -> None:
-        """Update the evolving AI memory summary for all kids (settings) or a subset of kids."""
+        """Learn from a parent's explanation. A temporary grant alone sets no precedent."""
         summarizer = getattr(self.client, "summarize_memory", None)
-        if not callable(summarizer):
+        reason = (event.get("parent_reason") or "").strip()
+        if not callable(summarizer) or not reason or event.get("outcome") == "always_allowed":
             return
+        feedback = {"outcome": event["outcome"], "parent_reason": reason}
         targets: list[tuple[str, str | None]] = [("global", None)] if all_kids else [(k, k) for k in kid_ids]
         for lock_key, target_kid_id in targets:
             lock = self._memory_locks.setdefault(lock_key, asyncio.Lock())
             async with lock:
                 try:
-                    await self._update_one_memory(st, summarizer, target_kid_id, event)
+                    await self._update_one_memory(st, summarizer, target_kid_id, feedback)
                 except Exception as e:
                     log.warning("LLM memory update failed (%s): %s", lock_key, type(e).__name__)
 
@@ -278,19 +280,22 @@ class LlmService:
         current = await run_in_threadpool(read_current)
         if current is None:
             return
-        updated = await summarizer({"current_summary": current, "event": event})
+        cleaned = preferences_for_review(current)
+        updated = await summarizer({"current_summary": cleaned, "event": event})
         if not isinstance(updated, str):
             return
-        updated = updated.strip()[:4000]
+        updated = updated.strip()
+        if updated == current or (cleaned and not updated):
+            return
 
         def write_summary() -> None:
             with session_scope(st.sessions) as db:
-                if target_kid_id is None:
-                    s = get_settings(db)
-                    s.learned_summary = updated
-                    return
-                kid = db.get(Kid, target_kid_id)
-                if kid is not None:
-                    kid.learned_summary = updated
+                # Keep any edits a parent made while the model was running.
+                table = Settings if target_kid_id is None else Kid
+                db.execute(
+                    update(table)
+                    .where(table.id == (target_kid_id or 1), table.learned_summary == current)
+                    .values(learned_summary=updated)
+                )
 
         await run_in_threadpool(write_summary)
