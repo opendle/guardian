@@ -18,9 +18,9 @@ Conventions: primary keys are UUID strings unless noted. Times are UTC (`*_at`).
 
 ## Kids and devices
 
-**kid**: `id`, `name`, `birthdate` (date), `instructions` (text, to the LLM), `learned_summary` (text, evolving AI summary from request decisions for this kid), `color` (UI accent), `created_at`. Age is computed from `birthdate`; the birthdate never goes to the LLM.
+**kid**: `id`, `name`, `birthdate` (date), `instructions` (text, to the LLM), `learned_summary` (up to eight preferences from parent comments for this kid), `focus_until?` (UTC end of the group block), `focus_group_ids` (JSON list of selected groups), `focus_suspended_grants` (JSON list of earlier grant IDs that cannot override the group block), `color` (UI accent), `created_at`. Age is computed from `birthdate`; the birthdate never goes to the LLM.
 
-**device**: `id`, `kid_id`, `name`, `platform` (`macos`), `token_hash?` (unique), `pairing_code_hash?`, `pairing_expires_at?`, `paired_at?`, `revoked_at?`, `client_version?`, `os_version?`, `hardware_model?`, `extension_version?`, `session_id?` (current app session), `boot_time?`, `last_seen_at?`, `last_state` (JSON, last heartbeat state), `unlocked_until?` (parent unlock code), `created_at`. A new pairing code replaces the old one; pairing sets `token_hash` and clears the code.
+**device**: `id`, `kid_id`, `name`, `platform` (`macos|ipados`), `token_hash?` (unique), `pairing_code_hash?`, `pairing_expires_at?`, `paired_at?`, `revoked_at?`, `client_version?`, `os_version?`, `hardware_model?`, `extension_version?`, `session_id?` (current app session), `boot_time?`, `last_seen_at?`, `last_state` (JSON, last heartbeat state), `unlocked_until?` (UTC end of a full unlock), `created_at`. A new pairing code replaces the old one; pairing sets `token_hash` and clears the code.
 
 **unlock_code**: `id`, `kid_id`, `code_hash` (6 digits, not unique over time), `minutes`, `created_by_adult_id?`, `created_at`, `expires_at` (10 min), `used_at?`, `used_device_id?`. Deleted after the retention period.
 
@@ -32,7 +32,7 @@ Conventions: primary keys are UUID strings unless noted. Times are UTC (`*_at`).
 
 **group**: `id`, `name` (unique), `color`, `seed_key?` (stable key of a seeded group), `created_at`.
 
-**matcher**: `id`, `group_id`, `kind` (`app|domain|url_prefix|url_pattern|youtube_channel|browser|process`), `value` (`*` for `browser`; lowercase executable name for `process`), `label?` (display name, for example the channel name). Unique (`group_id`, `kind`, `value`).
+**matcher**: `id`, `group_id`, `kind` (`app|domain|url_prefix|url_pattern|youtube_channel|browser|process|all`), `value` (`*` for `browser`; lowercase executable name for `process`), `label?` (display name, for example the channel name). Unique (`group_id`, `kind`, `value`).
 
 **ignored_item**: `kind`, `value` (PK together, same values as a matcher), `label?`, `ignored_at`. Hidden from the "Not in any group" list. Adding the same matcher to a group deletes the row.
 
@@ -44,7 +44,7 @@ Conventions: primary keys are UUID strings unless noted. Times are UTC (`*_at`).
 
 **usage_limit**: `id`, `policy_id`, `period` (`day|week|month`), `challenge_after_minutes?`, `block_after_minutes?` (at least one set).
 
-**grant**: `id`, `kid_id`, `scope_kind` (`subject|app|domain|youtube_channel|group`), `scope_value` (subject key, bundle ID, domain, channel ID or group ID), `label`, `starts_at`, `ends_at`, `created_by_adult_id`, `access_request_id?`.
+**grant**: `id`, `kid_id`, `scope_kind` (`subject|app|domain|youtube_channel|group|unlock`), `scope_value` (subject key, bundle ID, domain, channel ID, group ID or device ID), `label`, `starts_at`, `ends_at`, `created_by_adult_id`, `access_request_id?`.
 
 **settings** (single row, `id = 1`):
 
@@ -52,12 +52,13 @@ Conventions: primary keys are UUID strings unless noted. Times are UTC (`*_at`).
 |---|---|
 | `timezone` | `TZ` env or `UTC` |
 | `global_instructions` | empty |
-| `learned_summary` | empty (evolving AI summary from request decisions for all kids) |
+| `learned_summary` | empty (up to eight preferences from parent comments for all kids) |
 | `default_app_action` | `allow` |
 | `default_web_action` | `allow` |
 | `offline_default_action` | `challenge` |
 | `llm_wait_seconds` | 8 |
-| `silent_after_minutes` | 5 |
+| `cache_minutes` | 60 (5 to 1440) |
+| `silent_after_minutes` | 20 |
 | `extension_missing_seconds` | 20 |
 | `idle_seconds` | 120 |
 | `notify_challenge_continue` | true |

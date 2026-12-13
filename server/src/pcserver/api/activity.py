@@ -10,7 +10,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, defer, joinedload
 
 from ..auth.sessions import current_adult
 from ..clock import fmt_ts, parse_ts
@@ -109,6 +109,8 @@ class DecisionEntry(BaseModel):
 
 
 class ChallengeEntry(BaseModel):
+    check_id: str | None = None
+    parent_note: str | None = None
     type: Literal["challenge"] = "challenge"
     id: str
     at: str
@@ -121,6 +123,7 @@ class ChallengeEntry(BaseModel):
 
 
 class RequestEntry(BaseModel):
+    check_id: str | None = None
     type: Literal["request"] = "request"
     id: str
     at: str
@@ -180,6 +183,7 @@ def merge_segments(segs: list[Segment], a: datetime, b: datetime) -> list[_Run]:
         last = runs[-1] if runs else None
         if (
             last
+            and last.first.device_id == s.device_id
             and last.subject_id == s.subject_id
             and last.first.background == s.background
             and last.window_title == s.window_title
@@ -208,8 +212,8 @@ def build_timeline(
 
     checks = db.scalars(
         select(Check)
-        .options(joinedload(Check.subject))
-        .where(Check.kid_id == kid_id, Check.created_at >= a - timedelta(minutes=15), Check.created_at < b)
+        .options(joinedload(Check.subject), defer(Check.trace))
+        .where(Check.kid_id == kid_id, Check.created_at >= a - timedelta(days=1), Check.created_at < b)
         .order_by(Check.created_at)
     ).all()
     by_subject: dict[str, list[Check]] = defaultdict(list)
@@ -238,7 +242,11 @@ def build_timeline(
                 continue
             last_check = None
             for c in by_subject.get(run.subject_id, ()):
-                if c.created_at <= run.end:
+                if (
+                    c.device_id == run.first.device_id
+                    and c.created_at <= run.end
+                    and c.created_at + timedelta(seconds=c.ttl_seconds) >= run.start
+                ):
                     last_check = c
             entries.append(
                 ActivityEntry(
@@ -257,14 +265,96 @@ def build_timeline(
                 )
             )
 
-    if "decision" in want:
-        last: dict[tuple[str, str], DecisionEntry] = {}
-        for c in checks:
-            if c.decision == "allow" or c.created_at < a:
+    answered: set[str] = set()
+    if "challenge" in want:
+        by_id = {c.id: c for c in checks}
+        last_cr: dict[tuple[str, str, str, str | None], ChallengeEntry] = {}
+        for cr in db.scalars(
+            select(ChallengeResponse)
+            .options(joinedload(ChallengeResponse.subject))
+            .where(ChallengeResponse.kid_id == kid_id, ChallengeResponse.at >= a, ChallengeResponse.at < b)
+            .order_by(ChallengeResponse.at)
+        ):
+            check = by_id.get(cr.check_id or "")
+            if check and (
+                check.device_id != cr.device_id
+                or check.subject_id != cr.subject_id
+                or check.decision != "challenge"
+            ):
+                check = None
+            if check:
+                answered.add(check.id)
+            k = (cr.subject_id, cr.device_id, cr.choice, check.reason if check else None)
+            prev_cr = last_cr.get(k)
+            if prev_cr and cr.at - parse_ts(prev_cr.last_at) <= DECISION_COLLAPSE:
+                prev_cr.count += 1
+                prev_cr.last_at = fmt_ts(cr.at)
                 continue
-            k = (c.subject_id, c.decision)
-            prev = last.get(k)
-            if prev and c.created_at - parse_ts(prev.last_at) <= DECISION_COLLAPSE:
+            ce = ChallengeEntry(
+                id=cr.id,
+                at=fmt_ts(cr.at),
+                last_at=fmt_ts(cr.at),
+                count=1,
+                device_id=cr.device_id,
+                subject=ctx.subject(cr.subject),
+                choice=cr.choice,  # type: ignore[arg-type]
+                reason=check.reason if check else None,
+                parent_note=check.parent_note if check else None,
+                check_id=check.id if check else None,
+            )
+            last_cr[k] = ce
+            entries.append(ce)
+
+    if "request" in want:
+        for r in db.scalars(
+            select(AccessRequest)
+            .options(joinedload(AccessRequest.subject))
+            .where(
+                AccessRequest.kid_id == kid_id, AccessRequest.created_at >= a, AccessRequest.created_at < b
+            )
+        ):
+            if r.check_id:
+                answered.add(r.check_id)
+            g = db.get(Grant, r.grant_id) if r.grant_id else None
+            perm = r.permanent_action if r.permanent_action in ("allow", "block") else None
+            entries.append(
+                RequestEntry(
+                    check_id=r.check_id,
+                    id=r.id,
+                    at=fmt_ts(r.created_at),
+                    device_id=r.device_id,
+                    subject=ctx.subject(r.subject),
+                    message=r.message,
+                    status=r.status,  # type: ignore[arg-type]
+                    resolved_at=ts(r.resolved_at),
+                    resolution_reason=r.resolution_reason,
+                    permanent_action=perm,  # type: ignore[arg-type]
+                    grant=grant_out(g) if g else None,
+                )
+            )
+
+    if "decision" in want:
+        # A recheck can issue a new ID while the same prompt stays on screen.
+        last: dict[tuple[str, str | None], DecisionEntry] = {}
+        for c in checks:
+            if c.created_at < a:
+                continue
+            dk = (c.subject_id, c.device_id)
+            prev = last.get(dk)
+            same = (
+                prev is not None
+                and prev.decision == c.decision
+                and prev.source == c.source
+                and prev.reason == c.reason
+                and prev.parent_note == c.parent_note
+                and c.created_at - parse_ts(prev.last_at) <= DECISION_COLLAPSE
+            )
+            if c.decision == "allow" or c.id in answered:
+                if same and prev:
+                    entries.remove(prev)
+                last.pop(dk, None)
+                continue
+            if same and prev:
                 prev.count += 1
                 prev.last_at = fmt_ts(c.created_at)
                 continue
@@ -280,61 +370,8 @@ def build_timeline(
                 reason=c.reason,
                 parent_note=c.parent_note,
             )
-            last[k] = e
+            last[dk] = e
             entries.append(e)
-
-    if "challenge" in want:
-        check_reason = {c.id: c.reason for c in checks}
-        last_cr: dict[tuple[str, str], ChallengeEntry] = {}
-        for cr in db.scalars(
-            select(ChallengeResponse)
-            .options(joinedload(ChallengeResponse.subject))
-            .where(ChallengeResponse.kid_id == kid_id, ChallengeResponse.at >= a, ChallengeResponse.at < b)
-            .order_by(ChallengeResponse.at)
-        ):
-            k = (cr.subject_id, cr.choice)
-            prev_cr = last_cr.get(k)
-            if prev_cr and cr.at - parse_ts(prev_cr.last_at) <= DECISION_COLLAPSE:
-                prev_cr.count += 1
-                prev_cr.last_at = fmt_ts(cr.at)
-                continue
-            ce = ChallengeEntry(
-                id=cr.id,
-                at=fmt_ts(cr.at),
-                last_at=fmt_ts(cr.at),
-                count=1,
-                device_id=cr.device_id,
-                subject=ctx.subject(cr.subject),
-                choice=cr.choice,  # type: ignore[arg-type]
-                reason=check_reason.get(cr.check_id or ""),
-            )
-            last_cr[k] = ce
-            entries.append(ce)
-
-    if "request" in want:
-        for r in db.scalars(
-            select(AccessRequest)
-            .options(joinedload(AccessRequest.subject))
-            .where(
-                AccessRequest.kid_id == kid_id, AccessRequest.created_at >= a, AccessRequest.created_at < b
-            )
-        ):
-            g = db.get(Grant, r.grant_id) if r.grant_id else None
-            perm = r.permanent_action if r.permanent_action in ("allow", "block") else None
-            entries.append(
-                RequestEntry(
-                    id=r.id,
-                    at=fmt_ts(r.created_at),
-                    device_id=r.device_id,
-                    subject=ctx.subject(r.subject),
-                    message=r.message,
-                    status=r.status,  # type: ignore[arg-type]
-                    resolved_at=ts(r.resolved_at),
-                    resolution_reason=r.resolution_reason,
-                    permanent_action=perm,  # type: ignore[arg-type]
-                    grant=grant_out(g) if g else None,
-                )
-            )
 
     if "device" in want:
         rows = db.execute(
@@ -540,6 +577,7 @@ class UnknownItem(BaseModel):
     )
     kid_ids: list[str]
     last_seen_at: str
+    example_url: str | None = None
     example: str | None = Field(description="A title or URL seen for this item")
 
 
@@ -632,6 +670,7 @@ def unknown(
                 it["last"] = max(it["last"], row.last_seen_at)
                 if m.kind != "app" and secs > it["best"]:
                     it["best"] = secs
+                    it["example_url"] = row.url
                     it["example"] = (row.title or row.url or "").removesuffix(" - YouTube") or None
     out = [
         UnknownItem(
@@ -641,6 +680,7 @@ def unknown(
             kid_ids=sorted(v["kids"]),
             last_seen_at=fmt_ts(v["last"]),
             example=v["example"],
+            example_url=v.get("example_url"),
         )
         for v in items.values()
         if v["seconds"] >= 1

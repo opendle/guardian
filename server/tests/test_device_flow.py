@@ -91,6 +91,10 @@ def test_silent_alert_and_recovery(
     clock.advance(minutes=4)
     tick(st)
     assert device(parent, did)["status"] == "online"
+    clock.advance(minutes=15)
+    tick(st)
+    assert device(parent, did)["open_alerts"] == []
+    assert not pushes
     clock.advance(minutes=2)
     tick(st)
     tick(st)
@@ -171,7 +175,7 @@ def test_access_request_flow(
     assert resolved[-1]["grant"]["scope"]["value"] == "com.apple.Safari"
 
     r = parent.post("/api/device/v1/check", json={"subject": SAFARI}, headers=bearer(tok)).json()
-    assert (r["decision"], r["source"], r["ttl_seconds"]) == ("allow", "grant", 900)
+    assert (r["decision"], r["source"], r["ttl_seconds"]) == ("allow", "grant", 1200)
     clock.advance(minutes=19)
     r = parent.post("/api/device/v1/check", json={"subject": SAFARI}, headers=bearer(tok)).json()
     assert (r["decision"], r["ttl_seconds"]) == ("allow", 60)
@@ -431,7 +435,7 @@ def test_llm_cache_until_midnight_and_instructions(parent: TestClient, clock: Fr
     parent.patch("/api/settings", json={"global_instructions": "Be strict."})
     check()
     assert llm.calls[-1]["global_instructions"] == "Be strict."
-    # 18:04 UTC: cache ends at midnight UTC, TTL stays at 900 until 23:45.
+    # The daily review expires at local midnight.
     clock.set(clock.now().replace(hour=23, minute=58, second=0, microsecond=0))
     assert check()["ttl_seconds"] == 120
     clock.advance(minutes=2)
@@ -525,7 +529,7 @@ def test_late_sleep_event_closes_silent_alert(
     kid = add_kid(parent)
     did, tok = pair_device(parent, kid["id"])
     lid_closed = clock.now() + timedelta(seconds=30)
-    clock.advance(minutes=6)
+    clock.advance(minutes=21)
     tick(st)
     assert device(parent, did)["status"] == "silent"
     # Wake: the queued sleep event arrives with its real time.
@@ -608,7 +612,7 @@ def test_llm_allow_notify_and_block_ask(
         "meta": {"site": "youtube"},
     }
     r1 = parent.post("/api/device/v1/check", json={"subject": vid1}, headers=bearer(tok)).json()
-    assert (r1["decision"], r1["source"], r1["reason"]) == ("allow", "llm", "Fine for now.")
+    assert (r1["decision"], r1["source"], r1["reason"]) == ("allow", "llm", None)
     assert "request_id" not in r1
     notices = [p for p in pushes if p["type"] == "llm_notice"]
     assert len(notices) == 1

@@ -21,7 +21,8 @@ LIFECYCLE = ("started", "stopping", "sleep", "wake")
 # Asleep this long without contact: open a `silent` alert without push (the app may be blocked from the network).
 ASLEEP_SILENT_HOURS = 24
 # A `sleep` this soon after the last contact explains a `silent` alert (sleep was sent late).
-SLEEP_EXPLAINS_SILENT = timedelta(seconds=90)
+SLEEP_EXPLAINS_SILENT = timedelta(minutes=5)
+SILENT_REPEAT = timedelta(hours=4)
 
 
 def open_alert(db: Session, device: Device, kind: str) -> Alert | None:
@@ -106,7 +107,15 @@ def apply_event(db: Session, device: Device, ev: DeviceEvent) -> list[Alert]:
             close_alert(db, device, kind, ev.at)
         out.append(event_alert(db, device, "unpaired", ev.at, {}))
     elif ev.type == "relocked" and device.unlocked_until is not None and device.unlocked_until > ev.at:
-        device.unlocked_until = ev.at
+        # A queued relock from an earlier session can arrive after a new parent unlock.
+        latest = db.scalar(
+            select(DeviceEvent.at)
+            .where(DeviceEvent.device_id == device.id, DeviceEvent.type == "unlocked")
+            .order_by(DeviceEvent.at.desc())
+            .limit(1)
+        )
+        if latest is None or ev.at >= latest:
+            device.unlocked_until = None
     return out
 
 
@@ -158,7 +167,18 @@ def notify_alerts(st: AppState, db: Session, alerts: list[Alert]) -> list[PushPa
                 "closed_at": fmt_ts(a.closed_at) if a.closed_at else None,
             },
         )
-        if settings.notify_device_alerts and a.notified_at is None:
+        if settings.notify_device_alerts and a.notified_at is None and "asleep_since" not in a.data:
+            if a.kind == "silent" and db.scalar(
+                select(Alert.id)
+                .where(
+                    Alert.device_id == device.id,
+                    Alert.kind == "silent",
+                    Alert.notified_at > now - SILENT_REPEAT,
+                    Alert.id != a.id,
+                )
+                .limit(1)
+            ):
+                continue
             a.notified_at = now
             out.append(alert_payload(a, device, kid))
     return out
@@ -221,6 +241,8 @@ def device_state(
         if caps.heartbeat_liveness and open_alert(db, d, "silent") is not None:
             return "silent", since
         return "asleep", since
+    if not caps.heartbeat_liveness:
+        silent_after_minutes = min(silent_after_minutes, 5)
     if seen is not None and now - seen <= timedelta(minutes=silent_after_minutes):
         return "online", None
     if not caps.heartbeat_liveness:
@@ -263,7 +285,6 @@ def check_silent(st: AppState, db: Session) -> list[PushPayload]:
                     {"asleep_since": fmt_ts(since), "last_seen_at": fmt_ts(d.last_seen_at)},
                 )
                 if a:
-                    a.notified_at = now  # low priority: live event and device status, no push
                     new.append(a)
             continue
         a = raise_alert(

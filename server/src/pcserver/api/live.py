@@ -92,7 +92,12 @@ def kid_live(st: AppState, db: Session, kid: Kid) -> KidLive:
     ]
     if current is not None:
         for e in entries:
-            if getattr(e, "type", "") == "activity" and e.open and e.subject.key == current.subject.key:
+            if (
+                getattr(e, "type", "") == "activity"
+                and e.open
+                and e.device_id == current.device_id
+                and e.subject.key == current.subject.key
+            ):
                 current.since = e.started_at
                 current.seconds = e.seconds
                 break
@@ -112,16 +117,21 @@ def kid_live(st: AppState, db: Session, kid: Kid) -> KidLive:
 
 def fold_events(entries: list[Any]) -> list[Any]:
     """Drop decisions and challenges made during a shown visit of the same subject: its row carries the mark."""
-    runs: dict[str, list[tuple[datetime, datetime]]] = {}
+    runs: dict[tuple[str, str], list[tuple[datetime, datetime]]] = {}
     for e in entries:
         if e.type == "activity":
-            runs.setdefault(e.subject.key, []).append((parse_ts(e.started_at), parse_ts(e.ended_at)))
+            runs.setdefault((e.device_id, e.subject.key), []).append(
+                (parse_ts(e.started_at), parse_ts(e.ended_at))
+            )
 
     def folded(e: Any) -> bool:
         if e.type not in ("decision", "challenge"):
             return False
         first, last = parse_ts(e.at), parse_ts(getattr(e, "last_at", e.at))
-        return any(a - FOLD_SLACK <= first and last <= b + FOLD_SLACK for a, b in runs.get(e.subject.key, ()))
+        return any(
+            a - FOLD_SLACK <= first and last <= b + FOLD_SLACK
+            for a, b in runs.get((e.device_id, e.subject.key), ())
+        )
 
     return [e for e in entries if not folded(e)]
 

@@ -12,12 +12,12 @@ from starlette.concurrency import run_in_threadpool
 
 from ..clock import fmt_ts
 from ..db import session_scope
-from ..models import AccessRequest, Check, Device, Kid, new_id
+from ..models import AccessRequest, ChallengeResponse, Check, Device, Kid, new_id
 from ..push.notify import PushPayload, access_request_payload, llm_notice_payload, send
 from ..push.usage import record_usage_notification
 from ..subjects import SubjectInfo, upsert_subject
-from .engine import Evaluation, evaluate
-from .service import UsageCalculator, active_grants, load_rules
+from .engine import Evaluation, FocusSpec, evaluate
+from .service import UsageCalculator, active_grants, get_settings, load_rules
 
 if TYPE_CHECKING:
     from ..state import AppState
@@ -61,6 +61,18 @@ def _rules(st: AppState, db: Any) -> Any:
     return rules
 
 
+def _same_challenge(previous: Check, current: CheckResult) -> bool:
+    def identity(trace: dict[str, Any]) -> tuple[Any, ...]:
+        rules = sorted(
+            (a["kind"], a["rule_id"]) for a in trace.get("actions", []) if a["action"] == "challenge"
+        )
+        return trace.get("title_key"), rules
+
+    if previous.source != current.source or identity(previous.trace) != identity(current.trace):
+        return False
+    return current.source == "rule" or previous.reason == current.reason
+
+
 async def run_check(
     st: AppState, kid_id: str, device_id: str | None, subject: SubjectInfo, log: bool = True
 ) -> CheckResult:
@@ -70,8 +82,24 @@ async def run_check(
         now = st.clock.now()
         with session_scope(st.sessions) as db:
             rules = _rules(st, db)
+            kid = db.get(Kid, kid_id)
+            device = db.get(Device, device_id) if device_id else None
+            focus = (
+                FocusSpec(
+                    frozenset(kid.focus_group_ids), kid.focus_until, frozenset(kid.focus_suspended_grants)
+                )
+                if kid and kid.focus_until
+                else None
+            )
             return evaluate(
-                rules, kid_id, subject, now, UsageCalculator(db, kid_id), active_grants(db, kid_id, now)
+                rules,
+                kid_id,
+                subject,
+                now,
+                UsageCalculator(db, kid_id),
+                active_grants(db, kid_id, now),
+                focus,
+                device.unlocked_until if device else None,
             )
 
     ev = await run_in_threadpool(evaluate_sync)
@@ -79,6 +107,7 @@ async def run_check(
     parent_note: str | None = None
     pending = False
     llm_review: str | None = None
+    bounds: list[tuple[str, float]] = []
     if ev.needs_llm:
         from ..llm.service import LlmFailed, LlmUnavailable
 
@@ -90,14 +119,33 @@ async def run_check(
         except LlmFailed:
             llm = None
             trace["llm"] = {"status": "failed"}
-        if llm is None:
+        # A parent can unlock a device or change a rule while a review runs.
+        if llm is None or not llm.cache_hit:
+            ev = await run_in_threadpool(evaluate_sync)
+            trace = {**trace, **ev.trace()}
+        if not ev.needs_llm:
+            trace = ev.trace()
+            out = ev.outcome()
+            decision, source, reason, ttl = out.decision, out.source, out.reason, out.ttl_seconds
+        elif llm is None:
             if "llm" not in trace:
                 trace["llm"] = {"status": "pending"}
                 pending = True
                 # Keep access transparent while the LLM finishes; invalidate_cache triggers a re-check.
-                decision, source, reason, ttl = "allow", "default", None, PENDING_TTL
+                out = ev.outcome(("allow", None), [("pending", PENDING_TTL)])
+                decision, source, reason, ttl = (
+                    out.decision,
+                    "default" if out.decision == "allow" else out.source,
+                    out.reason,
+                    out.ttl_seconds,
+                )
             else:
-                decision, source, reason, ttl = "challenge", "default", None, PENDING_TTL
+                decision, source, reason, ttl = (
+                    "challenge",
+                    "default",
+                    "Guardian could not check this content.",
+                    min(ev.ttl(), PENDING_TTL),
+                )
         else:
             now = st.clock.now()
             bounds = [("llm_cache", (llm.expires_at - now).total_seconds())]
@@ -106,7 +154,8 @@ async def run_check(
             enforced = _enforce_decision(llm.decision)
             out = ev.outcome((enforced, llm.kid_reason), bounds)
             decision, source, reason, ttl = out.decision, out.source, out.reason, out.ttl_seconds
-            parent_note = llm.parent_note.strip() or None
+            if source == "llm":
+                parent_note = llm.parent_note.strip() or None
             llm_review = llm.decision
             trace["llm"] = {
                 "status": "cache_hit" if llm.cache_hit else "answered",
@@ -120,17 +169,62 @@ async def run_check(
         out = ev.outcome()
         decision, source, reason, ttl = out.decision, out.source, out.reason, out.ttl_seconds
 
+    if decision == "allow":
+        reason = None
+    elif not reason or not reason.strip():
+        reason = (
+            "Your parent requires permission for this content."
+            if decision == "block"
+            else "Your parent asks you to pause before you open this content."
+        )
+    if decision == "challenge":
+        from ..llm.service import title_key
+
+        trace["title_key"] = title_key(subject)
+        trace["continue_seconds"] = ev.ttl([bound for bound in bounds if bound[0] == "llm_cache"])
     result = CheckResult(None, subject.key, decision, source, reason, ttl, pending, parent_note, trace)
     if not log:
         return result
 
     def store() -> tuple[str, str | None, str | None, list[PushPayload]]:
+        nonlocal decision, reason, ttl
         now = st.clock.now()
         pushes: list[PushPayload] = []
         req_id: str | None = None
         req_exp: str | None = None
         with session_scope(st.sessions) as db:
             srow = upsert_subject(db, subject, now)
+            if decision == "challenge" and device_id:
+                previous = db.scalar(
+                    select(Check)
+                    .join(ChallengeResponse, ChallengeResponse.check_id == Check.id)
+                    .where(
+                        ChallengeResponse.kid_id == kid_id,
+                        ChallengeResponse.device_id == device_id,
+                        ChallengeResponse.subject_id == srow.id,
+                        ChallengeResponse.choice == "continue",
+                        ChallengeResponse.at > now - timedelta(days=1),
+                        Check.subject_id == srow.id,
+                        Check.device_id == device_id,
+                        Check.kid_id == kid_id,
+                        Check.decision == "challenge",
+                        Check.created_at > now - timedelta(days=1),
+                        Check.trace["title_key"].as_string() == trace["title_key"],
+                    )
+                    .order_by(ChallengeResponse.at.desc())
+                    .limit(1)
+                )
+                if previous and _same_challenge(previous, result):
+                    seconds = min(
+                        previous.trace.get("continue_seconds", previous.ttl_seconds),
+                        get_settings(db).cache_minutes * 60,
+                    )
+                    remaining = int((previous.created_at + timedelta(seconds=seconds) - now).total_seconds())
+                    if remaining >= 5:
+                        trace["continued_check_id"] = previous.id
+                        result.decision = decision = "allow"
+                        result.reason = reason = None
+                        result.ttl_seconds = ttl = min(ttl, remaining)
             c = Check(
                 device_id=device_id,
                 kid_id=kid_id,
@@ -189,7 +283,7 @@ async def run_check(
                             device_id=device_id,
                             subject_id=srow.id,
                             check_id=c.id,
-                            message=parent_note,
+                            message=None,
                             status="pending",
                             created_at=now,
                             expires_at=now + BLOCK_ASK_TTL,
@@ -198,8 +292,10 @@ async def run_check(
                         db.flush()
                         req_id = req.id
                         req_exp = fmt_ts(req.expires_at)
-                        pushes.append(access_request_payload(req, kid, db.get(Device, device_id)))
-            if decision != "allow" or source == "llm":
+                        pushes.append(
+                            access_request_payload(req, kid, db.get(Device, device_id), parent_note)
+                        )
+            if decision != "allow" or (source == "llm" and "continued_check_id" not in trace):
                 st.hub.publish(
                     "parents",
                     "decision",

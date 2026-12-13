@@ -262,8 +262,15 @@ def update_group(
     return group_out(_load_group(db, group_id))
 
 
+def _require_unused_group(st: AppState, db: Session, group_id: str) -> None:
+    for kid in db.scalars(select(Kid).where(Kid.focus_until > st.clock.now())):
+        if group_id in kid.focus_group_ids:
+            raise bad_request(f"Remove this group from the active block for {kid.name} first.")
+
+
 @router.delete("/groups/{group_id}", status_code=204, response_class=Response, tags=["rules"])
 def delete_group(group_id: str, st: AppState = Depends(get_state), db: Session = Depends(get_db)) -> Response:
+    _require_unused_group(st, db, group_id)
     db.delete(_load_group(db, group_id))
     _commit(st, db)
     return Response(status_code=204)
@@ -284,6 +291,8 @@ def add_matcher(
 ) -> MatcherOut:
     _load_group(db, group_id)
     m = _clean_matcher(body)
+    if m.kind == "all":
+        _require_unused_group(st, db, group_id)
     db.execute(delete(IgnoredItem).where(IgnoredItem.kind == m.kind, IgnoredItem.value == m.value))
     row = Matcher(group_id=group_id, kind=m.kind, value=m.value, label=m.label)
     db.add(row)
@@ -304,6 +313,8 @@ def update_matcher(
     if row is None:
         raise not_found()
     m = _clean_matcher(body)
+    if m.kind == "all":
+        _require_unused_group(st, db, row.group_id)
     row.kind, row.value, row.label = m.kind, m.value, m.label
     _commit(st, db, "This matcher is already in the group.")
     return matcher_out(row)
@@ -410,6 +421,7 @@ class SettingsOut(BaseModel):
     default_web_action: Action
     offline_default_action: Decision
     llm_wait_seconds: int
+    cache_minutes: int
     silent_after_minutes: int
     extension_missing_seconds: int
     idle_seconds: int
@@ -428,6 +440,7 @@ class SettingsPatch(BaseModel):
     default_web_action: Action | None = None
     offline_default_action: Decision | None = None
     llm_wait_seconds: int | None = Field(default=None, ge=1, le=11)
+    cache_minutes: int | None = Field(default=None, ge=5, le=1440)
     silent_after_minutes: int | None = Field(default=None, ge=2, le=1440)
     extension_missing_seconds: int | None = Field(default=None, ge=5, le=600)
     idle_seconds: int | None = Field(default=None, ge=30, le=3600)
@@ -455,6 +468,7 @@ def settings_out(st: AppState, db: Session) -> SettingsOut:
         default_web_action=s.default_web_action,  # type: ignore[arg-type]
         offline_default_action=s.offline_default_action,  # type: ignore[arg-type]
         llm_wait_seconds=s.llm_wait_seconds,
+        cache_minutes=s.cache_minutes,
         silent_after_minutes=s.silent_after_minutes,
         extension_missing_seconds=s.extension_missing_seconds,
         idle_seconds=s.idle_seconds,
@@ -466,8 +480,14 @@ def settings_out(st: AppState, db: Session) -> SettingsOut:
     )
 
 
-DEVICE_CONFIG_FIELDS = {"offline_default_action", "idle_seconds", "extension_missing_seconds"}
+DEVICE_CONFIG_FIELDS = {
+    "cache_minutes",
+    "offline_default_action",
+    "idle_seconds",
+    "extension_missing_seconds",
+}
 RULE_FIELDS = {
+    "cache_minutes",
     "timezone",
     "default_app_action",
     "default_web_action",

@@ -7,7 +7,7 @@ from datetime import date, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from ..clock import fmt_ts
@@ -149,7 +149,13 @@ def _str(v: object) -> str | None:
 # Kids
 
 
+class FocusOut(BaseModel):
+    group_ids: list[str]
+    ends_at: str
+
+
 class KidOut(BaseModel):
+    focus: FocusOut | None = None
     id: str
     name: str
     birthdate: date | None
@@ -161,8 +167,12 @@ class KidOut(BaseModel):
 
 
 def kid_out(st: AppState, db: Session, k: Kid) -> KidOut:
-    today = st.clock.now().astimezone(tz_of(db)).date()
+    now = st.clock.now()
+    today = now.astimezone(tz_of(db)).date()
     return KidOut(
+        focus=FocusOut(group_ids=k.focus_group_ids, ends_at=fmt_ts(k.focus_until))
+        if k.focus_until and k.focus_until > now
+        else None,
         id=k.id,
         name=k.name,
         birthdate=k.birthdate,
@@ -211,7 +221,7 @@ class DeviceOut(BaseModel):
     last_seen_at: str | None
     pairing_expires_at: str | None
     screen: Literal["active", "locked", "asleep"] | None
-    unlocked_until: str | None = Field(description="A parent unlock code turned off protection until then")
+    unlocked_until: str | None = Field(description="Protection is off until this time")
     open_alerts: list[AlertOut]
 
 
@@ -272,6 +282,29 @@ def publish_device(st: AppState, device_id: str, event: str, data: dict[str, Any
 def publish_devices(st: AppState, device_ids: Iterable[str], event: str, data: dict[str, Any]) -> None:
     for did in device_ids:
         publish_device(st, did, event, data)
+
+
+def end_unlocks(db: Session, devices: list[Device], now: datetime) -> None:
+    for device in devices:
+        if device.unlocked_until and device.unlocked_until > now:
+            device.unlocked_until = None
+    db.execute(
+        update(Grant)
+        .where(
+            Grant.scope_kind == "unlock",
+            Grant.scope_value.in_([d.id for d in devices]),
+            Grant.ends_at > now,
+        )
+        .values(ends_at=now)
+    )
+
+
+def commit_controls(st: AppState, db: Session, device_ids: list[str]) -> None:
+    settings = get_settings(db)
+    settings.config_version += 1
+    db.commit()
+    publish_devices(st, device_ids, "config_changed", {"config_version": settings.config_version})
+    publish_devices(st, device_ids, "invalidate_cache", {"all": True})
 
 
 def rules_changed(st: AppState, db: Session) -> None:

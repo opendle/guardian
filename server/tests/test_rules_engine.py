@@ -119,7 +119,7 @@ CASES = [
         "allow",
         "default",
         None,
-        900,
+        3600,
     ),
     Case(
         "no group, web default llm needs llm",
@@ -158,7 +158,7 @@ CASES = [
         "block",
         "rule",
         "Other browsers: blocked.",
-        900,
+        3600,
     ),
     Case(
         "evening block inside window",
@@ -168,7 +168,7 @@ CASES = [
         "block",
         "rule",
         "Games: blocked until 00:00.",
-        900,
+        3600,
     ),
     Case(
         "evening block TTL before window",
@@ -264,7 +264,7 @@ CASES = [
         local("2026-12-07 18:00"),
         "challenge",
         "rule",
-        "Do you really need Games now?",
+        "Your schedule asks you to pause before you use Games.",
     ),
     Case(
         "allow schedule only",
@@ -336,7 +336,7 @@ CASES = [
         local(MON_2030),
         "challenge",
         "rule",
-        "Do you really need Evening now?",
+        "Your schedule asks you to pause before you use Evening.",
         llm=("allow", "Science!"),
     ),
     Case(
@@ -360,7 +360,7 @@ CASES = [
         "allow",
         "default",
         None,
-        900,
+        1200,
         usage={("AI chat", "day"): 10},
     ),
     Case(
@@ -459,7 +459,7 @@ CASES = [
         local(MON_2030),
         "allow",
         "default",
-        ttl=900,
+        ttl=3600,
     ),
     Case(
         "subject grant beats block",
@@ -563,7 +563,7 @@ def test_engine(c: Case) -> None:
         assert out.reason == c.reason
     if c.ttl is not None:
         assert out.ttl_seconds == c.ttl
-    assert 5 <= out.ttl_seconds <= 900
+    assert 5 <= out.ttl_seconds <= 3600
     assert ev.trace()["groups"] == [{"id": g.id, "name": g.name} for g in ev.groups]
 
 
@@ -746,4 +746,4 @@ def test_finder_is_never_blocked() -> None:
     ev = evaluate(rules, KID, app("com.apple.finder", "Finder"), local(MON_2030), usage_fn({}))
     assert not ev.needs_llm
     out = ev.outcome()
-    assert (out.decision, out.source, out.reason, out.ttl_seconds) == ("allow", "rule", None, 900)
+    assert (out.decision, out.source, out.reason, out.ttl_seconds) == ("allow", "rule", None, 3600)

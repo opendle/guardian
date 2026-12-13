@@ -105,6 +105,7 @@ def load_rules(db: Session, *, public_url: str = "") -> RuleSet:
         st.timezone or "UTC",
         exempt_origins=exempt_origins,
         exempt_hosts=exempt_hosts,
+        cache_seconds=st.cache_minutes * 60,
     )
 
 

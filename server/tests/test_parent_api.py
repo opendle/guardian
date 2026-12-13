@@ -845,7 +845,7 @@ def test_always_allow_always_block_and_ai_memory(parent: TestClient, llm: Any) -
         == "block"
     )
 
-    # Kid asks for access; parent clicks Always allow for the channel with a reason (saved to all kids by default).
+    # A permanent rule keeps the comment in the request only.
     parent.post(
         "/api/device/v1/access-requests",
         json={"id": "req-mr", "subject": yt, "message": "Science video"},
@@ -870,10 +870,9 @@ def test_always_allow_always_block_and_ai_memory(parent: TestClient, llm: Any) -
     assert chk["decision"] == "allow" and chk["source"] == "rule"
     assert len(llm.calls) == 0
 
-    # Global learned summary was updated.
     settings = parent.get("/api/settings").json()
-    assert "Mark Rober" in settings["learned_summary"]
-    assert "great science content" in settings["learned_summary"]
+    assert settings["learned_summary"] == ""
+    assert not llm.memory_calls
 
     # Another request denied with Always block and saved only to kid1.
     site = {"kind": "web", "url": "https://brainrot.example/home", "title": "Brainrot"}
@@ -904,7 +903,7 @@ def test_always_allow_always_block_and_ai_memory(parent: TestClient, llm: Any) -
     assert "Too distracting" in k1["learned_summary"]
     assert k2["learned_summary"] == ""
 
-    # Next LLM check receives both global and kid learned_preferences.
+    # The next check gets only the selected kid’s preference.
     other_yt = {
         "kind": "web",
         "url": "https://www.youtube.com/watch?v=other",
@@ -912,7 +911,7 @@ def test_always_allow_always_block_and_ai_memory(parent: TestClient, llm: Any) -
         "meta": {"site": "youtube", "page": "watch", "video_id": "other", "channel_id": "UCother"},
     }
     parent.post("/api/device/v1/check", json={"subject": other_yt}, headers=bearer(tok))
-    assert llm.calls[-1]["learned_preferences"] == settings["learned_summary"]
+    assert "learned_preferences" not in llm.calls[-1]
     assert llm.calls[-1]["kid"]["learned_preferences"] == k1["learned_summary"]
 
 
@@ -937,7 +936,7 @@ def test_long_url_matcher_always_allow_and_list_groups(parent: TestClient, st: A
     assert groups.status_code == 200
     always = next(g for g in groups.json() if g["seed_key"] == "always_allow")
     m = next(x for x in always["matchers"] if x["value"] == long_url)
-    assert m["kind"] == "url_prefix"
+    assert m["kind"] == "url_pattern"
     assert m["label"] == long_title[:300]
 
     # Direct POST /api/groups/{id}/matchers also accepts URLs up to 2000 chars.

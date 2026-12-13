@@ -47,7 +47,9 @@ def subject_label(s: Subject) -> str:
     return title or info.host or info.url or "Web page"
 
 
-def access_request_payload(r: AccessRequest, kid: Kid, device: Device | None = None) -> PushPayload:
+def access_request_payload(
+    r: AccessRequest, kid: Kid, device: Device | None = None, reason: str | None = None
+) -> PushPayload:
     target = (device.name.strip() if device and device.name else "") or "this device"
     if r.subject.bundle_id == "guardian.unlock":
         title = f"{kid.name} asks to unlock {target}"[:120]
@@ -66,7 +68,7 @@ def access_request_payload(r: AccessRequest, kid: Kid, device: Device | None = N
     return PushPayload(
         type="access_request",
         title=title,
-        body=r.message or "Tap to answer.",
+        body=r.message or reason or "Tap to answer.",
         url=f"/requests/{r.id}",
         tag=f"request-{r.id}",
         kid_id=kid.id,

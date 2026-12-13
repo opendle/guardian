@@ -16,7 +16,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from ..api.common import kid_device_ids, publish_devices
+from ..api.common import commit_controls, end_unlocks, kid_device_ids, publish_devices
 from ..api.messages import MESSAGE_TTL, device_message_event, live_message_event, pending_device_message
 from ..clock import fmt_ts, parse_ts
 from ..db import insert_ignore, session_scope
@@ -250,6 +250,7 @@ def unlock(
         db.rollback()
         raise ApiError(404, "code_invalid", "This code is not valid or has expired.")
     until = now + timedelta(minutes=u.minutes)
+    end_unlocks(db, [device], now)
     device.unlocked_until = until
     db.add(
         DeviceEvent(
@@ -262,7 +263,7 @@ def unlock(
             data={"until": fmt_ts(until), "minutes": u.minutes, "unlock_code_id": u.id},
         )
     )
-    db.commit()
+    commit_controls(st, db, [device.id])
     st.hub.publish("parents", "device", {"device_id": device.id, "kid_id": device.kid_id})
     return UnlockOut(until=fmt_ts(until), minutes=u.minutes)
 
@@ -282,7 +283,7 @@ class Timing(BaseModel):
     extension_missing_seconds: int = 20
     check_timeout_seconds: int = 12
     pending_ui_delay_ms: int = 400
-    max_ttl_seconds: int = 900
+    max_ttl_seconds: int = 3600
     stale_cache_max_seconds: int = 86400
 
 
@@ -292,6 +293,7 @@ class WatchedProcess(BaseModel):
 
 
 class ConfigOut(BaseModel):
+    unlocked_until: str | None = None
     config_version: int
     device: DeviceRef
     kid: KidRef
@@ -301,7 +303,9 @@ class ConfigOut(BaseModel):
 
 
 @router.get("/config", response_model=ConfigOut)
-def config(device: Device = Depends(current_device), db: Session = Depends(get_db)) -> ConfigOut:
+def config(
+    device: Device = Depends(current_device), db: Session = Depends(get_db), st: AppState = Depends(get_state)
+) -> ConfigOut:
     s = get_settings(db)
     kid = db.get(Kid, device.kid_id)
     assert kid is not None
@@ -312,10 +316,17 @@ def config(device: Device = Depends(current_device), db: Session = Depends(get_d
     )
     caps = device_capabilities(device)
     return ConfigOut(
+        unlocked_until=fmt_ts(device.unlocked_until)
+        if device.unlocked_until and device.unlocked_until > st.clock.now()
+        else None,
         config_version=s.config_version,
         device=DeviceRef(id=device.id, name=device.name),
         kid=KidRef(id=kid.id, name=kid.name),
-        timing=Timing(idle_seconds=s.idle_seconds, extension_missing_seconds=s.extension_missing_seconds),
+        timing=Timing(
+            max_ttl_seconds=s.cache_minutes * 60,
+            idle_seconds=s.idle_seconds,
+            extension_missing_seconds=s.extension_missing_seconds,
+        ),
         offline_default_action=offline,  # type: ignore[arg-type]
         processes=[WatchedProcess(name=n, label=lab) for n, lab in watched_processes(db)]
         if caps.terminal_processes
@@ -479,7 +490,12 @@ def challenge_response(
     payload = None
     if created and body.choice == "continue" and get_settings(db).notify_challenge_continue:
         check = db.get(Check, body.check_id) if body.check_id else None
-        if check is not None and (check.kid_id != device.kid_id or check.subject_id != srow.id):
+        if check is not None and (
+            check.kid_id != device.kid_id
+            or check.device_id != device.id
+            or check.subject_id != srow.id
+            or check.decision != "challenge"
+        ):
             check = None
         status = (check.trace or {}).get("llm", {}).get("status") if check else None
         if status not in {"failed", "not_configured"} and record_usage_notification(
@@ -487,7 +503,7 @@ def challenge_response(
         ):
             kid = db.get(Kid, device.kid_id)
             assert kid is not None
-            payload = challenge_payload(kid, srow, check.reason if check else None)
+            payload = challenge_payload(kid, srow, (check.parent_note or check.reason) if check else None)
     db.commit()
     if not created:
         return Response(status_code=204)
@@ -571,9 +587,25 @@ def create_access_request(
 ) -> AccessRequestCreated:
     now = st.clock.now()
     created = False
+    reason = None
     if db.get(AccessRequest, body.id) is None:
         subject = subject_info(body.subject)
         srow = upsert_subject(db, subject, now)
+        previous = db.scalar(
+            select(Check)
+            .where(
+                Check.kid_id == device.kid_id,
+                Check.device_id == device.id,
+                Check.subject_id == srow.id,
+                Check.id == body.check_id if body.check_id else Check.created_at >= now - timedelta(days=1),
+            )
+            .order_by(Check.created_at.desc())
+            .limit(1)
+        )
+        if previous is not None and previous.decision == "allow":
+            previous = None
+        if previous:
+            reason = previous.parent_note or previous.reason
         created = insert_ignore(
             db,
             AccessRequest,
@@ -582,7 +614,7 @@ def create_access_request(
                 "kid_id": device.kid_id,
                 "device_id": device.id,
                 "subject_id": srow.id,
-                "check_id": body.check_id,
+                "check_id": previous.id if previous else None,
                 "message": (body.message or "").strip() or None,
                 "status": "pending",
                 "created_at": now,
@@ -599,7 +631,7 @@ def create_access_request(
         kid = db.get(Kid, device.kid_id)
         assert kid is not None
         st.hub.publish("parents", "request", {"request_id": r.id, "kid_id": kid.id, "status": "pending"})
-        send(st, access_request_payload(r, kid, device))
+        send(st, access_request_payload(r, kid, device, reason))
     elif r.device_id != device.id:
         raise not_found()
     else:
@@ -721,12 +753,17 @@ def events(
             ev = db.get(DeviceEvent, e.id)
             assert ev is not None
             new.append(ev)
+    unlocked_until = device.unlocked_until
     alerts = []
     for ev in sorted(new, key=lambda x: x.at):
         alerts.extend(apply_event(db, device, ev))
     db.flush()
     payloads = notify_alerts(st, db, alerts)
-    db.commit()
+    if unlocked_until != device.unlocked_until:
+        end_unlocks(db, [device], now)
+        commit_controls(st, db, [device.id])
+    else:
+        db.commit()
     for p in payloads:
         send(st, p)
     if new:

@@ -107,6 +107,9 @@ class Kid(Base):
     learned_summary: Mapped[str] = mapped_column(Text, default="", server_default="")
     color: Mapped[str] = mapped_column(String(20), default="")
     created_at: Mapped[datetime] = Ts()
+    focus_until: Mapped[datetime | None] = Ts(True)
+    focus_group_ids: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
+    focus_suspended_grants: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
     devices: Mapped[list[Device]] = relationship(back_populates="kid", cascade="all, delete-orphan")
 
 
@@ -282,7 +285,8 @@ class Settings(Base):
     default_web_action: Mapped[str] = mapped_column(String(10), default="allow")
     offline_default_action: Mapped[str] = mapped_column(String(10), default="challenge")
     llm_wait_seconds: Mapped[int] = mapped_column(Integer, default=8)
-    silent_after_minutes: Mapped[int] = mapped_column(Integer, default=5)
+    cache_minutes: Mapped[int] = mapped_column(Integer, default=60, server_default="60")
+    silent_after_minutes: Mapped[int] = mapped_column(Integer, default=20)
     extension_missing_seconds: Mapped[int] = mapped_column(Integer, default=20)
     idle_seconds: Mapped[int] = mapped_column(Integer, default=120)
     notify_challenge_continue: Mapped[bool] = mapped_column(Boolean, default=True)

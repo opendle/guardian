@@ -2,24 +2,26 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import UTC, date, timedelta
 
 from fastapi import APIRouter, Depends, Response
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..auth.sessions import current_adult
 from ..clock import fmt_ts
-from ..errors import ApiError, ErrorResponse, not_found
-from ..models import Adult, Device, Kid, UnlockCode
+from ..errors import ApiError, ErrorResponse, bad_request, not_found
+from ..models import Adult, Device, DeviceEvent, Grant, Group, Kid, UnlockCode, new_id
 from ..security import format_pairing_code, new_pairing_code, new_unlock_code, sha256
 from ..state import AppState, get_db, get_state
 from .common import (
     DeviceOut,
     KidOut,
     Platform,
+    commit_controls,
     device_out,
+    end_unlocks,
     get_kid,
     kid_device_ids,
     kid_out,
@@ -149,6 +151,98 @@ def create_unlock_code(
     )
     db.commit()
     return UnlockCodeOut(code=code, minutes=body.minutes, expires_at=fmt_ts(expires))
+
+
+def _publish_controls(st: AppState, db: Session, kids: list[Kid]) -> None:
+    ids = [did for kid in kids for did in kid_device_ids(db, kid.id)]
+    commit_controls(st, db, ids)
+    for kid in kids:
+        st.hub.publish("parents", "activity", {"kid_id": kid.id})
+
+
+def _clear_focus(kid: Kid) -> None:
+    kid.focus_until = None
+    kid.focus_group_ids = []
+    kid.focus_suspended_grants = []
+
+
+@router.post("/kids/{kid_id}/unlock", response_model=list[DeviceOut], tags=["kids"])
+def unlock_kid(
+    kid_id: str,
+    body: UnlockCodeIn,
+    st: AppState = Depends(get_state),
+    db: Session = Depends(get_db),
+    adult: Adult = Depends(current_adult),
+) -> list[DeviceOut]:
+    kid = get_kid(db, kid_id)
+    devices = [d for d in kid.devices if d.token_hash and not d.revoked_at]
+    if not devices:
+        raise bad_request("No paired devices.")
+    now = st.clock.now()
+    until = now + timedelta(minutes=body.minutes)
+    _clear_focus(kid)
+    end_unlocks(db, devices, now)
+    for device in devices:
+        device.unlocked_until = until
+        db.add(
+            DeviceEvent(
+                id=new_id(),
+                device_id=device.id,
+                session_id=device.session_id or "",
+                type="unlocked",
+                at=now,
+                received_at=now,
+                data={"until": fmt_ts(until), "minutes": body.minutes, "approved_by": adult.name},
+            )
+        )
+    _publish_controls(st, db, [kid])
+    return [device_out(st, db, d) for d in devices]
+
+
+@router.delete("/kids/{kid_id}/unlock", status_code=204, response_class=Response, tags=["kids"])
+def lock_kid(kid_id: str, st: AppState = Depends(get_state), db: Session = Depends(get_db)) -> Response:
+    kid = get_kid(db, kid_id)
+    end_unlocks(db, kid.devices, st.clock.now())
+    _publish_controls(st, db, [kid])
+    return Response(status_code=204)
+
+
+class FocusIn(BaseModel):
+    kid_ids: list[str] = Field(min_length=1)
+    group_ids: list[str] = Field(min_length=1)
+    ends_at: AwareDatetime
+
+
+@router.put("/focus", response_model=list[KidOut], tags=["kids"])
+def set_focus(
+    body: FocusIn, st: AppState = Depends(get_state), db: Session = Depends(get_db)
+) -> list[KidOut]:
+    now = st.clock.now()
+    if body.ends_at <= now:
+        raise bad_request("Select an end time in the future.")
+    kids = [get_kid(db, kid_id) for kid_id in dict.fromkeys(body.kid_ids)]
+    ids = list(dict.fromkeys(body.group_ids))
+    groups = db.scalars(select(Group).where(Group.id.in_(ids))).all()
+    if len(groups) != len(ids) or any(m.kind == "all" for g in groups for m in g.matchers):
+        raise bad_request("Select specific groups.")
+    for kid in kids:
+        if not kid.focus_until or kid.focus_until <= now:
+            kid.focus_suspended_grants = list(
+                db.scalars(select(Grant.id).where(Grant.kid_id == kid.id, Grant.ends_at > now))
+            )
+        kid.focus_group_ids = ids
+        kid.focus_until = body.ends_at.astimezone(UTC)
+        end_unlocks(db, kid.devices, now)
+    _publish_controls(st, db, kids)
+    return [kid_out(st, db, kid) for kid in kids]
+
+
+@router.delete("/kids/{kid_id}/focus", status_code=204, response_class=Response, tags=["kids"])
+def remove_focus(kid_id: str, st: AppState = Depends(get_state), db: Session = Depends(get_db)) -> Response:
+    kid = get_kid(db, kid_id)
+    _clear_focus(kid)
+    _publish_controls(st, db, [kid])
+    return Response(status_code=204)
 
 
 # Devices

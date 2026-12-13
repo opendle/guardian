@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Any, Literal
+from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, Query, Response
 from pydantic import BaseModel, Field
@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from ..auth.sessions import current_adult
 from ..clock import fmt_ts
+from ..db import insert_ignore
 from ..device.alerts import close_alert
 from ..device.routes import expire_if_due
 from ..device.routes import grant_out as device_grant_out
@@ -44,7 +45,9 @@ from .common import (
     GrantScopeOut,
     ScopeKind,
     SubjectOut,
+    commit_controls,
     default_scope,
+    end_unlocks,
     get_kid,
     grant_out,
     kid_device_ids,
@@ -64,12 +67,15 @@ Status = Literal["pending", "approved", "denied", "expired"]
 PermanentAction = Literal["allow", "block"]
 
 PERMANENT_GROUPS: dict[PermanentAction, tuple[str, str, str, str]] = {
-    "allow": ("always_allow", "Always allowed", "#34c759", "allow"),
+    "allow": ("always_allow", "Skip AI checks", "#34c759", "allow"),
     "block": ("always_block", "Always blocked", "#ff3b30", "block"),
 }
 
 
 class RequestOut(BaseModel):
+    check_id: str | None = None
+    reason: str | None = None
+    parent_note: str | None = None
     id: str
     kid_id: str
     kid_name: str
@@ -89,8 +95,17 @@ class RequestOut(BaseModel):
     default_scope: GrantScopeOut
 
 
-def check_source(db: Session, r: AccessRequest) -> str | None:
+def request_check(db: Session, r: AccessRequest) -> Check | None:
     c = db.get(Check, r.check_id) if r.check_id else None
+    return (
+        c
+        if c and c.kid_id == r.kid_id and c.device_id == r.device_id and c.subject_id == r.subject_id
+        else None
+    )
+
+
+def check_source(db: Session, r: AccessRequest) -> str | None:
+    c = request_check(db, r)
     return c.source if c else None
 
 
@@ -102,7 +117,11 @@ def request_out(ctx: Ctx, r: AccessRequest) -> RequestOut:
     g = db.get(Grant, r.grant_id) if r.grant_id else None
     opts = scope_options(ctx, r.subject)
     perm = r.permanent_action if r.permanent_action in ("allow", "block") else None
+    check = request_check(db, r)
     return RequestOut(
+        check_id=check.id if check else None,
+        reason=check.reason if check else None,
+        parent_note=check.parent_note if check else None,
         id=r.id,
         kid_id=r.kid_id,
         kid_name=kid.name if kid else "",
@@ -119,7 +138,7 @@ def request_out(ctx: Ctx, r: AccessRequest) -> RequestOut:
         permanent_action=perm,  # type: ignore[arg-type]
         grant=grant_out(g) if g else None,
         scope_options=opts,
-        default_scope=default_scope(opts, r.subject, check_source(db, r)),
+        default_scope=default_scope(opts, r.subject, check.source if check else None),
     )
 
 
@@ -252,43 +271,47 @@ def _matcher_from_scope(scope: GrantScopeOut, subject: Subject) -> tuple[str, st
         if info.kind == "app" and info.bundle_id:
             return ("app", normalize_value("app", info.bundle_id), _matcher_label(info.app_name))
         if info.kind == "web" and info.url:
-            return (
-                "url_prefix",
-                normalize_value("url_prefix", info.url),
-                _matcher_label(subject_label(subject)),
-            )
+            kind = "url_pattern" if "*" not in info.url else "url_prefix"
+            return (kind, normalize_value(kind, info.url), _matcher_label(subject_label(subject)))
     raise bad_request("Pick an app, website, channel or page for permanent rules.")
 
 
 def _get_or_create_permanent_group(db: Session, now: datetime, action: PermanentAction) -> Group:
     seed_key, name, color, schedule_action = PERMANENT_GROUPS[action]
+    # Keep a parent's custom group intact even if it has the same name.
+    names = set(db.scalars(select(Group.name)))
+    candidate = name
+    suffix = 2
+    while candidate in names:
+        candidate = f"{name} ({suffix})"
+        suffix += 1
+    created = insert_ignore(
+        db, Group, {"name": candidate, "color": color, "seed_key": seed_key, "created_at": now}, ["seed_key"]
+    )
     g = db.scalar(select(Group).where(Group.seed_key == seed_key))
-    if g is None:
-        g = db.scalar(select(Group).where(Group.name == name))
-        if g is not None and g.seed_key is None:
-            g.seed_key = seed_key
-    if g is None:
-        g = Group(name=name, color=color, seed_key=seed_key, created_at=now)
+    assert g is not None
+    if created:
         p = Policy(all_kids=True, enabled=True, created_at=now)
         p.schedule = [ScheduleEntry(weekdays=127, start="00:00", end="00:00", action=schedule_action)]
         g.policies = [p]
-        db.add(g)
-        db.flush()
     return g
 
 
 def _apply_permanent_rule(
     db: Session, now: datetime, action: PermanentAction, scope: GrantScopeOut, subject: Subject
 ) -> bool:
-    """Add matcher to Always allowed / Always blocked and remove any opposite entry. Returns True if `process` changed."""
+    """A permanent block takes precedence over an AI exception."""
     kind, value, label = _matcher_from_scope(scope, subject)
     target = _get_or_create_permanent_group(db, now, action)
-    existing = db.scalar(
-        select(Matcher).where(Matcher.group_id == target.id, Matcher.kind == kind, Matcher.value == value)
+    insert_ignore(
+        db,
+        Matcher,
+        {"group_id": target.id, "kind": kind, "value": value, "label": label},
+        ["group_id", "kind", "value"],
     )
-    if existing is None:
-        db.add(Matcher(group_id=target.id, kind=kind, value=value, label=label))
-    opposite_key = PERMANENT_GROUPS["block" if action == "allow" else "allow"][0]
+    if action == "allow":
+        return kind == "process"
+    opposite_key = PERMANENT_GROUPS["allow"][0]
     opp = db.scalar(select(Group).where(Group.seed_key == opposite_key))
     if opp is not None:
         dup = db.scalar(
@@ -299,43 +322,6 @@ def _apply_permanent_rule(
     return kind == "process"
 
 
-def _memory_event(
-    r: AccessRequest,
-    outcome: str,
-    scope: GrantScopeOut | None,
-    minutes: int | None,
-    reason: str | None,
-) -> dict[str, Any]:
-    info = info_from_row(r.subject)
-    subj: dict[str, Any] = {"kind": info.kind, "label": subject_label(r.subject)}
-    if info.kind == "app":
-        if info.bundle_id:
-            subj["bundle_id"] = info.bundle_id
-        if info.app_name:
-            subj["app_name"] = info.app_name
-        if info.process:
-            subj["process"] = info.process
-    else:
-        if info.host:
-            subj["host"] = info.host
-        if info.title:
-            subj["title"] = info.title
-        if info.url:
-            subj["url"] = info.url
-        if info.meta.get("channel_name"):
-            subj["channel_name"] = info.meta["channel_name"]
-    ev: dict[str, Any] = {"outcome": outcome, "subject": subj}
-    if scope is not None:
-        ev["scope"] = {"kind": scope.kind, "label": scope.label, "value": scope.value}
-    if minutes is not None:
-        ev["duration_minutes"] = minutes
-    if r.message:
-        ev["kid_message"] = r.message
-    if reason:
-        ev["parent_reason"] = reason
-    return ev
-
-
 def _is_system_request(subject: Subject) -> bool:
     return subject.bundle_id in (UNLOCK_BUNDLE_ID, UNPAIR_BUNDLE_ID)
 
@@ -344,7 +330,7 @@ def _resolved(st: AppState, db: Session, r: AccessRequest, g: Grant | None) -> N
     data: dict[str, object] = {"request_id": r.id, "status": r.status}
     if (go := device_grant_out(g)) is not None:
         data["grant"] = go.model_dump()
-    ids = kid_device_ids(db, r.kid_id)
+    ids = [r.device_id] if g and g.scope_kind == "unlock" else kid_device_ids(db, r.kid_id)
     publish_devices(st, ids, "request_resolved", data)
     st.hub.publish("parents", "request", {"request_id": r.id, "kid_id": r.kid_id, "status": r.status})
 
@@ -410,7 +396,6 @@ def approve(
         st.hub.publish("parents", "device", {"device_id": r.device_id, "kid_id": r.kid_id})
         return request_out(Ctx(st, db), r)
 
-    mem_all, mem_kids = _memory_targets(db, r.kid_id, payload.remember_all_kids, payload.remember_kid_ids)
     if payload.always:
         if chosen.kind == "unlock":
             raise bad_request("Full unlock cannot be permanent.")
@@ -433,19 +418,18 @@ def approve(
             publish_devices(st, kid_device_ids(db), "config_changed", {"config_version": version})
         _resolved(st, db, r, None)
         rules_changed(st, db)
-        if st.llm.configured and not _is_system_request(r.subject) and (mem_all or mem_kids):
-            ev = _memory_event(r, "always_allowed", chosen, None, reason)
-            background_tasks.add_task(
-                st.llm.learn_from_decision, st, all_kids=mem_all, kid_ids=mem_kids, event=ev
-            )
         return request_out(Ctx(st, db), r)
 
+    mem_all, mem_kids = _memory_targets(db, r.kid_id, payload.remember_all_kids, payload.remember_kid_ids)
     if payload.minutes is None:
         raise bad_request("minutes is required unless `always` is true.")
     if r.grant_id:
         old = db.get(Grant, r.grant_id)
         if old is not None:
             db.delete(old)
+    dev = db.get(Device, r.device_id) if chosen.kind == "unlock" else None
+    if dev:
+        end_unlocks(db, [dev], now)
     g = Grant(
         kid_id=r.kid_id,
         scope_kind=chosen.kind,
@@ -464,32 +448,26 @@ def approve(
     r.resolution_reason = reason
     r.permanent_action = None
     r.grant_id = g.id
-    if chosen.kind == "unlock":
-        dev = db.get(Device, r.device_id)
-        if dev is not None:
-            dev.unlocked_until = g.ends_at
-            db.add(
-                DeviceEvent(
-                    id=new_id(),
-                    device_id=dev.id,
-                    session_id=dev.session_id or "",
-                    type="unlocked",
-                    at=now,
-                    received_at=now,
-                    data={
-                        "until": fmt_ts(g.ends_at),
-                        "minutes": payload.minutes,
-                        "access_request_id": r.id,
-                    },
-                )
+    if dev:
+        dev.unlocked_until = g.ends_at
+        db.add(
+            DeviceEvent(
+                id=new_id(),
+                device_id=dev.id,
+                session_id=dev.session_id or "",
+                type="unlocked",
+                at=now,
+                received_at=now,
+                data={"until": fmt_ts(g.ends_at), "minutes": payload.minutes, "access_request_id": r.id},
             )
-    db.commit()
+        )
+        commit_controls(st, db, [dev.id])
+    else:
+        db.commit()
+        publish_devices(st, kid_device_ids(db, r.kid_id), "invalidate_cache", {"all": True})
     _resolved(st, db, r, g)
-    if chosen.kind == "unlock":
-        st.hub.publish("parents", "device", {"device_id": r.device_id, "kid_id": r.kid_id})
-    rules_changed(st, db)
-    if st.llm.configured and not _is_system_request(r.subject) and (mem_all or mem_kids):
-        ev = _memory_event(r, "approved", chosen, payload.minutes, reason)
+    if reason and st.llm.configured and not _is_system_request(r.subject) and (mem_all or mem_kids):
+        ev = {"outcome": "approved", "parent_reason": reason}
         background_tasks.add_task(
             st.llm.learn_from_decision, st, all_kids=mem_all, kid_ids=mem_kids, event=ev
         )
@@ -552,8 +530,8 @@ def deny(
     _resolved(st, db, r, None)
     if payload.always:
         rules_changed(st, db)
-    if st.llm.configured and not _is_system_request(r.subject) and (mem_all or mem_kids):
-        ev = _memory_event(r, "always_blocked" if payload.always else "denied", chosen, None, reason)
+    if reason and st.llm.configured and not _is_system_request(r.subject) and (mem_all or mem_kids):
+        ev = {"outcome": "always_blocked" if payload.always else "denied", "parent_reason": reason}
         background_tasks.add_task(
             st.llm.learn_from_decision, st, all_kids=mem_all, kid_ids=mem_kids, event=ev
         )
@@ -607,7 +585,7 @@ def create_grant(
     )
     db.add(g)
     db.commit()
-    rules_changed(st, db)
+    publish_devices(st, kid_device_ids(db, g.kid_id), "invalidate_cache", {"all": True})
     return grant_out(g)
 
 
@@ -625,7 +603,14 @@ def end_grant(grant_id: str, st: AppState = Depends(get_state), db: Session = De
         raise not_found()
     now = st.clock.now()
     if g.ends_at > now:
+        if g.scope_kind == "unlock":
+            device = db.get(Device, g.scope_value)
+            if device and device.kid_id == g.kid_id and device.unlocked_until == g.ends_at:
+                end_unlocks(db, [device], now)
+                commit_controls(st, db, [device.id])
+                st.hub.publish("parents", "device", {"device_id": device.id, "kid_id": g.kid_id})
+                return Response(status_code=204)
         g.ends_at = max(now, g.starts_at)
     db.commit()
-    rules_changed(st, db)
+    publish_devices(st, kid_device_ids(db, g.kid_id), "invalidate_cache", {"all": True})
     return Response(status_code=204)

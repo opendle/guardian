@@ -15,7 +15,7 @@ from . import timeutil
 from .matching import matches
 
 RANK = {"allow": 0, "challenge": 1, "block": 2}
-MAX_TTL = 900
+MAX_TTL = 86400
 MIN_TTL = 5
 PERIOD_WORD = {"day": "today", "week": "this week", "month": "this month"}
 PERIOD_ADJ = {"day": "Daily", "week": "Weekly", "month": "Monthly"}
@@ -99,6 +99,13 @@ class GrantSpec:
 
 
 @dataclass(frozen=True)
+class FocusSpec:
+    group_ids: frozenset[str]
+    ends_at: datetime
+    suspended_grants: frozenset[str]
+
+
+@dataclass(frozen=True)
 class RuleSet:
     groups: tuple[GroupSpec, ...]
     default_app_action: str = "allow"
@@ -106,6 +113,7 @@ class RuleSet:
     timezone: str = "UTC"
     exempt_origins: frozenset[str] = frozenset()
     exempt_hosts: frozenset[str] = frozenset()
+    cache_seconds: int = 3600
 
     @property
     def tz(self) -> ZoneInfo:
@@ -113,7 +121,9 @@ class RuleSet:
 
     def matching_groups(self, s: SubjectInfo, *, include_global: bool = False) -> list[GroupSpec]:
         explicit_app = s.kind == "app" and any(
-            g.matches_app_explicitly(s) for g in self.groups if not g.is_global
+            g.matches_app_explicitly(s)
+            for g in self.groups
+            if not g.is_global and g.seed_key != "always_allow"
         )
         out: list[GroupSpec] = []
         for g in self.groups:
@@ -261,7 +271,7 @@ def _schedule_reason(action: str, group: str, w: timeutil.ActiveWindow, tz: Zone
             else f"{group}: blocked until {timeutil.local_hm(w.end_utc, tz)}."
         )
     if action == "challenge":
-        return f"Do you really need {group} now?"
+        return f"Your schedule asks you to pause before you use {group}."
     return None
 
 
@@ -293,29 +303,49 @@ def evaluate(
     now: datetime,
     usage: UsageFn,
     grants: list[GrantSpec] | tuple[GrantSpec, ...] = (),
+    focus: FocusSpec | None = None,
+    unlocked_until: datetime | None = None,
 ) -> Evaluation:
     tz = rules.tz
     groups = rules.matching_groups(subject)
+    ttl_until = [("cache", float(rules.cache_seconds))]
     if (subject.kind == "app" and (subject.bundle_id or "").lower() in EXEMPT_APPS) or _is_exempt_web(
         rules, subject
     ):
-        return Evaluation(groups, [RuleAction("allow", "rule")], None, False, "rule", [])
-    eval_groups = rules.matching_groups(subject, include_global=True)
-    ttl_until: list[tuple[str, float]] = []
+        return Evaluation(groups, [RuleAction("allow", "rule")], None, False, "rule", ttl_until)
+    if unlocked_until and unlocked_until > now:
+        ttl_until.append(("unlock_end", (unlocked_until - now).total_seconds()))
+        return Evaluation(groups, [RuleAction("allow", "unlock")], None, False, "grant", ttl_until)
 
-    # 1. Grants.
+    eval_groups = rules.matching_groups(subject, include_global=True)
+    restricted = (
+        focus is not None and focus.ends_at > now and not any(g.id in focus.group_ids for g in groups)
+    )
     for g in grants:
+        if restricted and focus and g.id in focus.suspended_grants:
+            continue
         if g.starts_at <= now < g.ends_at and grant_matches(g, subject, eval_groups):
-            return Evaluation(
-                groups, [], g, False, "grant", [("grant_end", (g.ends_at - now).total_seconds())]
-            )
+            ttl_until.append(("grant_end", (g.ends_at - now).total_seconds()))
+            return Evaluation(groups, [], g, False, "grant", ttl_until)
+    if restricted and focus:
+        ttl_until.append(("focus_end", (focus.ends_at - now).total_seconds()))
+        names = [g.name for g in rules.groups if g.id in focus.group_ids]
+        allowed = " and ".join(names) if 1 <= len(names) <= 2 else "the groups your parent selected"
+        end = focus.ends_at.astimezone(tz)
+        until = end.strftime("%H:%M" if end.date() == now.astimezone(tz).date() else "%d %b at %H:%M")
+        action = RuleAction(
+            "block",
+            "focus",
+            detail={"group_ids": sorted(focus.group_ids)},
+            reason=f"Your parent limited access to {allowed} until {until}.",
+        )
+        return Evaluation(groups, [action], None, False, "rule", ttl_until)
 
     # 2–3. Actions from active schedules and usage limits of matching groups (including global "all" groups).
     actions: list[RuleAction] = []
     usage_seen: dict[str, dict[str, float]] = {}
-    always_allow_actions: list[RuleAction] = []
-    always_allow_ttl: list[tuple[str, float]] = []
-    always_blocked = False
+    permanent_allow_ids: set[str] = set()
+    skip_review = False
     for group in eval_groups:
         for p in group.policies:
             if not p.applies_to(kid_id):
@@ -325,8 +355,6 @@ def evaluate(
                 if nb is not None:
                     bound = (f"schedule:{e.id}", (nb - now).total_seconds())
                     ttl_until.append(bound)
-                    if group.seed_key == "always_allow":
-                        always_allow_ttl.append(bound)
                 w = timeutil.active_window(e.weekdays, e.start, e.end, now, tz)
                 if w is None:
                     continue
@@ -341,10 +369,10 @@ def evaluate(
                     _schedule_reason(e.action, group.name, w, tz),
                 )
                 actions.append(ra)
-                if group.seed_key == "always_allow" and e.action == "allow":
-                    always_allow_actions.append(ra)
-                elif group.seed_key == "always_block" and e.action == "block":
-                    always_blocked = True
+                if e.action == "allow" and not group.is_global:
+                    skip_review = True
+                    if group.seed_key == "always_allow":
+                        permanent_allow_ids.add(group.id)
             for lim in p.limits:
                 pa, pb = timeutil.period_bounds(lim.period, now, tz)
                 used = usage(group, lim.period, pa, now)
@@ -379,8 +407,6 @@ def evaluate(
                                 reason,
                             )
                         )
-                        if group.seed_key == "always_block" and act == "block":
-                            always_blocked = True
                         break  # block wins over challenge for the same limit
                 for thr in (lim.challenge_after_minutes, lim.block_after_minutes):
                     if thr is not None and used < thr * 60:
@@ -388,19 +414,16 @@ def evaluate(
                 if reached:
                     ttl_until.append((f"period_end:{lim.id}", (pb - now).total_seconds()))
 
-    # Explicit "Always allowed" overrides category rules, AI review and defaults (unless also "Always blocked").
-    if always_allow_actions and not always_blocked:
-        return Evaluation(groups, always_allow_actions, None, False, "rule", always_allow_ttl, usage_seen)
-
-    # 4. Defaults.
     base_source = "rule"
-    if not actions:
+    default = rules.default_app_action if subject.kind == "app" else rules.default_web_action
+    if not actions or (
+        default in ("challenge", "block")
+        and all(a.action == "allow" and a.group_id in permanent_allow_ids for a in actions)
+    ):
         base_source = "default"
-        act = rules.default_app_action if subject.kind == "app" else rules.default_web_action
-        actions.append(RuleAction(act, "default"))
+        actions.append(RuleAction(default, "default"))
 
-    # 5. LLM step only if needed and not already blocked.
     has_llm = any(a.action == "llm" for a in actions)
     ev = Evaluation(groups, actions, None, False, base_source, ttl_until, usage_seen)
-    ev.needs_llm = has_llm and not ev.blocked_without_llm
+    ev.needs_llm = has_llm and not skip_review and not ev.blocked_without_llm
     return ev
