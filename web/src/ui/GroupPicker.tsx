@@ -68,6 +68,7 @@ export function GroupPicker({
   return (
     <div className="gpick">
       {groups.data?.map((g) => {
+        if (g.seed_key === "all" || g.matchers.some((m) => m.kind === "all")) return null
         const on = has(g.id)
         return (
           <button

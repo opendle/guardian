@@ -58,6 +58,13 @@ test("all screens", async ({ browser, request }) => {
   await shoot(browser, "signin", "/", false)
   await shoot(browser, "install", "/install", false)
   await shoot(browser, "live", "/")
+  await shoot(browser, "live-block", "/", true, async (page) => {
+    await page.getByRole("button", { name: "Block except…" }).click()
+    await page.getByRole("button", { name: "Education" }).click()
+  })
+  await shoot(browser, "kid-full-unlock", `/kids/${kid}`, true, async (page) => {
+    await page.getByRole("button", { name: "Unlock", exact: true }).click()
+  })
   await shoot(browser, "live-message", "/", true, async (page) => {
     await page
       .locator(".kpanel", { hasText: "Alice" })

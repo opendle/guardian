@@ -1,5 +1,5 @@
 import { X } from "lucide-react"
-import { useLayoutEffect, useRef, type ReactNode } from "react"
+import { useId, useLayoutEffect, useRef, type ReactNode } from "react"
 
 /** Modal: bottom sheet on phones, centered dialog on wide screens. */
 export function Sheet({
@@ -18,6 +18,7 @@ export function Sheet({
   initialFocus?: string
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const heading = useId()
   useLayoutEffect(() => {
     const d = ref.current
     if (!d) return
@@ -31,6 +32,7 @@ export function Sheet({
   return (
     <dialog
       ref={ref}
+      aria-labelledby={open ? heading : undefined}
       className={`sheet${wide ? " wide" : ""}`}
       onClose={onClose}
       onCancel={(e) => {
@@ -44,7 +46,7 @@ export function Sheet({
       {open && (
         <div className="sheet-body">
           <header className="sheet-head">
-            <h2>{title}</h2>
+            <h2 id={heading}>{title}</h2>
             <button className="icon-btn" onClick={onClose} aria-label="Close">
               <X size={20} />
             </button>

@@ -20,7 +20,7 @@ import { Link } from "react-router"
 import { api, data } from "../api/client"
 import { keys, useAdults, useKids, useMe, useSettings, useSettingsMutation } from "../api/queries"
 import { formatRelease } from "../lib/appcast"
-import { age, ago, localDate } from "../lib/format"
+import { age, ago, localDate, minutesLabel } from "../lib/format"
 import { CHROME_WEB_STORE_URL, useLatestRelease } from "./Install"
 import { disablePush, enablePush, needsInstall, pushState, type PushState } from "../lib/push"
 import { addPasskey, isCancel } from "../lib/webauthn"
@@ -42,6 +42,7 @@ export function SettingsPage() {
         <div className="settings-col">
           <Kids />
           <Notifications />
+          <DecisionTiming />
           <Instructions />
         </div>
         <div className="settings-col">
@@ -192,6 +193,52 @@ function Notifications() {
   )
 }
 
+function DecisionTiming() {
+  const { data: settings } = useSettings()
+  const save = useSettingsMutation()
+  const toast = useToast()
+  if (!settings) return null
+  return (
+    <section className="section">
+      <h2>Timing</h2>
+      <div className="list">
+        {(["cache_minutes", "silent_after_minutes"] as const).map((field) => {
+          const cache = field === "cache_minutes"
+          const options = new Set([settings[field], 5, 10, 15, 20, 30, 60, 120, 240, 480, 720, 1440])
+          return (
+            <label key={field} className="row timing">
+              <span className="grow">
+                {cache ? "Remember decisions for" : "Alert if a device is silent for"}
+              </span>
+              <select
+                className="select"
+                value={settings[field]}
+                disabled={save.isPending}
+                onChange={(e) =>
+                  save.mutate(
+                    { [field]: Number(e.target.value) },
+                    {
+                      onError: (e) => toast({ text: e.message, tone: "error" }),
+                    },
+                  )
+                }
+              >
+                {[...options]
+                  .sort((a, b) => a - b)
+                  .map((m) => (
+                    <option key={m} value={m}>
+                      {minutesLabel(m)}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
 function Instructions() {
   const s = useSettings()
   const m = useSettingsMutation()
@@ -243,10 +290,10 @@ function Instructions() {
           </div>
         )}
         <div className="field learned-field">
-          <label htmlFor="global-learned">Learned from requests</label>
+          <label htmlFor="global-learned">AI preferences from comments</label>
           <AutoTextarea
             id="global-learned"
-            aria-label="Learned from requests, all kids"
+            aria-label="AI preferences from comments, all kids"
             placeholder="None yet"
             value={learnedValue}
             onChange={(e) => setLearned(e.target.value)}

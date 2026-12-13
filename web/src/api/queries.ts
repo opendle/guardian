@@ -43,9 +43,10 @@ export const useKid = (id: string) =>
     queryFn: () => data(api.GET("/api/kids/{kid_id}", { params: { path: { kid_id: id } } })),
   })
 
-export const useDevices = (kid?: string) =>
+export const useDevices = (kid?: string, enabled = true) =>
   useQuery({
     queryKey: keys.devices(kid),
+    enabled,
     queryFn: () => data(api.GET("/api/devices", { params: { query: kid ? { kid_id: kid } : {} } })),
     refetchInterval: 30_000,
   })

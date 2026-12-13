@@ -6,6 +6,8 @@ import { api, data } from "../api/client"
 import { keys, useKids } from "../api/queries"
 import type { Unknown } from "../api/types"
 import { ago, dur } from "../lib/format"
+import { httpUrl } from "../lib/subject"
+import { ExtLink } from "../ui/ExtLink"
 import { Empty, Segmented } from "../ui/controls"
 import { GroupPicker } from "../ui/GroupPicker"
 import { KidAvatar } from "../ui/Kid"
@@ -23,6 +25,7 @@ const idOf = (u: Unknown) => u.matcher.kind + ":" + u.matcher.value
 
 function UIcon({ u, size = 42 }: { u: Unknown; size?: number }) {
   const m = u.matcher
+  if (m.kind === "process") return <HostIcon app={m.label} size={size} />
   if (m.kind === "app") return <HostIcon app={m.label} bundleId={m.value} size={size} />
   return <HostIcon host={m.kind === "domain" ? m.value : "www.youtube.com"} size={size} />
 }
@@ -143,6 +146,12 @@ export function SortPage() {
           {items.map((u, i) => {
             const id = idOf(u)
             const on = sel.has(id)
+            const url =
+              u.matcher.kind === "domain"
+                ? `https://${u.matcher.value}/`
+                : u.matcher.kind === "youtube_channel"
+                  ? `https://www.youtube.com/channel/${encodeURIComponent(u.matcher.value)}`
+                  : null
             return (
               <div key={id} className={`row sort-row${on ? " on" : ""}`}>
                 <button
@@ -156,21 +165,31 @@ export function SortPage() {
                 >
                   <span className="box">{on && <Check size={14} strokeWidth={3} />}</span>
                 </button>
-                <button
-                  type="button"
-                  className="sort-open"
-                  onMouseDown={(ev) => ev.shiftKey && ev.preventDefault()}
-                  onClick={(ev) =>
-                    sel.size || ev.shiftKey || ev.metaKey || ev.ctrlKey ? toggle(i, ev) : setOpen(u)
-                  }
-                >
+                <div className="sort-open detail-row">
+                  <button
+                    type="button"
+                    className="detail-target"
+                    aria-label={u.matcher.label}
+                    onMouseDown={(ev) => ev.shiftKey && ev.preventDefault()}
+                    onClick={(ev) =>
+                      sel.size || ev.shiftKey || ev.metaKey || ev.ctrlKey ? toggle(i, ev) : setOpen(u)
+                    }
+                  />
                   <UIcon u={u} />
                   <span className="grow">
                     <span className="title sort-title">
-                      <span className="sort-name">{u.matcher.label}</span>
+                      <span className="sort-name">
+                        <ExtLink href={sel.size ? null : url}>{u.matcher.label}</ExtLink>
+                      </span>
                       {u.matcher.kind === "youtube_channel" && <span className="kind-word">channel</span>}
                     </span>
-                    <span className="sub">{u.example ?? ago(u.last_seen_at)}</span>
+                    <span className="sub">
+                      {u.example ? (
+                        <ExtLink href={sel.size ? null : httpUrl(u.example_url)}>{u.example}</ExtLink>
+                      ) : (
+                        ago(u.last_seen_at)
+                      )}
+                    </span>
                   </span>
                   <span className="sort-meta">
                     <span className="num">{dur(u.seconds)}</span>
@@ -186,7 +205,7 @@ export function SortPage() {
                       </span>
                     </span>
                   </span>
-                </button>
+                </div>
               </div>
             )
           })}

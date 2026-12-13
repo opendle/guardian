@@ -14,6 +14,13 @@ test("timeline day view with durations, events and explanations", async ({ page,
   await expect(list.locator(".entry.activity").first()).toBeVisible()
   await expect(list.locator(".entry.activity .dur").first()).toHaveText(/\d+ (s|min|h)/)
   await expect(page.locator(".ribbon .rb-block").first()).toBeVisible()
+  const merged = list
+    .locator(".entry.k-decision")
+    .filter({ has: page.locator(".dur") })
+    .first()
+  await merged.locator("time").click()
+  await expect(page.getByRole("dialog")).toContainText("on screen")
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click()
 
   // Events only, then open a decision to see why.
   await page.getByRole("button", { name: "Events" }).click()
@@ -23,6 +30,11 @@ test("timeline day view with durations, events and explanations", async ({ page,
   const sheet = page.getByRole("dialog")
   await expect(sheet.getByTestId("verdict")).toBeVisible()
   await expect(sheet.getByRole("heading", { name: "Add to a group" })).toBeVisible()
+  await sheet.getByRole("button", { name: "Close" }).click()
+
+  await expect(list.locator(".entry.k-decision").getByText("Challenged", { exact: true })).toHaveCount(0)
+  await list.locator(".entry.k-challenge time").first().click()
+  await expect(sheet.getByTestId("verdict")).toContainText("Challenged")
   await sheet.getByRole("button", { name: "Close" }).click()
 
   // Stats.

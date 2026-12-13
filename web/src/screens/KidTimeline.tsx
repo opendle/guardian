@@ -4,12 +4,12 @@ import { useEffect, useMemo, useState } from "react"
 import { useSearchParams } from "react-router"
 import { api, data } from "../api/client"
 import { keys, useGroups } from "../api/queries"
-import type { ActivityEntry, MatcherIn, Subject, TimelineEntry, Trace } from "../api/types"
+import type { ActivityEntry, MatcherIn, Subject, TimelineEntry, Trace, RequestItem } from "../api/types"
 import { addDays, clock, dayLabel, dur, localDate, midnightUtc } from "../lib/format"
 import { httpUrl, subjectTitle } from "../lib/subject"
 import { useWide } from "../lib/useWide"
 import { Segmented } from "../ui/controls"
-import { Entry, entryKey } from "../ui/Entry"
+import { Entry, entryKey, grantText } from "../ui/Entry"
 import { Explain } from "../ui/Explain"
 import { GroupPicker } from "../ui/GroupPicker"
 import { Sheet } from "../ui/Sheet"
@@ -18,18 +18,56 @@ import { Breakdowns } from "./KidStats"
 
 type Filter = "all" | "screen" | "events"
 
+type TimelineRow = { entry: TimelineEntry; activity?: ActivityEntry }
+
+function timeRange(start: string, end: string) {
+  const first = clock(start)
+  const last = clock(end)
+  return first === last ? first : `${first}–${last}`
+}
+
+function timelineRows(entries: TimelineEntry[], filter: Filter): TimelineRow[] {
+  if (filter !== "all")
+    return entries
+      .filter((e) => (filter === "screen") === (e.type === "activity"))
+      .map((entry) => ({ entry }))
+
+  // Only combine a check with the visit that prompted it. A cached check can cover many visits.
+  const visits = new Map<string, ActivityEntry>()
+  for (const e of entries) {
+    if (e.type !== "activity" || !e.decision || e.background) continue
+    const at = Date.parse(e.decision.at)
+    if (at >= Date.parse(e.started_at) - 30_000 && at <= Date.parse(e.ended_at))
+      visits.set(e.decision.check_id, e)
+  }
+  const combined = new Set<string>()
+  const rows = entries.map((entry): TimelineRow => {
+    const id = entry.type === "decision" ? entry.id : entry.type === "challenge" ? entry.check_id : null
+    const activity = id && visits.get(id)
+    if (
+      !activity ||
+      combined.has(activity.id) ||
+      Date.parse(entry.at) > Date.parse(activity.ended_at) + 30_000
+    )
+      return { entry }
+    combined.add(activity.id)
+    return { entry, activity }
+  })
+  return rows.filter(({ entry }) => entry.type !== "activity" || !combined.has(entry.id))
+}
+
 export function KidTimeline({ kidId }: { kidId: string }) {
   const [params, setParams] = useSearchParams()
   const today = localDate()
   const date = params.get("date") ?? today
   const setDate = (d: string) => setParams(d === today ? {} : { date: d }, { replace: true })
   const [filter, setFilter] = useState<Filter>("all")
-  const [open, setOpen] = useState<TimelineEntry | null>(null)
+  const [open, setOpen] = useState<TimelineRow | null>(null)
   const wide = useWide(1280)
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (open || e.metaKey || e.ctrlKey || e.altKey) return
+      if (open || document.querySelector("dialog[open]") || e.metaKey || e.ctrlKey || e.altKey) return
       if ((e.target as HTMLElement).closest("input, textarea, select")) return
       if (e.key === "ArrowLeft") setDate(addDays(date, -1))
       if (e.key === "ArrowRight" && date < today) setDate(addDays(date, 1))
@@ -47,9 +85,7 @@ export function KidTimeline({ kidId }: { kidId: string }) {
   const entries = (tl.data?.entries ?? []) as TimelineEntry[]
   const activity = entries.filter((e): e is ActivityEntry => e.type === "activity")
   const total = activity.reduce((s, e) => s + e.seconds, 0)
-  const shown = entries.filter((e) =>
-    filter === "all" ? true : filter === "screen" ? e.type === "activity" : e.type !== "activity",
-  )
+  const shown = timelineRows(entries, filter)
 
   return (
     <>
@@ -57,7 +93,7 @@ export function KidTimeline({ kidId }: { kidId: string }) {
         <DayNav date={date} today={today} onChange={setDate} />
         <span className="day-total num">{tl.data ? dur(total) : ""}</span>
       </div>
-      <Ribbon date={date} entries={entries} onPick={setOpen} />
+      <Ribbon date={date} entries={entries} onPick={(entry) => setOpen({ entry })} />
       <div className="tl-filter">
         <Segmented
           label="Show"
@@ -79,14 +115,24 @@ export function KidTimeline({ kidId }: { kidId: string }) {
           </div>
         ) : (
           <div className="list timeline">
-            {shown.map((e) => (
-              <Entry key={entryKey(e)} e={e} onOpen={setOpen} />
+            {shown.map((row) => (
+              <Entry
+                key={entryKey(row.entry)}
+                e={row.entry}
+                activity={row.activity}
+                onOpen={row.entry.type === "device" ? undefined : () => setOpen(row)}
+              />
             ))}
           </div>
         )}
         {wide && total > 0 && <DaySummary kidId={kidId} date={date} live={date === today} />}
       </div>
-      <EntrySheet entry={open} onClose={() => setOpen(null)} />
+      <EntrySheet
+        key={open?.entry.id}
+        entry={open?.entry ?? null}
+        activity={open?.activity}
+        onClose={() => setOpen(null)}
+      />
     </>
   )
 }
@@ -160,7 +206,9 @@ function Ribbon({
   const span = end - start
   const pos = (iso: string) => Math.min(1, Math.max(0, (new Date(iso).getTime() - start) / span))
   const blocks = useMemo(() => entries.filter((e): e is ActivityEntry => e.type === "activity"), [entries])
-  const ticks = entries.filter((e) => e.type === "decision" && e.decision !== "allow")
+  const ticks = entries.filter(
+    (e) => e.type === "challenge" || (e.type === "decision" && e.decision !== "allow"),
+  )
   return (
     <div className="ribbon" aria-hidden>
       <div className="rb-ticks">
@@ -168,10 +216,10 @@ function Ribbon({
           <button
             key={e.id}
             tabIndex={-1}
-            className={`rb-tick ${e.type === "decision" ? e.decision : ""}`}
+            className={`rb-tick ${e.type === "decision" ? e.decision : "challenge"}`}
             style={{ left: `${pos(e.at) * 100}%` }}
             onClick={() => onPick(e)}
-            title={`${clock(e.at)} ${e.type === "decision" ? subjectTitle(e.subject) : ""}`}
+            title={`${clock(e.at)} ${"subject" in e ? subjectTitle(e.subject) : ""}`}
           />
         ))}
       </div>
@@ -222,24 +270,46 @@ function matcherChoices(s: Subject): MatcherIn[] {
       value: s.youtube.channel_id,
       label: s.youtube.channel_name ?? undefined,
     })
-  if (s.host && s.url?.startsWith("http")) {
+  if (s.host && httpUrl(s.url)) {
     const h = s.host.replace(/^www\./, "")
     out.push({ kind: "domain", value: h, label: h })
   }
+  if (s.url && httpUrl(s.url))
+    out.push({ kind: "url_prefix", value: s.url, label: subjectTitle(s).slice(0, 300) })
   return out
 }
 
-export function EntrySheet({ entry, onClose }: { entry: TimelineEntry | null; onClose: () => void }) {
+export function EntrySheet({
+  entry,
+  request,
+  activity,
+  onClose,
+}: {
+  entry: TimelineEntry | null
+  request?: RequestItem
+  activity?: ActivityEntry
+  onClose: () => void
+}) {
   const groups = useGroups()
+  const visit = entry?.type === "activity" ? entry : activity
   const subject = entry && "subject" in entry ? entry.subject : null
   const checkId =
-    entry?.type === "decision" ? entry.id : entry?.type === "activity" ? entry.decision?.check_id : undefined
+    entry?.type === "decision"
+      ? entry.id
+      : entry?.type === "activity"
+        ? entry.decision?.check_id
+        : entry?.type === "challenge" || entry?.type === "request"
+          ? entry.check_id
+          : undefined
   const check = useQuery({
     queryKey: ["check", checkId],
     queryFn: () => data(api.GET("/api/checks/{check_id}", { params: { path: { check_id: checkId! } } })),
     enabled: !!checkId,
   })
-  const choices = subject ? matcherChoices(subject) : []
+  const choices =
+    subject && !["guardian.unlock", "guardian.unpair"].includes(subject.bundle_id ?? "")
+      ? matcherChoices(subject)
+      : []
   const [pick, setPick] = useState(0)
   const m = choices[Math.min(pick, choices.length - 1)]
   return (
@@ -262,16 +332,44 @@ export function EntrySheet({ entry, onClose }: { entry: TimelineEntry | null; on
               ) : (
                 <p className="esheet-url">
                   {subject.url ??
-                    (subject.process ? `${subject.process} · ${subject.bundle_id}` : subject.bundle_id)}
+                    (request && ["guardian.unlock", "guardian.unpair"].includes(subject.bundle_id ?? "")
+                      ? request.device_name
+                      : subject.process
+                        ? `${subject.process} · ${subject.bundle_id}`
+                        : subject.bundle_id)}
                 </p>
               )}
-              {entry.type === "activity" && (
+              {entry.type === "request" && (
+                <p className="muted">
+                  {request && `${request.kid_name} · `}
+                  {grantText(entry)}
+                  {request?.resolved_by && ` by ${request.resolved_by}`}
+                </p>
+              )}
+              {visit && (
                 <p className="muted num">
-                  {clock(entry.started_at)}–{clock(entry.ended_at)}, {dur(entry.seconds)} on screen
+                  {timeRange(visit.started_at, visit.ended_at)}, {dur(visit.seconds)} on screen
                 </p>
               )}
             </div>
           </div>
+          {(entry.type === "decision" || entry.type === "challenge") && entry.count > 1 && (
+            <p className="muted num">
+              {entry.count} {entry.type === "decision" ? "checks" : "responses"} ·{" "}
+              {timeRange(entry.at, entry.last_at)}
+            </p>
+          )}
+          {entry.type === "request" && (
+            <>
+              {entry.message && <blockquote className="req-msg">{entry.message}</blockquote>}
+              {entry.resolution_reason && <p>{entry.resolution_reason}</p>}
+            </>
+          )}
+          {entry.type === "challenge" && (
+            <p>{entry.choice === "continue" ? "Continued" : "Went back"} after a challenge</p>
+          )}
+          {check.isLoading && <div className="skeleton" style={{ height: 80 }} />}
+          {check.isError && <p className="error-line">{check.error.message}</p>}
           {check.data && (
             <Explain
               decision={check.data.decision}
@@ -292,7 +390,12 @@ export function EntrySheet({ entry, onClose }: { entry: TimelineEntry | null; on
                   onChange={(v) => setPick(Number(v))}
                   options={choices.map((c, i) => ({
                     value: String(i),
-                    label: c.kind === "youtube_channel" ? `Channel ${c.label ?? ""}` : (c.label ?? c.value),
+                    label:
+                      c.kind === "youtube_channel"
+                        ? `Channel ${c.label ?? ""}`
+                        : c.kind === "url_prefix"
+                          ? "Page prefix"
+                          : (c.label ?? c.value),
                   }))}
                 />
               )}

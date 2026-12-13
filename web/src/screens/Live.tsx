@@ -5,6 +5,7 @@ import type { KidLive } from "../api/types"
 import { ago, dur, timer } from "../lib/format"
 import { useLive, useNow } from "../lib/live"
 import { httpUrl, subjectTitle, subjectWhere, whereUrl } from "../lib/subject"
+import { ActiveBlock, BlockButton } from "../ui/AccessControls"
 import { Empty } from "../ui/controls"
 import { ActionPill, DECISION_PAST } from "../ui/actions"
 import { aiNote, Entry, entryKey } from "../ui/Entry"
@@ -37,38 +38,43 @@ export function LivePage() {
       /* private mode */
     }
   }
-  const shown = kids?.filter((k) => !pick.length || pick.includes(k.kid.id)) ?? []
-  const toggle = (id: string) => save(pick.includes(id) ? pick.filter((x) => x !== id) : [...pick, id])
+  const selected = pick.filter((id) => kids?.some((k) => k.kid.id === id))
+  const shown = kids?.filter((k) => !selected.length || selected.includes(k.kid.id)) ?? []
+  const toggle = (id: string) =>
+    save(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id])
 
   return (
     <>
-      <header className="page-head">
+      <header className="page-head live-head">
         <h1>Live</h1>
         <span className={`conn ${conn}`} title={conn === "open" ? "Connected" : "Reconnecting"}>
           <span className="pulse" />
           {conn !== "open" && "Reconnecting"}
         </span>
         {kids && kids.length > 0 && (
-          <button
-            type="button"
-            className="btn sm primary"
-            onClick={() => openComposer({ kidIds: pick.length ? pick : kids.map((k) => k.kid.id) })}
-          >
-            <MessageCircle size={16} />
-            Message
-          </button>
+          <>
+            <BlockButton kidIds={shown.map((k) => k.kid.id)} />
+            <button
+              type="button"
+              className="btn sm primary"
+              onClick={() => openComposer({ kidIds: shown.map((k) => k.kid.id) })}
+            >
+              <MessageCircle size={16} />
+              Message
+            </button>
+          </>
         )}
       </header>
       {kids && kids.length > 1 && (
         <div className="chips live-pick" role="group" aria-label="Kids">
-          <button className="chip" aria-pressed={!pick.length} onClick={() => save([])}>
+          <button className="chip" aria-pressed={!selected.length} onClick={() => save([])}>
             Everyone
           </button>
           {kids.map((k) => (
             <button
               key={k.kid.id}
               className="chip"
-              aria-pressed={pick.includes(k.kid.id)}
+              aria-pressed={selected.includes(k.kid.id)}
               onClick={() => toggle(k.kid.id)}
             >
               <span className="dot" style={{ "--c": k.kid.color } as React.CSSProperties} />
@@ -142,6 +148,7 @@ function KidPanel({ k }: { k: KidLive }) {
         </button>
       </header>
 
+      {k.kid.focus && <ActiveBlock kid={k.kid} />}
       {cur ? (
         <div className="now">
           <SubjectIcon subject={cur.subject} size={56} />

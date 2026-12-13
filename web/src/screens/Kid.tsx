@@ -3,6 +3,7 @@ import { NavLink, useParams } from "react-router"
 import { useGroups, useKid } from "../api/queries"
 import { age } from "../lib/format"
 import { useLive } from "../lib/live"
+import { ActiveBlock, BlockButton, UnlockButton } from "../ui/AccessControls"
 import { DecisionCheck } from "../ui/DecisionCheck"
 import { KidAvatar } from "../ui/Kid"
 import { KidMessageCard } from "../ui/KidMessage"
@@ -27,9 +28,11 @@ export function KidPage() {
   const groups = useGroups()
   const { kids } = useLive()
   const openComposer = useMessageComposer()
-  const liveMessage = kids?.find((x) => x.kid.id === id)?.message ?? null
+  const live = kids?.find((x) => x.kid.id === id)
+  const liveMessage = live?.message
+  const current = k && live ? { ...k, focus: live.kid.focus } : k
   return (
-    <div style={{ "--c": k?.color } as React.CSSProperties}>
+    <div key={id} style={{ "--c": k?.color } as React.CSSProperties}>
       <header className="page-head kid-head">
         {k && <KidAvatar kid={k} size={44} />}
         <h1>
@@ -37,12 +40,17 @@ export function KidPage() {
           {k?.birthdate && <span className="kid-age num">{age(k.birthdate)}</span>}
         </h1>
         {k && (
-          <button type="button" className="btn sm primary" onClick={() => openComposer({ kidIds: [k.id] })}>
-            <MessageCircle size={16} />
-            Message
-          </button>
+          <div className="kid-actions">
+            <BlockButton kidIds={[id]} />
+            <UnlockButton kid={current ?? k} />
+            <button type="button" className="btn sm primary" onClick={() => openComposer({ kidIds: [k.id] })}>
+              <MessageCircle size={16} />
+              Message
+            </button>
+          </div>
         )}
       </header>
+      {current?.focus && <ActiveBlock kid={current} />}
       {k && liveMessage && (
         <div className="kid-msg-wrap">
           <KidMessageCard kid={k} message={liveMessage} />

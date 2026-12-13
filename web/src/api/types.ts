@@ -48,7 +48,7 @@ export type Decision = "allow" | "block" | "challenge"
 /** `trace` of a check or preview (architecture > Rules engine). */
 export interface TraceAction {
   action: Action
-  kind: "schedule" | "limit" | "default"
+  kind: "schedule" | "limit" | "default" | "focus" | "unlock"
   group_id: string | null
   group_name: string | null
   policy_id: string | null
@@ -64,6 +64,7 @@ export interface TraceAction {
 }
 export type LlmReview = "allow" | "allow_notify" | "challenge" | "block_ask" | "block"
 export interface Trace {
+  continued_check_id?: string
   groups?: { id: string; name: string }[]
   grant?: { id: string; scope_kind: string; label: string } | null
   actions?: TraceAction[]

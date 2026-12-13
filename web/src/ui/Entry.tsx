@@ -1,6 +1,6 @@
 import { Inbox, Laptop, MessageCircleQuestion, Sparkles, Volume2 } from "lucide-react"
 import type { KeyboardEvent } from "react"
-import type { Action, Subject, TimelineEntry } from "../api/types"
+import type { Action, ActivityEntry, Subject, TimelineEntry, RequestItem, RequestEntry } from "../api/types"
 import { clock, dur, durShort, minutesLabel } from "../lib/format"
 import { httpUrl, subjectTitle, subjectWhere, whereUrl } from "../lib/subject"
 import { ActionIcon, DECISION_PAST, SOURCE_LABEL } from "./actions"
@@ -15,8 +15,15 @@ export const ALERT_TEXT: Record<string, string> = {
   unpaired: "Unpaired",
 }
 
-function grantMinutes(g: { starts_at: string; ends_at: string }): number {
-  return Math.round((new Date(g.ends_at).getTime() - new Date(g.starts_at).getTime()) / 60000)
+const STATUS_WORD = { approved: "Approved", denied: "Denied", expired: "Expired", pending: "Waiting" }
+
+export function grantText(r: RequestItem | RequestEntry) {
+  if (r.subject.bundle_id === "guardian.unpair" && r.status === "approved") return "Unpaired"
+  if (r.permanent_action === "allow") return "AI skipped"
+  if (r.permanent_action === "block") return "Always blocked"
+  if (r.status !== "approved" || !r.grant) return STATUS_WORD[r.status]
+  const m = Math.round((new Date(r.grant.ends_at).getTime() - new Date(r.grant.starts_at).getTime()) / 60000)
+  return `Approved ${minutesLabel(m)}`
 }
 
 /** The AI justification of an AI decision: the note for parents, else the reason shown to the kid. */
@@ -31,10 +38,12 @@ export function entryKey(e: TimelineEntry): string {
 /** One timeline line. `compact` drops the reason line (Live panels). */
 export function Entry({
   e,
+  activity,
   compact,
   onOpen,
 }: {
   e: TimelineEntry
+  activity?: ActivityEntry
   compact?: boolean
   onOpen?: (e: TimelineEntry) => void
 }) {
@@ -60,7 +69,7 @@ export function Entry({
     const a = e as Extract<TimelineEntry, { started_at: string }>
     const where = subjectWhere(a.subject)
     const d = a.decision?.decision
-    const ai = aiNote(a.decision)
+    const ai = d === "allow" ? null : aiNote(a.decision)
     return (
       <div className={`entry activity${a.open ? " open" : ""}${clickable}`} {...rowProps}>
         <time className="t num">{clock(a.started_at)}</time>
@@ -119,10 +128,13 @@ export function Entry({
             <span className="sub wrap">{e.parent_note || e.reason}</span>
           )}
         </span>
-        <span className="meta">
-          {e.count > 1 && <span className="count num">×{e.count}</span>}
-          <span className="src">{SOURCE_LABEL[e.source]}</span>
-        </span>
+        {activity ? (
+          <span className="dur num">{dur(activity.seconds)}</span>
+        ) : (
+          <span className="meta">
+            <span className="src">{SOURCE_LABEL[e.source]}</span>
+          </span>
+        )}
       </div>
     )
   }
@@ -131,34 +143,26 @@ export function Entry({
     return (
       <div className={`entry event k-challenge${clickable}`} {...rowProps}>
         <time className="t num">{clock(e.at)}</time>
-        <span className={`eicon ${cont ? "challenge" : "allow"}`}>
+        <span className="eicon challenge" title="Challenge" aria-label="Challenge">
           <MessageCircleQuestion size={16} strokeWidth={2.4} />
         </span>
         <span className="grow">
           <span className="title">
             <b>{cont ? "Continued" : "Went back"}</b> {titleLink(e.subject)}
           </span>
-          {!compact && e.reason && <span className="sub wrap">{e.reason}</span>}
+          {!compact && (e.parent_note || e.reason) && (
+            <span className="sub wrap">{e.parent_note || e.reason}</span>
+          )}
         </span>
-        {e.count > 1 && (
-          <span className="meta">
-            <span className="count num">×{e.count}</span>
-          </span>
+        {activity ? (
+          <span className="dur num">{dur(activity.seconds)}</span>
+        ) : (
+          !compact && <span className="meta">Challenge</span>
         )}
       </div>
     )
   }
   if (e.type === "request") {
-    const st =
-      e.subject.bundle_id === "guardian.unpair" && e.status === "approved"
-        ? "Unpaired"
-        : e.permanent_action === "allow"
-          ? "Always allowed"
-          : e.permanent_action === "block"
-            ? "Always blocked"
-            : e.status === "approved" && e.grant
-              ? `Approved ${minutesLabel(grantMinutes(e.grant))}`
-              : { pending: "Waiting", approved: "Approved", denied: "Denied", expired: "Expired" }[e.status]
     return (
       <div className={`entry event k-request ${e.status}${clickable}`} {...rowProps}>
         <time className="t num">{clock(e.at)}</time>
@@ -172,7 +176,7 @@ export function Entry({
           {!compact && e.message && <span className="sub wrap">“{e.message}”</span>}
           {!compact && e.resolution_reason && <span className="sub wrap">{e.resolution_reason}</span>}
         </span>
-        <span className={`rstatus ${e.status}`}>{st}</span>
+        <span className={`rstatus ${e.status}`}>{grantText(e)}</span>
       </div>
     )
   }

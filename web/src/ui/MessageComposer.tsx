@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { api, data } from "../api/client"
 import { useLive } from "../lib/live"
 import { AutoTextarea } from "./AutoTextarea"
-import { KidAvatar } from "./Kid"
+import { KidPicker } from "./Kid"
 import { Sheet } from "./Sheet"
 import { useToast } from "./Toast"
 
@@ -88,14 +88,6 @@ export function MessageComposerProvider({ children }: { children: ReactNode }) {
     })
   }, [onMessageEvent])
 
-  const allSelected = kidList.length > 0 && selected.length === kidList.length
-  const toggleKid = (id: string) => {
-    setSelected((xs) => (xs.includes(id) ? xs.filter((x) => x !== id) : [...xs, id]))
-  }
-  const toggleAll = () => {
-    setSelected(allSelected ? [] : kidList.map((k) => k.id))
-  }
-
   const trimmed = body.trim()
   const canSend = !busy && selected.length > 0 && trimmed.length > 0
 
@@ -146,32 +138,7 @@ export function MessageComposerProvider({ children }: { children: ReactNode }) {
             void submit()
           }}
         >
-          {kidList.length > 1 ? (
-            <div className="chips msg-picks" role="group" aria-label="Recipients">
-              <button type="button" className="chip" aria-pressed={allSelected} onClick={toggleAll}>
-                Everyone
-              </button>
-              {kidList.map((k) => (
-                <button
-                  key={k.id}
-                  type="button"
-                  className="chip"
-                  aria-pressed={selected.includes(k.id)}
-                  onClick={() => toggleKid(k.id)}
-                >
-                  <span className="dot" style={{ "--c": k.color } as React.CSSProperties} />
-                  {k.name}
-                </button>
-              ))}
-            </div>
-          ) : (
-            kidList[0] && (
-              <div className="msg-one">
-                <KidAvatar kid={kidList[0]} size={24} />
-                <span>{kidList[0].name}</span>
-              </div>
-            )
-          )}
+          <KidPicker kids={kidList} selected={selected} onChange={setSelected} />
 
           {showQuote && (
             <div className="msg-quote" style={{ "--c": replyTo.kidColor } as React.CSSProperties}>

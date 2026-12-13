@@ -89,7 +89,7 @@ export function KidForm({
       )}
       {value.learned_summary !== undefined && (
         <div className="field">
-          <label htmlFor="kid-learned">Learned from requests</label>
+          <label htmlFor="kid-learned">AI preferences from comments</label>
           <AutoTextarea
             id="kid-learned"
             placeholder="None yet"

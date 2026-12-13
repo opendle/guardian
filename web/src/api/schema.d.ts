@@ -563,6 +563,58 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  "/api/kids/{kid_id}/unlock": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Unlock Kid */
+    post: operations["unlock_kid_api_kids__kid_id__unlock_post"]
+    /** Lock Kid */
+    delete: operations["lock_kid_api_kids__kid_id__unlock_delete"]
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  "/api/focus": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /** Set Focus */
+    put: operations["set_focus_api_focus_put"]
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  "/api/kids/{kid_id}/focus": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /** Remove Focus */
+    delete: operations["remove_focus_api_kids__kid_id__focus_delete"]
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   "/api/devices": {
     parameters: {
       query?: never
@@ -1374,6 +1426,10 @@ export interface components {
     }
     /** ChallengeEntry */
     ChallengeEntry: {
+      /** Check Id */
+      check_id?: string | null
+      /** Parent Note */
+      parent_note?: string | null
       /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
@@ -1435,6 +1491,8 @@ export interface components {
     }
     /** ConfigOut */
     ConfigOut: {
+      /** Unlocked Until */
+      unlocked_until?: string | null
       /** Config Version */
       config_version: number
       device: components["schemas"]["DeviceRef"]
@@ -1624,7 +1682,7 @@ export interface components {
       screen: ("active" | "locked" | "asleep") | null
       /**
        * Unlocked Until
-       * @description A parent unlock code turned off protection until then
+       * @description Protection is off until this time
        */
       unlocked_until: string | null
       /** Open Alerts */
@@ -1692,6 +1750,25 @@ export interface components {
       version?: string | null
       /** Instances */
       instances?: number | null
+    }
+    /** FocusIn */
+    FocusIn: {
+      /** Kid Ids */
+      kid_ids: string[]
+      /** Group Ids */
+      group_ids: string[]
+      /**
+       * Ends At
+       * Format: date-time
+       */
+      ends_at: string
+    }
+    /** FocusOut */
+    FocusOut: {
+      /** Group Ids */
+      group_ids: string[]
+      /** Ends At */
+      ends_at: string
     }
     /** GrantIn */
     GrantIn: {
@@ -1914,6 +1991,7 @@ export interface components {
     }
     /** KidOut */
     KidOut: {
+      focus?: components["schemas"]["FocusOut"] | null
       /** Id */
       id: string
       /** Name */
@@ -2220,6 +2298,8 @@ export interface components {
     }
     /** RequestEntry */
     RequestEntry: {
+      /** Check Id */
+      check_id?: string | null
       /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
@@ -2249,6 +2329,12 @@ export interface components {
     }
     /** RequestOut */
     RequestOut: {
+      /** Check Id */
+      check_id?: string | null
+      /** Reason */
+      reason?: string | null
+      /** Parent Note */
+      parent_note?: string | null
       /** Id */
       id: string
       /** Kid Id */
@@ -2389,6 +2475,8 @@ export interface components {
       offline_default_action: "allow" | "block" | "challenge"
       /** Llm Wait Seconds */
       llm_wait_seconds: number
+      /** Cache Minutes */
+      cache_minutes: number
       /** Silent After Minutes */
       silent_after_minutes: number
       /** Extension Missing Seconds */
@@ -2422,6 +2510,8 @@ export interface components {
       offline_default_action?: ("allow" | "block" | "challenge") | null
       /** Llm Wait Seconds */
       llm_wait_seconds?: number | null
+      /** Cache Minutes */
+      cache_minutes?: number | null
       /** Silent After Minutes */
       silent_after_minutes?: number | null
       /** Extension Missing Seconds */
@@ -2604,7 +2694,7 @@ export interface components {
       pending_ui_delay_ms?: number
       /**
        * Max Ttl Seconds
-       * @default 900
+       * @default 3600
        */
       max_ttl_seconds?: number
       /**
@@ -2627,6 +2717,8 @@ export interface components {
       kid_ids: string[]
       /** Last Seen At */
       last_seen_at: string
+      /** Example Url */
+      example_url?: string | null
       /**
        * Example
        * @description A title or URL seen for this item
@@ -4472,6 +4564,204 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["UnlockCodeOut"]
         }
+      }
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+    }
+  }
+  unlock_kid_api_kids__kid_id__unlock_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        kid_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UnlockCodeIn"]
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["DeviceOut"][]
+        }
+      }
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+    }
+  }
+  lock_kid_api_kids__kid_id__unlock_delete: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        kid_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+    }
+  }
+  set_focus_api_focus_put: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FocusIn"]
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["KidOut"][]
+        }
+      }
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"]
+        }
+      }
+    }
+  }
+  remove_focus_api_kids__kid_id__focus_delete: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        kid_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
       }
       /** @description Bad Request */
       400: {

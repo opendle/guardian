@@ -133,8 +133,14 @@ export function age(birth: string, today = localDate()): number {
 
 /** UTC instant of local midnight starting `ymd` in the display zone. */
 export function midnightUtc(ymd: string, tz = getZone()): Date {
-  const [y, m, d] = ymd.split("-").map(Number) as [number, number, number]
-  let t = Date.UTC(y, m - 1, d)
+  return zonedTime(ymd + "T00:00", tz)
+}
+
+/** A datetime-local input uses the family time zone, even when the parent travels. */
+export function zonedTime(value: string, tz = getZone()): Date {
+  const target = Date.parse(value + "Z")
+  if (!Number.isFinite(target)) return new Date(NaN)
+  let t = target
   // Two passes handle DST: offset at the guess, then at the corrected time.
   for (let i = 0; i < 2; i++) {
     const p = new Intl.DateTimeFormat("en-GB", {
@@ -149,7 +155,7 @@ export function midnightUtc(ymd: string, tz = getZone()): Date {
       .formatToParts(new Date(t))
       .reduce<Record<string, number>>((o, x) => ((o[x.type] = Number(x.value)), o), {})
     const asUtc = Date.UTC(p.year!, p.month! - 1, p.day!, p.hour!, p.minute!)
-    t += Date.UTC(y, m - 1, d) - asUtc
+    t += target - asUtc
   }
   return new Date(t)
 }

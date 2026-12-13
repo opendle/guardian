@@ -34,6 +34,10 @@ test("approve and deny access requests", async ({ page, request }) => {
   await expect(card2).toBeHidden()
   expect((await (await request.get(`/api/requests/${id2}`)).json()).status).toBe("denied")
   await expect(page.getByText("Approved 30 min").first()).toBeVisible()
+  const earlier = page.locator(".row").filter({ hasText: "Approved 30 min" }).first()
+  await expect(earlier.getByRole("link")).toHaveAttribute("href", "https://www.roblox.com/games/1")
+  await earlier.getByRole("button", { name: /Details for/ }).click()
+  await expect(page.getByRole("dialog")).toContainText("Just 20 minutes please")
 })
 
 test("a new request shows a toast on any page", async ({ page, request }) => {
@@ -69,7 +73,7 @@ test("always allow, always block, reason, unpair request, and re-pair code", asy
   await dialog.getByRole("button", { name: "Education" }).click()
   await expect(dialog).toBeHidden()
   await allowCard.getByPlaceholder("Reason (optional)").fill("Good science site")
-  await allowCard.getByRole("button", { name: "Always allow" }).click()
+  await allowCard.getByRole("button", { name: "Always skip AI" }).click()
   await expect(allowCard).toBeHidden()
   const rAllow = await (await request.get(`/api/requests/${idAllow}`)).json()
   expect(rAllow.status).toBe("approved")
@@ -101,7 +105,7 @@ test("always allow, always block, reason, unpair request, and re-pair code", asy
   })
   await page.goto(`/requests/${idUnpair}`)
   const unpairCard = page.getByTestId("request").filter({ hasText: "Unpair Mac" })
-  await unpairCard.getByRole("button", { name: "Unpair" }).click()
+  await unpairCard.getByRole("button", { name: "Unpair", exact: true }).click()
   await expect(unpairCard).toBeHidden()
 
   await page.goto(`/kids/${k!.id}/devices`)
@@ -112,9 +116,9 @@ test("always allow, always block, reason, unpair request, and re-pair code", asy
   await expect(pairingCode).toBeVisible()
   await expect(page.getByRole("heading", { name: "Paired", exact: true })).toBeHidden()
 
-  // 4. Learned from requests exposed below Instructions for the AI in Settings and Kid Profile.
+  // 4. AI preferences from comments exposed below Instructions for the AI in Settings and Kid Profile.
   await page.goto("/settings")
-  await expect(page.getByLabel("Learned from requests, all kids")).toBeVisible()
+  await expect(page.getByLabel("AI preferences from comments, all kids")).toBeVisible()
   await page.goto(`/kids/${k!.id}/profile`)
-  await expect(page.getByLabel("Learned from requests")).toBeVisible()
+  await expect(page.getByLabel("AI preferences from comments")).toBeVisible()
 })

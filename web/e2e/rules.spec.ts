@@ -73,6 +73,9 @@ test("edit a weekly schedule and a limit, then preview the decision", async ({ p
 
 test("sort an unknown site into a group", async ({ page }) => {
   await page.goto("/rules/sort")
+  const site = page.getByRole("link", { name: "lichess.org", exact: true })
+  await expect(site).toHaveAttribute("href", "https://lichess.org/")
+  await expect(site).toHaveAttribute("target", "_blank")
   const row = page.getByRole("button", { name: /lichess\.org/ })
   await row.click()
   await page.getByRole("dialog").getByRole("button", { name: "Education" }).click()

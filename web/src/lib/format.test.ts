@@ -15,6 +15,7 @@ import {
   spanRange,
   timer,
   until,
+  zonedTime,
 } from "./format"
 
 beforeAll(() => setZone("Europe/Paris"))
@@ -41,6 +42,12 @@ describe("dates in the display zone", () => {
   it("uses the zone for clock and day", () => {
     expect(clock("2026-12-03T22:30:00Z")).toBe("23:30")
     expect(localDate("2026-12-03T23:30:00Z")).toBe("2026-12-04")
+  })
+  it("uses the family time zone for custom end times", () => {
+    expect(zonedTime("2026-03-29T04:30").toISOString()).toBe("2026-03-29T02:30:00.000Z")
+    expect(zonedTime("2026-10-25T13:15").toISOString()).toBe("2026-10-25T12:15:00.000Z")
+    expect(zonedTime("2026-01-01T01:15", "Asia/Dubai").toISOString()).toBe("2025-12-31T21:15:00.000Z")
+    expect(zonedTime("").getTime()).toBeNaN()
   })
   it("labels days", () => {
     expect(dayLabel("2026-12-03", "2026-12-03")).toBe("Today")

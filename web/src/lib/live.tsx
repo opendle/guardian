@@ -16,6 +16,10 @@ interface LiveState {
   at: Record<string, number>
   /** server_time - local time, in ms. */
   skew: number
+  setAccess: (
+    kidId: string,
+    changes: { focus?: KidLive["kid"]["focus"]; unlocked?: KidLive["devices"] },
+  ) => void
   /** Optimistically update one kid's active message in live state. */
   setMessage: (kidId: string, msg: KidMessage | null) => void
   /** Subscribe to live message events (replies, acks, dismissals). */
@@ -27,6 +31,7 @@ const Ctx = createContext<LiveState>({
   conn: "connecting",
   at: {},
   skew: 0,
+  setAccess: () => {},
   setMessage: () => {},
   onMessageEvent: () => () => {},
 })
@@ -63,7 +68,7 @@ function applyMessageEvent(prev: KidMessage | null | undefined, ev: LiveMessageE
 }
 
 export function LiveProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<Omit<LiveState, "setMessage" | "onMessageEvent">>({
+  const [state, setState] = useState<Omit<LiveState, "setAccess" | "setMessage" | "onMessageEvent">>({
     kids: null,
     conn: "connecting",
     at: {},
@@ -79,6 +84,26 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     toastRef.current = toast
     navRef.current = nav
   })
+
+  const setAccess = useCallback<LiveState["setAccess"]>((kidId, { focus, unlocked }) => {
+    setState((s) => ({
+      ...s,
+      kids:
+        s.kids?.map((x) => {
+          if (x.kid.id !== kidId) return x
+          return {
+            ...x,
+            kid: focus === undefined ? x.kid : { ...x.kid, focus },
+            devices: unlocked
+              ? x.devices.map((d) => ({
+                  ...d,
+                  unlocked_until: unlocked.find((u) => u.id === d.id)?.unlocked_until ?? null,
+                }))
+              : x.devices,
+          }
+        }) ?? null,
+    }))
+  }, [])
 
   const setMessage = useCallback((kidId: string, msg: KidMessage | null) => {
     setState((s) => ({
@@ -121,6 +146,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
         }
       })
       void qc.invalidateQueries({ queryKey: ["timeline", k.kid.id] })
+      void qc.invalidateQueries({ queryKey: [...keys.challenges, k.kid.id] })
     })
     es.addEventListener("message", (e) => {
       const ev = JSON.parse((e as MessageEvent).data) as LiveMessageEvent
@@ -163,7 +189,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     return () => es.close()
   }, [qc])
 
-  return <Ctx.Provider value={{ ...state, setMessage, onMessageEvent }}>{children}</Ctx.Provider>
+  return <Ctx.Provider value={{ ...state, setAccess, setMessage, onMessageEvent }}>{children}</Ctx.Provider>
 }
 
 /** Re-render every second while mounted. */

@@ -51,6 +51,7 @@ export function Explain({
   const active = new Set(actions.map((a) => a.group_id))
   const quiet = (trace.groups ?? []).filter((g) => !active.has(g.id))
   const llm = trace.llm
+  const explanation = trace.continued_check_id ? "Continued after a challenge" : reason
   return (
     <div className="explain">
       <div className={`verdict ${decision}`} data-testid="verdict">
@@ -59,7 +60,9 @@ export function Explain({
         </span>
         <div>
           <p className="v-word">{DECISION_PAST[decision]}</p>
-          {(reason || pending) && <p className="v-reason">{pending ? "Waiting for the AI" : reason}</p>}
+          {(explanation || pending) && (
+            <p className="v-reason">{pending ? "Waiting for the AI" : explanation}</p>
+          )}
         </div>
       </div>
       {trace.grant ? (
@@ -79,7 +82,11 @@ export function Explain({
               <li key={i} className={win ? "win" : "lost"}>
                 <span className="w-group">
                   <span className="dot" style={{ "--c": color(a.group_id) } as React.CSSProperties} />
-                  {a.group_name ?? "No group"}
+                  {a.kind === "focus"
+                    ? "Temporary block"
+                    : a.kind === "unlock"
+                      ? "Full unlock"
+                      : (a.group_name ?? "No group")}
                 </span>
                 <span className="w-what">{ruleText(a)}</span>
                 <span className={`w-act ${a.action}`}>
@@ -102,7 +109,7 @@ export function Explain({
           ))}
         </ul>
       )}
-      {note && <p className="v-note">{note}</p>}
+      {note && note !== reason && <p className="v-note">{note}</p>}
     </div>
   )
 }
