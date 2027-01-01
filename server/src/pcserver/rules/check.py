@@ -186,12 +186,13 @@ async def run_check(
     if not log:
         return result
 
-    def store() -> tuple[str, str | None, str | None, list[PushPayload]]:
+    def store() -> tuple[str, str | None, str | None, list[PushPayload], str, bool]:
         nonlocal decision, reason, ttl
         now = st.clock.now()
         pushes: list[PushPayload] = []
         req_id: str | None = None
         req_exp: str | None = None
+        created_request = False
         with session_scope(st.sessions) as db:
             srow = upsert_subject(db, subject, now)
             if decision == "challenge" and device_id:
@@ -242,6 +243,7 @@ async def run_check(
             db.add(c)
             db.flush()
             kid = db.get(Kid, kid_id)
+            kid_name = kid.name if kid is not None else "unknown"
             if source == "llm" and llm_review == "allow_notify" and kid is not None:
                 if parent_note and record_usage_notification(db, kid_id, subject, "llm_notice", now):
                     pushes.append(llm_notice_payload(kid, srow, parent_note))
@@ -292,6 +294,7 @@ async def run_check(
                         db.flush()
                         req_id = req.id
                         req_exp = fmt_ts(req.expires_at)
+                        created_request = True
                         pushes.append(
                             access_request_payload(req, kid, db.get(Device, device_id), parent_note)
                         )
@@ -312,15 +315,17 @@ async def run_check(
                         "at": fmt_ts(now),
                     },
                 )
-            return c.id, req_id, req_exp, pushes
+            return c.id, req_id, req_exp, pushes, kid_name, created_request
 
-    check_id, req_id, req_exp, pushes = await run_in_threadpool(store)
+    check_id, req_id, req_exp, pushes, kid_name, created_request = await run_in_threadpool(store)
     result.check_id = check_id
     result.request_id = req_id
     result.request_expires_at = req_exp
     st.metrics.record_check(
-        result.decision, result.source, subject.kind, time.monotonic() - t0, result.llm_pending
+        kid_name, result.decision, result.source, subject.kind, time.monotonic() - t0, result.llm_pending
     )
+    if created_request:
+        st.metrics.record_access_request(kid_name, "requested")
     for p in pushes:
         if p.request_id is not None:
             st.hub.publish(

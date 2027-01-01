@@ -21,7 +21,7 @@ from ..rules import timeutil
 from ..rules.service import get_settings, tz_of
 from ..security import sha256
 from ..subjects import SubjectInfo
-from .client import LlmDecision, LlmError, preferences_for_review
+from .client import LlmDecision, LlmError, LlmUsage, preferences_for_review
 from .context import age_on, build_payload
 from .prompt import PROMPT_VERSION
 
@@ -111,12 +111,13 @@ class LlmService:
         if self.client is None:
             raise LlmUnavailable
 
-        def prepare() -> tuple[LlmResult | None, Key, dict[str, Any], datetime, float]:
+        def prepare() -> tuple[LlmResult | None, Key, str, dict[str, Any], datetime, float]:
             now = st.clock.now()
             with session_scope(st.sessions) as db:
                 kid = db.get(Kid, kid_id)
                 if kid is None:
                     raise LlmUnavailable
+                kid_name = kid.name
                 settings = get_settings(db)
                 tz = tz_of(db)
                 ih = self._instructions_hash(
@@ -160,7 +161,7 @@ class LlmService:
                         row.model,
                         row.latency_ms,
                     )
-                    return hit, key, {}, row.expires_at, 0
+                    return hit, key, kid_name, {}, row.expires_at, 0
                 payload = build_payload(
                     db,
                     kid,
@@ -174,31 +175,38 @@ class LlmService:
                 return (
                     None,
                     key,
+                    kid_name,
                     payload,
                     timeutil.next_local_midnight(now, tz),
                     float(settings.llm_wait_seconds),
                 )
 
-        hit, key, payload, expires, wait = await run_in_threadpool(prepare)
+        hit, key, kid_name, payload, expires, wait = await run_in_threadpool(prepare)
         if hit is not None:
-            st.metrics.record_llm_request("decide", "cache_hit")
+            st.metrics.record_llm_request(kid_name, "decide", "cache_hit")
             return hit
         task = self.inflight.get(key)
         if task is None:
-            task = st.spawn(self._run(st, key, subject.key, payload, expires))
+            task = st.spawn(self._run(st, key, kid_name, subject.key, payload, expires))
             self.inflight[key] = task
         try:
             return await asyncio.wait_for(asyncio.shield(task), wait)
         except TimeoutError:
             self.pending.add(key)
-            st.metrics.record_llm_request("decide", "timeout")
+            st.metrics.record_llm_request(kid_name, "decide", "timeout")
             return None
         except Exception as e:
             log.warning("LLM call failed: %s", type(e).__name__)
             raise LlmFailed from e
 
     async def _run(
-        self, st: AppState, key: Key, subject_key: str, payload: dict[str, Any], expires: datetime
+        self,
+        st: AppState,
+        key: Key,
+        kid_name: str,
+        subject_key: str,
+        payload: dict[str, Any],
+        expires: datetime,
     ) -> LlmResult:
         assert self.client is not None
         if self._sem is None:
@@ -209,12 +217,15 @@ class LlmService:
                 try:
                     d = await self.client.decide(payload)
                 except (LlmError, json.JSONDecodeError):
-                    st.metrics.record_llm_request("decide", "parse_error", time.monotonic() - t0)
+                    st.metrics.record_llm_request(kid_name, "decide", "parse_error", time.monotonic() - t0)
                     raise
                 except Exception:
-                    st.metrics.record_llm_request("decide", "error", time.monotonic() - t0)
+                    st.metrics.record_llm_request(kid_name, "decide", "error", time.monotonic() - t0)
                     raise
-                st.metrics.record_llm_request("decide", "ok", time.monotonic() - t0)
+                st.metrics.record_llm_request(kid_name, "decide", "ok", time.monotonic() - t0)
+                st.metrics.record_llm_tokens(
+                    kid_name, "decide", d.model or self.client.model or "unknown", d.usage
+                )
 
             def store() -> list[str]:
                 with session_scope(st.sessions) as db:
@@ -263,8 +274,13 @@ class LlmService:
     ) -> None:
         """Learn from a parent's explanation. A temporary grant alone sets no precedent."""
         summarizer = getattr(self.client, "summarize_memory", None)
+        with_usage = getattr(self.client, "summarize_memory_with_usage", None)
         reason = (event.get("parent_reason") or "").strip()
-        if not callable(summarizer) or not reason or event.get("outcome") == "always_allowed":
+        if (
+            (not callable(summarizer) and not callable(with_usage))
+            or not reason
+            or event.get("outcome") == "always_allowed"
+        ):
             return
         feedback = {"outcome": event["outcome"], "parent_reason": reason}
         targets: list[tuple[str, str | None]] = [("global", None)] if all_kids else [(k, k) for k in kid_ids]
@@ -283,27 +299,37 @@ class LlmService:
         target_kid_id: str | None,
         event: dict[str, Any],
     ) -> None:
-        def read_current() -> str | None:
+        def read_current() -> tuple[str, str] | None:
             with session_scope(st.sessions) as db:
                 if target_kid_id is None:
-                    return get_settings(db).learned_summary or ""
+                    return (get_settings(db).learned_summary or ""), "global"
                 kid = db.get(Kid, target_kid_id)
-                return (kid.learned_summary or "") if kid is not None else None
+                return ((kid.learned_summary or ""), kid.name) if kid is not None else None
 
-        current = await run_in_threadpool(read_current)
-        if current is None:
+        loaded = await run_in_threadpool(read_current)
+        if loaded is None:
             return
+        current, kid_name = loaded
         cleaned = preferences_for_review(current)
+        payload = {"current_summary": cleaned, "event": event}
+        with_usage: Any = getattr(self.client, "summarize_memory_with_usage", None)
         t0 = time.monotonic()
         try:
-            updated = await summarizer({"current_summary": cleaned, "event": event})
+            if callable(with_usage):
+                call: Any = with_usage
+                updated, usage = await call(payload)
+            else:
+                updated = await summarizer(payload)
+                usage = LlmUsage()
         except (LlmError, json.JSONDecodeError):
-            st.metrics.record_llm_request("summarize_memory", "parse_error", time.monotonic() - t0)
+            st.metrics.record_llm_request(kid_name, "summarize_memory", "parse_error", time.monotonic() - t0)
             raise
         except Exception:
-            st.metrics.record_llm_request("summarize_memory", "error", time.monotonic() - t0)
+            st.metrics.record_llm_request(kid_name, "summarize_memory", "error", time.monotonic() - t0)
             raise
-        st.metrics.record_llm_request("summarize_memory", "ok", time.monotonic() - t0)
+        st.metrics.record_llm_request(kid_name, "summarize_memory", "ok", time.monotonic() - t0)
+        model = (self.client.model if self.client is not None else "") or "unknown"
+        st.metrics.record_llm_tokens(kid_name, "summarize_memory", model, usage)
         if not isinstance(updated, str):
             return
         updated = updated.strip()

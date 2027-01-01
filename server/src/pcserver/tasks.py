@@ -21,6 +21,7 @@ from .models import (
     Device,
     DeviceEvent,
     Invite,
+    Kid,
     KidMessage,
     LlmAnswer,
     Segment,
@@ -38,6 +39,7 @@ RETENTION = timedelta(days=400)
 
 def expire_requests(st: AppState) -> int:
     now = st.clock.now()
+    expired_kid_names: list[str] = []
     with session_scope(st.sessions) as db:
         rows = db.scalars(
             select(AccessRequest).where(AccessRequest.status == "pending", AccessRequest.expires_at <= now)
@@ -46,7 +48,9 @@ def expire_requests(st: AppState) -> int:
         for r in rows:
             r.status = "expired"
             r.resolved_at = r.expires_at
+            kid = db.get(Kid, r.kid_id)
             out.append((r.id, r.kid_id))
+            expired_kid_names.append(kid.name if kid is not None else "unknown")
         db.flush()
         for rid, kid_id in out:
             device_ids = list(
@@ -54,7 +58,9 @@ def expire_requests(st: AppState) -> int:
             )
             publish_devices(st, device_ids, "request_resolved", {"request_id": rid, "status": "expired"})
             st.hub.publish("parents", "request", {"request_id": rid, "kid_id": kid_id, "status": "expired"})
-        return len(out)
+    for kid_name in expired_kid_names:
+        st.metrics.record_access_request(kid_name, "expired")
+    return len(expired_kid_names)
 
 
 def retention(st: AppState) -> None:

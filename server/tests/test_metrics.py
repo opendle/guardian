@@ -9,6 +9,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -22,9 +23,18 @@ from pcserver.config import Config
 from pcserver.db import session_scope
 from pcserver.device import routes as device_routes
 from pcserver.hub import PARENTS, HubEvent, device_channel
-from pcserver.llm.client import LlmDecision, LlmError
+from pcserver.llm.client import LlmClient, LlmDecision, LlmError, LlmUsage
 from pcserver.metrics import Metrics, MetricsMiddleware, MetricsServer
-from pcserver.models import AccessRequest, Alert, Device, LlmAnswer, PushSubscription, Settings
+from pcserver.models import (
+    AccessRequest,
+    Alert,
+    ChallengeResponse,
+    Check,
+    Device,
+    LlmAnswer,
+    PushSubscription,
+    Settings,
+)
 from pcserver.rules.check import run_check
 from pcserver.state import AppState
 from pcserver.subjects import SubjectInfo
@@ -37,6 +47,7 @@ EXPECTED_METRICS = {
     "guardian_sse_connections",
     "guardian_llm_configured",
     "guardian_llm_inflight",
+    "guardian_kid_info",
     "guardian_llm_cache_entries",
     "guardian_push_subscriptions",
     "guardian_kids_total",
@@ -44,6 +55,10 @@ EXPECTED_METRICS = {
     "guardian_open_alerts",
     "guardian_pending_access_requests",
     "guardian_oldest_pending_request_seconds",
+    "guardian_checks_24h",
+    "guardian_access_requests_24h",
+    "guardian_challenge_responses_24h",
+    "guardian_llm_answers_24h",
     "guardian_process_start_time_seconds",
     "guardian_http_requests_total",
     "guardian_http_request_duration_seconds",
@@ -51,7 +66,10 @@ EXPECTED_METRICS = {
     "guardian_checks_total",
     "guardian_check_duration_seconds",
     "guardian_check_llm_pending_total",
+    "guardian_challenge_responses_total",
+    "guardian_access_requests_total",
     "guardian_llm_requests_total",
+    "guardian_llm_tokens_total",
     "guardian_llm_request_duration_seconds",
     "guardian_push_deliveries_total",
     "guardian_maintenance_last_tick_timestamp_seconds",
@@ -298,7 +316,12 @@ def test_check_and_llm_metrics(parent: TestClient, st: AppState, llm: FakeLlm, c
 
     # 4. Preview (log=False) must NOT increment guardian_checks_total.
     before_checks = _sample(
-        _parse(st), "guardian_checks_total", decision="allow", source="default", subject_kind="app"
+        _parse(st),
+        "guardian_checks_total",
+        kid="Alice",
+        decision="allow",
+        source="default",
+        subject_kind="app",
     )
     asyncio.run(
         run_check(
@@ -310,7 +333,14 @@ def test_check_and_llm_metrics(parent: TestClient, st: AppState, llm: FakeLlm, c
         )
     )
     assert (
-        _sample(_parse(st), "guardian_checks_total", decision="allow", source="default", subject_kind="app")
+        _sample(
+            _parse(st),
+            "guardian_checks_total",
+            kid="Alice",
+            decision="allow",
+            source="default",
+            subject_kind="app",
+        )
         == before_checks
     )
 
@@ -390,33 +420,78 @@ def test_check_and_llm_metrics(parent: TestClient, st: AppState, llm: FakeLlm, c
 
     parsed = _parse(st)
     assert (
-        _sample(parsed, "guardian_checks_total", decision="allow", source="default", subject_kind="app")
+        _sample(
+            parsed,
+            "guardian_checks_total",
+            kid="Alice",
+            decision="allow",
+            source="default",
+            subject_kind="app",
+        )
         == 1.0
     )
     assert (
-        _sample(parsed, "guardian_checks_total", decision="block", source="rule", subject_kind="app") == 1.0
+        _sample(
+            parsed, "guardian_checks_total", kid="Alice", decision="block", source="rule", subject_kind="app"
+        )
+        == 1.0
     )
     assert (
-        _sample(parsed, "guardian_checks_total", decision="challenge", source="llm", subject_kind="web")
+        _sample(
+            parsed,
+            "guardian_checks_total",
+            kid="Alice",
+            decision="challenge",
+            source="llm",
+            subject_kind="web",
+        )
         == 2.0
     )
     assert _sample(parsed, "guardian_check_duration_seconds_count", source="llm") == 2.0
-    assert _sample(parsed, "guardian_check_llm_pending_total") == 1.0
+    assert _sample(parsed, "guardian_check_llm_pending_total", kid="Alice") == 1.0
 
-    assert _sample(parsed, "guardian_llm_requests_total", operation="decide", outcome="ok") == 1.0
-    assert _sample(parsed, "guardian_llm_requests_total", operation="decide", outcome="cache_hit") == 1.0
-    assert _sample(parsed, "guardian_llm_requests_total", operation="decide", outcome="timeout") == 1.0
-    assert _sample(parsed, "guardian_llm_requests_total", operation="decide", outcome="parse_error") == 2.0
-    assert _sample(parsed, "guardian_llm_requests_total", operation="decide", outcome="error") == 1.0
-    assert (_sample(parsed, "guardian_llm_request_duration_seconds_count", operation="decide") or 0) >= 4.0
-
-    assert _sample(parsed, "guardian_llm_requests_total", operation="summarize_memory", outcome="ok") == 1.0
     assert (
-        _sample(parsed, "guardian_llm_requests_total", operation="summarize_memory", outcome="parse_error")
+        _sample(parsed, "guardian_llm_requests_total", kid="Alice", operation="decide", outcome="ok") == 1.0
+    )
+    assert (
+        _sample(parsed, "guardian_llm_requests_total", kid="Alice", operation="decide", outcome="cache_hit")
         == 1.0
     )
     assert (
-        _sample(parsed, "guardian_llm_requests_total", operation="summarize_memory", outcome="error") == 1.0
+        _sample(parsed, "guardian_llm_requests_total", kid="Alice", operation="decide", outcome="timeout")
+        == 1.0
+    )
+    assert (
+        _sample(parsed, "guardian_llm_requests_total", kid="Alice", operation="decide", outcome="parse_error")
+        == 2.0
+    )
+    assert (
+        _sample(parsed, "guardian_llm_requests_total", kid="Alice", operation="decide", outcome="error")
+        == 1.0
+    )
+    assert (_sample(parsed, "guardian_llm_request_duration_seconds_count", operation="decide") or 0) >= 4.0
+
+    assert (
+        _sample(
+            parsed, "guardian_llm_requests_total", kid="Alice", operation="summarize_memory", outcome="ok"
+        )
+        == 1.0
+    )
+    assert (
+        _sample(
+            parsed,
+            "guardian_llm_requests_total",
+            kid="Alice",
+            operation="summarize_memory",
+            outcome="parse_error",
+        )
+        == 1.0
+    )
+    assert (
+        _sample(
+            parsed, "guardian_llm_requests_total", kid="Alice", operation="summarize_memory", outcome="error"
+        )
+        == 1.0
     )
     assert _sample(parsed, "guardian_llm_request_duration_seconds_count", operation="summarize_memory") == 3.0
 
@@ -601,7 +676,7 @@ def test_device_route_metrics_and_rate_limiting(
     assert _sample(parsed, "guardian_device_events_total", type="other") == 1.0
     assert _sample(parsed, "guardian_rate_limited_total", endpoint="pair") == 1.0
     assert _sample(parsed, "guardian_rate_limited_total", endpoint="unlock") == 1.0
-    assert _sample(parsed, "guardian_devices", platform="macos", status="online") == 1.0
+    assert _sample(parsed, "guardian_devices", kid="Alice", platform="macos", status="online") == 1.0
     assert dev_id
 
 
@@ -674,12 +749,511 @@ def test_live_db_gauges(parent: TestClient, st: AppState, clock: FrozenClock) ->
     assert (_sample(parsed, "guardian_db_size_bytes", file="wal") or 0) >= 0
     assert _sample(parsed, "guardian_llm_configured") == 1.0
     assert _sample(parsed, "guardian_llm_inflight") == 0.0
-    assert _sample(parsed, "guardian_llm_cache_entries") == 1.0
+    assert _sample(parsed, "guardian_kid_info", kid="Alice") == 1.0
+    assert _sample(parsed, "guardian_llm_cache_entries", kid="Alice") == 1.0
     assert _sample(parsed, "guardian_kids_total") == 1.0
-    assert _sample(parsed, "guardian_devices", platform="macos", status="online") == 1.0
-    assert _sample(parsed, "guardian_devices", platform="ipados", status="pairing") == 1.0
-    assert _sample(parsed, "guardian_devices", platform="macos", status="revoked") is None
-    assert _sample(parsed, "guardian_open_alerts", kind="extension_missing") == 1.0
-    assert _sample(parsed, "guardian_open_alerts", kind="quit") is None
-    assert _sample(parsed, "guardian_pending_access_requests") == 1.0
+    assert _sample(parsed, "guardian_devices", kid="Alice", platform="macos", status="online") == 1.0
+    assert _sample(parsed, "guardian_devices", kid="Alice", platform="ipados", status="pairing") == 1.0
+    assert _sample(parsed, "guardian_devices", kid="Alice", platform="macos", status="revoked") is None
+    assert _sample(parsed, "guardian_open_alerts", kid="Alice", kind="extension_missing") == 1.0
+    assert _sample(parsed, "guardian_open_alerts", kid="Alice", kind="quit") is None
+    assert _sample(parsed, "guardian_pending_access_requests", kid="Alice") == 1.0
     assert _sample(parsed, "guardian_oldest_pending_request_seconds") == pytest.approx(120.0)
+
+
+def test_challenge_and_access_request_counters(
+    parent: TestClient, st: AppState, llm: FakeLlm, clock: FrozenClock
+) -> None:
+    alice = add_kid(parent, name="Alice")
+    bob = add_kid(parent, name="Bob")
+    _dev_a, tok_a = pair_device(parent, alice["id"], name="Alice Mac")
+    _dev_b, tok_b = pair_device(parent, bob["id"], name="Bob Mac")
+
+    # Challenge responses (duplicate id must not double count).
+    subj_web = {"kind": "web", "url": "https://www.youtube.com/watch?v=chal1", "host": "www.youtube.com"}
+    for cid, choice in (("ch-1", "continue"), ("ch-1", "continue"), ("ch-2", "go_back")):
+        r = parent.post(
+            "/api/device/v1/challenge-responses",
+            headers=bearer(tok_a),
+            json={"id": cid, "subject": subj_web, "choice": choice, "at": fmt_ts(clock.now())},
+        )
+        assert r.status_code == 204
+    r = parent.post(
+        "/api/device/v1/challenge-responses",
+        headers=bearer(tok_b),
+        json={"id": "ch-3", "subject": subj_web, "choice": "go_back", "at": fmt_ts(clock.now())},
+    )
+    assert r.status_code == 204
+
+    # Access request transitions:
+    # 1. Requested + temporary grant approve (Alice).
+    r = parent.post(
+        "/api/device/v1/access-requests",
+        headers=bearer(tok_a),
+        json={"id": "req-temp", "subject": {"kind": "app", "bundle_id": "com.test.a", "app_name": "App A"}},
+    )
+    assert r.status_code == 201
+    # Duplicate create must not double count.
+    r = parent.post(
+        "/api/device/v1/access-requests",
+        headers=bearer(tok_a),
+        json={"id": "req-temp", "subject": {"kind": "app", "bundle_id": "com.test.a", "app_name": "App A"}},
+    )
+    assert r.status_code == 201
+    assert parent.post("/api/requests/req-temp/approve", json={"minutes": 15}).status_code == 200
+
+    # 2. Requested + always approve (Alice).
+    r = parent.post(
+        "/api/device/v1/access-requests",
+        headers=bearer(tok_a),
+        json={"id": "req-always", "subject": {"kind": "app", "bundle_id": "com.test.b", "app_name": "App B"}},
+    )
+    assert r.status_code == 201
+    assert parent.post("/api/requests/req-always/approve", json={"always": True}).status_code == 200
+
+    # 3. Requested + unpair approve (Bob).
+    r = parent.post(
+        "/api/device/v1/access-requests",
+        headers=bearer(tok_b),
+        json={
+            "id": "req-unpair",
+            "subject": {"kind": "app", "bundle_id": "guardian.unpair", "app_name": "Unpair"},
+        },
+    )
+    assert r.status_code == 201
+    assert parent.post("/api/requests/req-unpair/approve", json={}).status_code == 200
+
+    # 4. block_ask LLM review auto-creates an access request (Alice) -> denied.
+    set_policy(
+        parent,
+        "Video streaming",
+        schedule=[{"weekdays": 127, "start": "00:00", "end": "00:00", "action": "llm"}],
+    )
+    llm.answer = ("block_ask", "This video needs a parent decision.", "Please check this video.")
+    r_chk = parent.post(
+        "/api/device/v1/check",
+        headers=bearer(tok_a),
+        json={
+            "subject": {
+                "kind": "web",
+                "url": "https://www.youtube.com/watch?v=blockask01",
+                "host": "www.youtube.com",
+            }
+        },
+    )
+    assert r_chk.status_code == 200
+    auto_req_id = r_chk.json()["request_id"]
+    assert auto_req_id is not None
+    assert parent.post(f"/api/requests/{auto_req_id}/deny", json={}).status_code == 200
+
+    # 5. Expiry via device get_access_request and via tasks.expire_requests (Alice).
+    r = parent.post(
+        "/api/device/v1/access-requests",
+        headers=bearer(tok_a),
+        json={
+            "id": "req-exp-get",
+            "subject": {"kind": "app", "bundle_id": "com.test.c", "app_name": "App C"},
+        },
+    )
+    assert r.status_code == 201
+    r = parent.post(
+        "/api/device/v1/access-requests",
+        headers=bearer(tok_a),
+        json={
+            "id": "req-exp-task",
+            "subject": {"kind": "app", "bundle_id": "com.test.d", "app_name": "App D"},
+        },
+    )
+    assert r.status_code == 201
+    clock.advance(hours=2)
+    r_get = parent.get("/api/device/v1/access-requests/req-exp-get", headers=bearer(tok_a))
+    assert r_get.status_code == 200 and r_get.json()["status"] == "expired"
+    assert tasks_mod.expire_requests(st) == 1
+
+    parsed = _parse(st)
+    assert _sample(parsed, "guardian_challenge_responses_total", kid="Alice", choice="continue") == 1.0
+    assert _sample(parsed, "guardian_challenge_responses_total", kid="Alice", choice="go_back") == 1.0
+    assert _sample(parsed, "guardian_challenge_responses_total", kid="Bob", choice="go_back") == 1.0
+
+    # Alice: req-temp, req-always, auto block_ask, req-exp-get, req-exp-task = 5 requested
+    assert _sample(parsed, "guardian_access_requests_total", kid="Alice", status="requested") == 5.0
+    assert _sample(parsed, "guardian_access_requests_total", kid="Alice", status="approved") == 2.0
+    assert _sample(parsed, "guardian_access_requests_total", kid="Alice", status="denied") == 1.0
+    assert _sample(parsed, "guardian_access_requests_total", kid="Alice", status="expired") == 2.0
+
+    assert _sample(parsed, "guardian_access_requests_total", kid="Bob", status="requested") == 1.0
+    assert _sample(parsed, "guardian_access_requests_total", kid="Bob", status="approved") == 1.0
+
+
+def test_llm_token_usage_metrics(parent: TestClient, st: AppState) -> None:
+    alice = add_kid(parent, name="Alice")
+    _dev_id, tok = pair_device(parent, alice["id"])
+    set_policy(
+        parent,
+        "Video streaming",
+        schedule=[{"weekdays": 127, "start": "00:00", "end": "00:00", "action": "llm"}],
+    )
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content)
+        schema_name = body.get("response_format", {}).get("json_schema", {}).get("name")
+        if schema_name == "memory_summary":
+            content = json.dumps({"preferences": ["Allow science videos."], "remove": []})
+            usage = {
+                "prompt_tokens": 120,
+                "completion_tokens": 35,
+                "total_tokens": 155,
+                "prompt_tokens_details": {"cached_tokens": 40},
+                "completion_tokens_details": {"reasoning_tokens": 10},
+            }
+        else:
+            content = json.dumps(
+                {"decision": "allow", "concern": "none", "kid_reason": "", "parent_note": "Educational."}
+            )
+            usage = {
+                "prompt_tokens": 500,
+                "completion_tokens": 80,
+                "total_tokens": 580,
+                "prompt_tokens_details": {"cached_tokens": 200},
+                "completion_tokens_details": {"reasoning_tokens": 25},
+            }
+        return httpx.Response(
+            200,
+            json={
+                "id": "chatcmpl-1",
+                "object": "chat.completion",
+                "created": 0,
+                "model": "gpt-test",
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": content},
+                    }
+                ],
+                "usage": usage,
+            },
+        )
+
+    st.llm.client = LlmClient(
+        "http://llm.test/v1",
+        "key",
+        "gpt-test",
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+
+    # 1. Decide call for Alice.
+    r = parent.post(
+        "/api/device/v1/check",
+        headers=bearer(tok),
+        json={
+            "subject": {
+                "kind": "web",
+                "url": "https://www.youtube.com/watch?v=tokentest1",
+                "host": "www.youtube.com",
+            }
+        },
+    )
+    assert r.status_code == 200 and r.json()["decision"] == "allow"
+
+    # 2. Kid-scoped and global summarize_memory calls.
+    asyncio.run(
+        st.llm.learn_from_decision(
+            st,
+            all_kids=False,
+            kid_ids=[alice["id"]],
+            event={"outcome": "approved", "parent_reason": "Allow science videos."},
+        )
+    )
+    asyncio.run(
+        st.llm.learn_from_decision(
+            st,
+            all_kids=True,
+            kid_ids=[],
+            event={"outcome": "approved", "parent_reason": "Allow science videos globally."},
+        )
+    )
+
+    # Zero counts must not emit extra series.
+    st.metrics.record_llm_tokens("Alice", "decide", "gpt-zero", LlmUsage())
+
+    parsed = _parse(st)
+    assert (
+        _sample(parsed, "guardian_llm_requests_total", kid="Alice", operation="decide", outcome="ok") == 1.0
+    )
+    assert (
+        _sample(
+            parsed,
+            "guardian_llm_tokens_total",
+            kid="Alice",
+            operation="decide",
+            model="gpt-test",
+            token_type="input",
+        )
+        == 500.0
+    )
+    assert (
+        _sample(
+            parsed,
+            "guardian_llm_tokens_total",
+            kid="Alice",
+            operation="decide",
+            model="gpt-test",
+            token_type="output",
+        )
+        == 80.0
+    )
+    assert (
+        _sample(
+            parsed,
+            "guardian_llm_tokens_total",
+            kid="Alice",
+            operation="decide",
+            model="gpt-test",
+            token_type="cached_input",
+        )
+        == 200.0
+    )
+    assert (
+        _sample(
+            parsed,
+            "guardian_llm_tokens_total",
+            kid="Alice",
+            operation="decide",
+            model="gpt-test",
+            token_type="reasoning",
+        )
+        == 25.0
+    )
+    assert (
+        _sample(
+            parsed,
+            "guardian_llm_tokens_total",
+            kid="Alice",
+            operation="decide",
+            model="gpt-zero",
+            token_type="input",
+        )
+        is None
+    )
+
+    for scope_kid in ("Alice", "global"):
+        assert (
+            _sample(
+                parsed,
+                "guardian_llm_requests_total",
+                kid=scope_kid,
+                operation="summarize_memory",
+                outcome="ok",
+            )
+            == 1.0
+        )
+        assert (
+            _sample(
+                parsed,
+                "guardian_llm_tokens_total",
+                kid=scope_kid,
+                operation="summarize_memory",
+                model="gpt-test",
+                token_type="input",
+            )
+            == 120.0
+        )
+        assert (
+            _sample(
+                parsed,
+                "guardian_llm_tokens_total",
+                kid=scope_kid,
+                operation="summarize_memory",
+                model="gpt-test",
+                token_type="output",
+            )
+            == 35.0
+        )
+        assert (
+            _sample(
+                parsed,
+                "guardian_llm_tokens_total",
+                kid=scope_kid,
+                operation="summarize_memory",
+                model="gpt-test",
+                token_type="cached_input",
+            )
+            == 40.0
+        )
+        assert (
+            _sample(
+                parsed,
+                "guardian_llm_tokens_total",
+                kid=scope_kid,
+                operation="summarize_memory",
+                model="gpt-test",
+                token_type="reasoning",
+            )
+            == 10.0
+        )
+
+
+def test_24h_summary_gauges(parent: TestClient, st: AppState) -> None:
+    alice = add_kid(parent, name="Alice")
+    add_kid(parent, name="Bob")
+    dev_a, tok_a = pair_device(parent, alice["id"], name="Alice Mac")
+
+    # Seed one subject via a check, then insert recent + stale (>24h) records directly.
+    r = parent.post(
+        "/api/device/v1/check",
+        headers=bearer(tok_a),
+        json={"subject": {"kind": "app", "bundle_id": "com.apple.Notes", "app_name": "Notes"}},
+    )
+    assert r.status_code == 200
+
+    with session_scope(st.sessions) as db:
+        now = st.clock.now()
+        old = now - timedelta(hours=25)
+        recent = now - timedelta(hours=2)
+        first_check = db.scalar(select(Check).limit(1))
+        assert first_check is not None
+        subj_id = first_check.subject_id
+
+        # Checks: Alice already has 1 allow; add 1 block (recent) and 1 block (stale).
+        db.add_all(
+            [
+                Check(
+                    device_id=dev_a,
+                    kid_id=alice["id"],
+                    subject_id=subj_id,
+                    decision="block",
+                    source="rule",
+                    ttl_seconds=60,
+                    created_at=recent,
+                ),
+                Check(
+                    device_id=dev_a,
+                    kid_id=alice["id"],
+                    subject_id=subj_id,
+                    decision="block",
+                    source="rule",
+                    ttl_seconds=60,
+                    created_at=old,
+                ),
+            ]
+        )
+
+        # Access requests: 1 approved (recent), 1 denied (recent), 1 expired (stale).
+        db.add_all(
+            [
+                AccessRequest(
+                    id="r24-1",
+                    kid_id=alice["id"],
+                    device_id=dev_a,
+                    subject_id=subj_id,
+                    status="approved",
+                    created_at=recent,
+                    expires_at=recent + timedelta(hours=1),
+                ),
+                AccessRequest(
+                    id="r24-2",
+                    kid_id=alice["id"],
+                    device_id=dev_a,
+                    subject_id=subj_id,
+                    status="denied",
+                    created_at=recent,
+                    expires_at=recent + timedelta(hours=1),
+                ),
+                AccessRequest(
+                    id="r24-old",
+                    kid_id=alice["id"],
+                    device_id=dev_a,
+                    subject_id=subj_id,
+                    status="expired",
+                    created_at=old,
+                    expires_at=old + timedelta(hours=1),
+                ),
+            ]
+        )
+
+        # Challenge responses: 1 continue (recent), 1 go_back (stale).
+        db.add_all(
+            [
+                ChallengeResponse(
+                    id="c24-1",
+                    device_id=dev_a,
+                    kid_id=alice["id"],
+                    subject_id=subj_id,
+                    choice="continue",
+                    at=recent,
+                ),
+                ChallengeResponse(
+                    id="c24-old",
+                    device_id=dev_a,
+                    kid_id=alice["id"],
+                    subject_id=subj_id,
+                    choice="go_back",
+                    at=old,
+                ),
+            ]
+        )
+
+        # LLM answers: 1 allow_notify (recent), 1 block_ask (recent), 1 block (stale).
+        db.add_all(
+            [
+                LlmAnswer(
+                    kid_id=alice["id"],
+                    subject_key="web:https://example.com/a",
+                    instructions_hash="h1",
+                    decision="allow_notify",
+                    created_at=recent,
+                    expires_at=now + timedelta(hours=4),
+                ),
+                LlmAnswer(
+                    kid_id=alice["id"],
+                    subject_key="web:https://example.com/b",
+                    instructions_hash="h1",
+                    decision="block_ask",
+                    created_at=recent,
+                    expires_at=now + timedelta(hours=4),
+                ),
+                LlmAnswer(
+                    kid_id=alice["id"],
+                    subject_key="web:https://example.com/old",
+                    instructions_hash="h1",
+                    decision="block",
+                    created_at=old,
+                    expires_at=now + timedelta(hours=4),
+                ),
+            ]
+        )
+
+    parsed = _parse(st)
+
+    # Zero-filled per-kid gauges for Bob (who has no activity).
+    assert _sample(parsed, "guardian_kid_info", kid="Bob") == 1.0
+    assert _sample(parsed, "guardian_pending_access_requests", kid="Bob") == 0.0
+    assert _sample(parsed, "guardian_llm_cache_entries", kid="Bob") == 0.0
+    for dec in ("allow", "challenge", "block"):
+        assert _sample(parsed, "guardian_checks_24h", kid="Bob", decision=dec) == 0.0
+    for status in ("pending", "approved", "denied", "expired"):
+        assert _sample(parsed, "guardian_access_requests_24h", kid="Bob", status=status) == 0.0
+    for choice in ("continue", "go_back"):
+        assert _sample(parsed, "guardian_challenge_responses_24h", kid="Bob", choice=choice) == 0.0
+    for dec in ("allow", "allow_notify", "challenge", "block_ask", "block"):
+        assert _sample(parsed, "guardian_llm_answers_24h", kid="Bob", decision=dec) == 0.0
+
+    # Alice 24h counts (stale rows >24h excluded).
+    assert _sample(parsed, "guardian_checks_24h", kid="Alice", decision="allow") == 1.0
+    assert _sample(parsed, "guardian_checks_24h", kid="Alice", decision="block") == 1.0
+    assert _sample(parsed, "guardian_checks_24h", kid="Alice", decision="challenge") == 0.0
+
+    assert _sample(parsed, "guardian_access_requests_24h", kid="Alice", status="pending") == 0.0
+    assert _sample(parsed, "guardian_access_requests_24h", kid="Alice", status="approved") == 1.0
+    assert _sample(parsed, "guardian_access_requests_24h", kid="Alice", status="denied") == 1.0
+    assert _sample(parsed, "guardian_access_requests_24h", kid="Alice", status="expired") == 0.0
+
+    assert _sample(parsed, "guardian_challenge_responses_24h", kid="Alice", choice="continue") == 1.0
+    assert _sample(parsed, "guardian_challenge_responses_24h", kid="Alice", choice="go_back") == 0.0
+
+    assert _sample(parsed, "guardian_llm_answers_24h", kid="Alice", decision="allow") == 0.0
+    assert _sample(parsed, "guardian_llm_answers_24h", kid="Alice", decision="allow_notify") == 1.0
+    assert _sample(parsed, "guardian_llm_answers_24h", kid="Alice", decision="challenge") == 0.0
+    assert _sample(parsed, "guardian_llm_answers_24h", kid="Alice", decision="block_ask") == 1.0
+    assert _sample(parsed, "guardian_llm_answers_24h", kid="Alice", decision="block") == 0.0

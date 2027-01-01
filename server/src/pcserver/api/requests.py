@@ -142,6 +142,11 @@ def request_out(ctx: Ctx, r: AccessRequest) -> RequestOut:
     )
 
 
+def _kid_name(db: Session, kid_id: str) -> str:
+    kid = db.get(Kid, kid_id)
+    return kid.name if kid is not None else "unknown"
+
+
 def list_requests_db(
     st: AppState, db: Session, status: str | None, kid_id: str | None, limit: int
 ) -> list[RequestOut]:
@@ -149,10 +154,14 @@ def list_requests_db(
     pend = db.scalars(
         select(AccessRequest).where(AccessRequest.status == "pending", AccessRequest.expires_at <= now)
     ).all()
+    expired_kids: list[str] = []
     for r in pend:
-        expire_if_due(r, now)
+        if expire_if_due(r, now):
+            expired_kids.append(_kid_name(db, r.kid_id))
     if pend:
         db.commit()
+        for kid_name in expired_kids:
+            st.metrics.record_access_request(kid_name, "expired")
     q = (
         select(AccessRequest)
         .options(joinedload(AccessRequest.subject))
@@ -198,7 +207,9 @@ def read_request(
 ) -> RequestOut:
     r = _request(db, request_id)
     if expire_if_due(r, st.clock.now()):
+        kid_name = _kid_name(db, r.kid_id)
         db.commit()
+        st.metrics.record_access_request(kid_name, "expired")
     return request_out(Ctx(st, db), r)
 
 
@@ -365,6 +376,7 @@ def approve(
         raise bad_request("Scope is not valid for this request.")
     reason = _clean_reason(payload.reason)
     now = st.clock.now()
+    kid_name = _kid_name(db, r.kid_id)
 
     if chosen.kind == "unpair":
         dev = db.get(Device, r.device_id)
@@ -390,6 +402,7 @@ def approve(
                 )
             )
         db.commit()
+        st.metrics.record_access_request(kid_name, "approved")
         publish_device(st, r.device_id, "request_resolved", {"request_id": r.id, "status": r.status})
         publish_device(st, r.device_id, "unpaired", {})
         st.hub.publish("parents", "request", {"request_id": r.id, "kid_id": r.kid_id, "status": r.status})
@@ -413,6 +426,7 @@ def approve(
         r.resolution_reason = reason
         r.permanent_action = "allow"
         db.commit()
+        st.metrics.record_access_request(kid_name, "approved")
         if touched_proc:
             version = get_settings(db).config_version
             publish_devices(st, kid_device_ids(db), "config_changed", {"config_version": version})
@@ -465,6 +479,7 @@ def approve(
     else:
         db.commit()
         publish_devices(st, kid_device_ids(db, r.kid_id), "invalidate_cache", {"all": True})
+    st.metrics.record_access_request(kid_name, "approved")
     _resolved(st, db, r, g)
     if reason and st.llm.configured and not _is_system_request(r.subject) and (mem_all or mem_kids):
         ev = {"outcome": "approved", "parent_reason": reason}
@@ -523,7 +538,9 @@ def deny(
     r.resolved_at = now
     r.resolved_by_adult_id = adult.id
     r.resolution_reason = reason
+    kid_name = _kid_name(db, r.kid_id)
     db.commit()
+    st.metrics.record_access_request(kid_name, "denied")
     if touched_proc:
         version = get_settings(db).config_version
         publish_devices(st, kid_device_ids(db), "config_changed", {"config_version": version})

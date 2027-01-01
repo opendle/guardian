@@ -6,7 +6,7 @@ import json
 import logging
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from openai import AsyncOpenAI, BadRequestError
@@ -45,6 +45,28 @@ def _vague(text: str) -> bool:
     }
 
 
+@dataclass(frozen=True)
+class LlmUsage:
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cached_input_tokens: int = 0
+    reasoning_tokens: int = 0
+
+
+def _extract_usage(response: Any) -> LlmUsage:
+    u = getattr(response, "usage", None)
+    if u is None:
+        return LlmUsage()
+    return LlmUsage(
+        input_tokens=int(getattr(u, "prompt_tokens", 0) or 0),
+        output_tokens=int(getattr(u, "completion_tokens", 0) or 0),
+        cached_input_tokens=int(getattr(getattr(u, "prompt_tokens_details", None), "cached_tokens", 0) or 0),
+        reasoning_tokens=int(
+            getattr(getattr(u, "completion_tokens_details", None), "reasoning_tokens", 0) or 0
+        ),
+    )
+
+
 @dataclass
 class LlmDecision:
     decision: str
@@ -53,6 +75,7 @@ class LlmDecision:
     model: str
     latency_ms: int
     concern: str = "none"
+    usage: LlmUsage = field(default_factory=LlmUsage)
 
     def __post_init__(self) -> None:
         self.parent_note = _clean(self.parent_note)[:300]
@@ -148,7 +171,7 @@ class LlmClient:
         if self.reasoning_effort:
             extra["reasoning_effort"] = self.reasoning_effort
         t0 = time.monotonic()
-        text = await self._complete(messages, extra, "decision", OUTPUT_SCHEMA)
+        text, usage = await self._complete(messages, extra, "decision", OUTPUT_SCHEMA)
         data = parse_decision(text)
         return LlmDecision(
             decision=data["decision"],
@@ -157,9 +180,10 @@ class LlmClient:
             concern=_clean(data.get("concern")),
             model=self.model,
             latency_ms=int((time.monotonic() - t0) * 1000),
+            usage=usage,
         )
 
-    async def summarize_memory(self, payload: dict[str, Any]) -> str:
+    async def summarize_memory_with_usage(self, payload: dict[str, Any]) -> tuple[str, LlmUsage]:
         previous = [
             line.strip().lstrip("-• ")
             for line in preferences_for_review(payload["current_summary"]).splitlines()
@@ -172,12 +196,16 @@ class LlmClient:
         extra: dict[str, Any] = {}
         if self.reasoning_effort:
             extra["reasoning_effort"] = self.reasoning_effort
-        text = await self._complete(messages, extra, "memory_summary", MEMORY_OUTPUT_SCHEMA)
-        return parse_memory(text, previous)
+        text, usage = await self._complete(messages, extra, "memory_summary", MEMORY_OUTPUT_SCHEMA)
+        return parse_memory(text, previous), usage
+
+    async def summarize_memory(self, payload: dict[str, Any]) -> str:
+        updated, _ = await self.summarize_memory_with_usage(payload)
+        return updated
 
     async def _complete(
         self, messages: list[Any], extra: dict[str, Any], schema_name: str, schema: dict[str, Any]
-    ) -> str:
+    ) -> tuple[str, LlmUsage]:
         if self._structured:
             try:
                 r = await self._client.chat.completions.create(
@@ -189,11 +217,11 @@ class LlmClient:
                     },
                     **extra,
                 )
-                return r.choices[0].message.content or ""
+                return r.choices[0].message.content or "", _extract_usage(r)
             except BadRequestError as e:
                 if "response_format" not in str(e) and "json_schema" not in str(e):
                     raise
                 log.warning("LLM endpoint rejects json_schema; using plain JSON")
                 self._structured = False
         r = await self._client.chat.completions.create(model=self.model, messages=messages, **extra)
-        return r.choices[0].message.content or ""
+        return r.choices[0].message.content or "", _extract_usage(r)

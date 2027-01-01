@@ -7,6 +7,7 @@ import threading
 import time
 from collections import Counter as PyCounter
 from collections.abc import Iterator
+from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -27,10 +28,11 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .db import session_scope
 from .device.alerts import device_state
-from .models import AccessRequest, Alert, Device, Kid, LlmAnswer, PushSubscription
+from .models import AccessRequest, Alert, ChallengeResponse, Check, Device, Kid, LlmAnswer, PushSubscription
 from .rules.service import get_settings
 
 if TYPE_CHECKING:
+    from .llm.client import LlmUsage
     from .state import AppState
 
 log = logging.getLogger(__name__)
@@ -38,6 +40,11 @@ log = logging.getLogger(__name__)
 HTTP_DURATION_BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0)
 CHECK_DURATION_BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0)
 LLM_DURATION_BUCKETS = (0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 15.0, 30.0, 60.0)
+
+CHECK_DECISIONS_24H = ("allow", "challenge", "block")
+ACCESS_REQUEST_STATUSES_24H = ("pending", "approved", "denied", "expired")
+CHALLENGE_CHOICES_24H = ("continue", "go_back")
+LLM_DECISIONS_24H = ("allow", "allow_notify", "challenge", "block_ask", "block")
 
 SSE_ROUTES = frozenset({"/api/live", "/api/device/v1/stream"})
 KNOWN_DEVICE_EVENTS = frozenset(
@@ -65,7 +72,8 @@ def _file_size(path: Path) -> float:
 class _LiveCollector(Collector):
     """Computes live gauges from AppState and SQLite on each scrape."""
 
-    def __init__(self) -> None:
+    def __init__(self, metrics: Metrics) -> None:
+        self._metrics = metrics
         self._state: AppState | None = None
 
     def bind(self, state: AppState) -> None:
@@ -109,10 +117,22 @@ class _LiveCollector(Collector):
                 conn.execute(text("SELECT 1"))
             with session_scope(st.sessions) as db:
                 now = st.clock.now()
-                cache_count = (
-                    db.scalar(select(func.count()).select_from(LlmAnswer).where(LlmAnswer.expires_at > now))
-                    or 0
-                )
+                cutoff = now - timedelta(hours=24)
+
+                kids = db.scalars(select(Kid).order_by(Kid.name, Kid.id)).all()
+                kid_names_by_id = {k.id: k.name for k in kids}
+                all_kid_names = sorted(set(kid_names_by_id.values()))
+                self._metrics.set_kid_names(kid_names_by_id)
+
+                cache_rows = db.execute(
+                    select(LlmAnswer.kid_id, func.count())
+                    .where(LlmAnswer.expires_at > now)
+                    .group_by(LlmAnswer.kid_id)
+                ).all()
+                cache_by_kid: PyCounter[str] = PyCounter({name: 0 for name in all_kid_names})
+                for kid_id, count in cache_rows:
+                    cache_by_kid[kid_names_by_id.get(kid_id, "unknown")] += int(count)
+
                 active_push = (
                     db.scalar(
                         select(func.count())
@@ -129,28 +149,74 @@ class _LiveCollector(Collector):
                     )
                     or 0
                 )
-                kids_count = db.scalar(select(func.count()).select_from(Kid)) or 0
+                kids_count = len(kids)
 
                 silent_after = get_settings(db).silent_after_minutes
                 device_rows = db.scalars(select(Device).where(Device.revoked_at.is_(None))).all()
-                device_counts: PyCounter[tuple[str, str]] = PyCounter()
+                device_counts: PyCounter[tuple[str, str, str]] = PyCounter()
                 for d in device_rows:
                     status, _ = device_state(db, d, now, silent_after)
-                    device_counts[(d.platform, status)] += 1
+                    device_counts[(kid_names_by_id.get(d.kid_id, "unknown"), d.platform, status)] += 1
 
                 alert_rows = db.execute(
-                    select(Alert.kind, func.count()).where(Alert.closed_at.is_(None)).group_by(Alert.kind)
+                    select(Device.kid_id, Alert.kind, func.count())
+                    .join(Device, Alert.device_id == Device.id)
+                    .where(Alert.closed_at.is_(None))
+                    .group_by(Device.kid_id, Alert.kind)
                 ).all()
+                alert_counts: PyCounter[tuple[str, str]] = PyCounter()
+                for kid_id, kind, count in alert_rows:
+                    alert_counts[(kid_names_by_id.get(kid_id, "unknown"), str(kind))] += int(count)
 
-                pending_times = list(
-                    db.scalars(
-                        select(AccessRequest.created_at)
-                        .where(AccessRequest.status == "pending", AccessRequest.expires_at > now)
-                        .order_by(AccessRequest.created_at.asc())
-                    ).all()
+                pending_rows = db.execute(
+                    select(AccessRequest.kid_id, AccessRequest.created_at)
+                    .where(AccessRequest.status == "pending", AccessRequest.expires_at > now)
+                    .order_by(AccessRequest.created_at.asc())
+                ).all()
+                pending_by_kid: PyCounter[str] = PyCounter({name: 0 for name in all_kid_names})
+                for kid_id, _created_at in pending_rows:
+                    pending_by_kid[kid_names_by_id.get(kid_id, "unknown")] += 1
+                oldest_age = max(0.0, (now - pending_rows[0][1]).total_seconds()) if pending_rows else 0.0
+
+                checks_24h: PyCounter[tuple[str, str]] = PyCounter(
+                    {(name, dec): 0 for name in all_kid_names for dec in CHECK_DECISIONS_24H}
                 )
-                pending_count = len(pending_times)
-                oldest_age = max(0.0, (now - pending_times[0]).total_seconds()) if pending_times else 0.0
+                for kid_id, dec, count in db.execute(
+                    select(Check.kid_id, Check.decision, func.count())
+                    .where(Check.created_at >= cutoff)
+                    .group_by(Check.kid_id, Check.decision)
+                ).all():
+                    checks_24h[(kid_names_by_id.get(kid_id, "unknown"), str(dec))] += int(count)
+
+                requests_24h: PyCounter[tuple[str, str]] = PyCounter(
+                    {(name, status): 0 for name in all_kid_names for status in ACCESS_REQUEST_STATUSES_24H}
+                )
+                for kid_id, status, count in db.execute(
+                    select(AccessRequest.kid_id, AccessRequest.status, func.count())
+                    .where(AccessRequest.created_at >= cutoff)
+                    .group_by(AccessRequest.kid_id, AccessRequest.status)
+                ).all():
+                    requests_24h[(kid_names_by_id.get(kid_id, "unknown"), str(status))] += int(count)
+
+                challenges_24h: PyCounter[tuple[str, str]] = PyCounter(
+                    {(name, choice): 0 for name in all_kid_names for choice in CHALLENGE_CHOICES_24H}
+                )
+                for kid_id, choice, count in db.execute(
+                    select(ChallengeResponse.kid_id, ChallengeResponse.choice, func.count())
+                    .where(ChallengeResponse.at >= cutoff)
+                    .group_by(ChallengeResponse.kid_id, ChallengeResponse.choice)
+                ).all():
+                    challenges_24h[(kid_names_by_id.get(kid_id, "unknown"), str(choice))] += int(count)
+
+                llm_answers_24h: PyCounter[tuple[str, str]] = PyCounter(
+                    {(name, dec): 0 for name in all_kid_names for dec in LLM_DECISIONS_24H}
+                )
+                for kid_id, dec, count in db.execute(
+                    select(LlmAnswer.kid_id, LlmAnswer.decision, func.count())
+                    .where(LlmAnswer.created_at >= cutoff)
+                    .group_by(LlmAnswer.kid_id, LlmAnswer.decision)
+                ).all():
+                    llm_answers_24h[(kid_names_by_id.get(kid_id, "unknown"), str(dec))] += int(count)
         except Exception:
             log.warning("metrics DB scrape failed", exc_info=True)
             db_up.add_metric([], 0.0)
@@ -160,8 +226,18 @@ class _LiveCollector(Collector):
         db_up.add_metric([], 1.0)
         yield db_up
 
-        cache_g = GaugeMetricFamily("guardian_llm_cache_entries", "Active unexpired LLM cache entries.")
-        cache_g.add_metric([], float(cache_count))
+        kid_info_g = GaugeMetricFamily(
+            "guardian_kid_info", "Configured kids (constant 1 per kid).", labels=["kid"]
+        )
+        for name in all_kid_names:
+            kid_info_g.add_metric([name], 1.0)
+        yield kid_info_g
+
+        cache_g = GaugeMetricFamily(
+            "guardian_llm_cache_entries", "Active unexpired LLM cache entries by kid.", labels=["kid"]
+        )
+        for name, count in sorted(cache_by_kid.items()):
+            cache_g.add_metric([name], float(count))
         yield cache_g
 
         push_g = GaugeMetricFamily(
@@ -176,19 +252,26 @@ class _LiveCollector(Collector):
         yield kids_g
 
         devices_g = GaugeMetricFamily(
-            "guardian_devices", "Non-revoked devices by platform and status.", labels=["platform", "status"]
+            "guardian_devices",
+            "Non-revoked devices by kid, platform and status.",
+            labels=["kid", "platform", "status"],
         )
-        for (platform, status), count in sorted(device_counts.items()):
-            devices_g.add_metric([platform, status], float(count))
+        for (name, platform, status), count in sorted(device_counts.items()):
+            devices_g.add_metric([name, platform, status], float(count))
         yield devices_g
 
-        alerts_g = GaugeMetricFamily("guardian_open_alerts", "Open device alerts by kind.", labels=["kind"])
-        for kind, count in sorted(alert_rows):
-            alerts_g.add_metric([str(kind)], float(count))
+        alerts_g = GaugeMetricFamily(
+            "guardian_open_alerts", "Open device alerts by kid and kind.", labels=["kid", "kind"]
+        )
+        for (name, kind), count in sorted(alert_counts.items()):
+            alerts_g.add_metric([name, kind], float(count))
         yield alerts_g
 
-        pending_g = GaugeMetricFamily("guardian_pending_access_requests", "Active pending access requests.")
-        pending_g.add_metric([], float(pending_count))
+        pending_g = GaugeMetricFamily(
+            "guardian_pending_access_requests", "Active pending access requests by kid.", labels=["kid"]
+        )
+        for name, count in sorted(pending_by_kid.items()):
+            pending_g.add_metric([name], float(count))
         yield pending_g
 
         oldest_g = GaugeMetricFamily(
@@ -197,13 +280,52 @@ class _LiveCollector(Collector):
         oldest_g.add_metric([], oldest_age)
         yield oldest_g
 
+        checks_24h_g = GaugeMetricFamily(
+            "guardian_checks_24h",
+            "Logged access checks in the last 24 hours by kid and decision.",
+            labels=["kid", "decision"],
+        )
+        for (name, dec), count in sorted(checks_24h.items()):
+            checks_24h_g.add_metric([name, dec], float(count))
+        yield checks_24h_g
+
+        req_24h_g = GaugeMetricFamily(
+            "guardian_access_requests_24h",
+            "Access requests created in the last 24 hours by kid and status.",
+            labels=["kid", "status"],
+        )
+        for (name, status), count in sorted(requests_24h.items()):
+            req_24h_g.add_metric([name, status], float(count))
+        yield req_24h_g
+
+        chal_24h_g = GaugeMetricFamily(
+            "guardian_challenge_responses_24h",
+            "Challenge responses in the last 24 hours by kid and choice.",
+            labels=["kid", "choice"],
+        )
+        for (name, choice), count in sorted(challenges_24h.items()):
+            chal_24h_g.add_metric([name, choice], float(count))
+        yield chal_24h_g
+
+        llm_24h_g = GaugeMetricFamily(
+            "guardian_llm_answers_24h",
+            "LLM answers stored in the last 24 hours by kid and decision.",
+            labels=["kid", "decision"],
+        )
+        for (name, dec), count in sorted(llm_answers_24h.items()):
+            llm_24h_g.add_metric([name, dec], float(count))
+        yield llm_24h_g
+
 
 class Metrics:
     """Isolated Prometheus registry and counters/histograms for one app instance."""
 
     def __init__(self) -> None:
         self.registry = CollectorRegistry()
-        self._live = _LiveCollector()
+        self._lock = threading.Lock()
+        self._kid_names: dict[str, str] = {}
+        self._state: AppState | None = None
+        self._live = _LiveCollector(self)
         self.registry.register(self._live)
 
         self.process_start_time = Gauge(
@@ -235,7 +357,7 @@ class Metrics:
         self.checks = Counter(
             "guardian_checks",
             "Total logged access checks.",
-            ["decision", "source", "subject_kind"],
+            ["kid", "decision", "source", "subject_kind"],
             registry=self.registry,
         )
         self.check_duration = Histogram(
@@ -248,12 +370,31 @@ class Metrics:
         self.check_llm_pending = Counter(
             "guardian_check_llm_pending",
             "Total access checks returned while LLM review remained pending.",
+            ["kid"],
+            registry=self.registry,
+        )
+        self.challenge_responses = Counter(
+            "guardian_challenge_responses",
+            "Total challenge responses by kid and choice.",
+            ["kid", "choice"],
+            registry=self.registry,
+        )
+        self.access_requests = Counter(
+            "guardian_access_requests",
+            "Total access request transitions by kid and status.",
+            ["kid", "status"],
             registry=self.registry,
         )
         self.llm_requests = Counter(
             "guardian_llm_requests",
-            "Total LLM requests by operation and outcome.",
-            ["operation", "outcome"],
+            "Total LLM requests by kid, operation and outcome.",
+            ["kid", "operation", "outcome"],
+            registry=self.registry,
+        )
+        self.llm_tokens = Counter(
+            "guardian_llm_tokens",
+            "Total LLM tokens consumed by kid, operation, model and token type.",
+            ["kid", "operation", "model", "token_type"],
             registry=self.registry,
         )
         self.llm_request_duration = Histogram(
@@ -317,7 +458,31 @@ class Metrics:
             self.rate_limited.labels(endpoint)
 
     def bind(self, state: AppState) -> None:
+        self._state = state
         self._live.bind(state)
+
+    def set_kid_names(self, names: dict[str, str]) -> None:
+        with self._lock:
+            self._kid_names = dict(names)
+
+    def kid_name(self, kid_id: str | None) -> str:
+        if not kid_id:
+            return "unknown"
+        with self._lock:
+            cached = self._kid_names.get(kid_id)
+        if cached is not None:
+            return cached
+        st = self._state
+        if st is None:
+            return "unknown"
+        try:
+            with session_scope(st.sessions) as db:
+                names = {k.id: k.name for k in db.scalars(select(Kid)).all()}
+        except Exception:
+            return "unknown"
+        with self._lock:
+            self._kid_names = names
+            return self._kid_names.get(kid_id, "unknown")
 
     def render(self) -> bytes:
         return generate_latest(self.registry)
@@ -331,17 +496,38 @@ class Metrics:
         self.hub_dropped_events.labels(channel).inc()
 
     def record_check(
-        self, decision: str, source: str, subject_kind: str, duration: float, llm_pending: bool
+        self, kid: str, decision: str, source: str, subject_kind: str, duration: float, llm_pending: bool
     ) -> None:
-        self.checks.labels(decision, source, subject_kind).inc()
+        k = kid or "unknown"
+        self.checks.labels(k, decision, source, subject_kind).inc()
         self.check_duration.labels(source).observe(duration)
         if llm_pending:
-            self.check_llm_pending.inc()
+            self.check_llm_pending.labels(k).inc()
 
-    def record_llm_request(self, operation: str, outcome: str, duration: float | None = None) -> None:
-        self.llm_requests.labels(operation, outcome).inc()
+    def record_challenge_response(self, kid: str, choice: str) -> None:
+        self.challenge_responses.labels(kid or "unknown", choice).inc()
+
+    def record_access_request(self, kid: str, status: str) -> None:
+        self.access_requests.labels(kid or "unknown", status).inc()
+
+    def record_llm_request(
+        self, kid: str, operation: str, outcome: str, duration: float | None = None
+    ) -> None:
+        self.llm_requests.labels(kid or "unknown", operation, outcome).inc()
         if duration is not None:
             self.llm_request_duration.labels(operation).observe(duration)
+
+    def record_llm_tokens(self, kid: str, operation: str, model: str, usage: LlmUsage) -> None:
+        k = kid or "unknown"
+        m = model or "unknown"
+        for token_type, count in (
+            ("input", usage.input_tokens),
+            ("output", usage.output_tokens),
+            ("cached_input", usage.cached_input_tokens),
+            ("reasoning", usage.reasoning_tokens),
+        ):
+            if count > 0:
+                self.llm_tokens.labels(k, operation, m, token_type).inc(count)
 
     def record_push_delivery(self, payload_type: str, outcome: str) -> None:
         self.push_deliveries.labels(payload_type, outcome).inc()

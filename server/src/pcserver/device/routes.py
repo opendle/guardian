@@ -491,6 +491,11 @@ def challenge_response(
         ["id"],
     )
     payload = None
+    kid_name = "unknown"
+    if created:
+        kid = db.get(Kid, device.kid_id)
+        if kid is not None:
+            kid_name = kid.name
     if created and body.choice == "continue" and get_settings(db).notify_challenge_continue:
         check = db.get(Check, body.check_id) if body.check_id else None
         if check is not None and (
@@ -510,6 +515,7 @@ def challenge_response(
     db.commit()
     if not created:
         return Response(status_code=204)
+    st.metrics.record_challenge_response(kid_name, body.choice)
     st.hub.publish(
         "parents",
         "challenge",
@@ -633,13 +639,17 @@ def create_access_request(
     if created:
         kid = db.get(Kid, device.kid_id)
         assert kid is not None
+        st.metrics.record_access_request(kid.name, "requested")
         st.hub.publish("parents", "request", {"request_id": r.id, "kid_id": kid.id, "status": "pending"})
         send(st, access_request_payload(r, kid, device, reason))
     elif r.device_id != device.id:
         raise not_found()
     else:
         if expire_if_due(r, now):
+            kid = db.get(Kid, device.kid_id)
+            kid_name = kid.name if kid is not None else "unknown"
             db.commit()
+            st.metrics.record_access_request(kid_name, "expired")
     return AccessRequestCreated(request_id=r.id, status=r.status, expires_at=fmt_ts(r.expires_at))  # type: ignore[arg-type]
 
 
@@ -658,7 +668,10 @@ def get_access_request(
     if r is None or r.kid_id != device.kid_id:
         raise not_found("Unknown request.")
     if expire_if_due(r, st.clock.now()):
+        kid = db.get(Kid, r.kid_id)
+        kid_name = kid.name if kid is not None else "unknown"
         db.commit()
+        st.metrics.record_access_request(kid_name, "expired")
     return request_out(db, r)
 
 
