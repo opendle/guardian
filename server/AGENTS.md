@@ -34,7 +34,7 @@ Admin (`pc-admin`, also in the container: `docker compose exec guardian pc-admin
 
 ## Config
 
-Env: `PUBLIC_URL`, `DATA_DIR`, `PORT`, `WEB_DIST`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_REASONING_EFFORT` (optional, for reasoning models), `TZ` (first-start default of `settings.timezone`), `LOG_LEVEL`, `MAC_APPCAST_URL` (Mac app feed when `$DATA_DIR/updates/macos/appcast.xml` is missing; default: latest GitHub release; empty: local only). `PC_NO_DOTENV=1` skips `../.env`.
+Env: `PUBLIC_URL`, `DATA_DIR`, `PORT`, `METRICS_HOST` (default `127.0.0.1`), `METRICS_PORT` (default `9108`, `0` disables the internal `/metrics` server), `WEB_DIST`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_REASONING_EFFORT` (optional, for reasoning models), `TZ` (first-start default of `settings.timezone`), `LOG_LEVEL`, `MAC_APPCAST_URL` (Mac app feed when `$DATA_DIR/updates/macos/appcast.xml` is missing; default: latest GitHub release; empty: local only). `PC_NO_DOTENV=1` skips `../.env`.
 
 ## Rules
 

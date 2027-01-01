@@ -8,7 +8,7 @@ import logging
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -18,6 +18,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from ..clock import Clock
 from ..db import session_scope
 from ..models import PushSubscription
+
+if TYPE_CHECKING:
+    from ..metrics import Metrics
 
 log = logging.getLogger(__name__)
 
@@ -67,6 +70,7 @@ class PushService:
         public_url: str,
         clock: Clock,
         transport: Transport | None = None,
+        metrics: Metrics | None = None,
     ) -> None:
         self.sessions = sessions
         self.clock = clock
@@ -75,6 +79,7 @@ class PushService:
         self.subject = public_url if public_url.startswith("https://") else "mailto:admin@localhost"
         self.transport = transport or pywebpush_transport
         self.sync = transport is not None  # tests: deliver inline
+        self.metrics = metrics
         self._pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="push")
 
     def notify(self, payload: dict[str, Any], adult_id: str | None = None) -> None:
@@ -84,6 +89,7 @@ class PushService:
             self._pool.submit(self._deliver, payload, adult_id)
 
     def _deliver(self, payload: dict[str, Any], adult_id: str | None) -> None:
+        payload_type = str(payload.get("type") or "unknown")
         data = json.dumps(payload, separators=(",", ":"))
         try:
             with session_scope(self.sessions) as db:
@@ -95,13 +101,20 @@ class PushService:
                     status = self.transport(info, data, self.key_path, {"sub": self.subject})
                     if status in (404, 410):
                         db.delete(sub)
+                        outcome = "gone"
                     elif 200 <= status < 300:
                         sub.last_success_at = self.clock.now()
                         sub.failure_count = 0
+                        outcome = "ok"
                     else:
                         sub.failure_count += 1
                         if sub.failure_count >= 20:
                             db.delete(sub)
+                            outcome = "pruned"
+                        else:
+                            outcome = "error"
+                    if self.metrics is not None:
+                        self.metrics.record_push_delivery(payload_type, outcome)
         except Exception:
             log.exception("push delivery failed")
 

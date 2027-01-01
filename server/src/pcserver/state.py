@@ -17,6 +17,7 @@ from .hub import Hub
 
 if TYPE_CHECKING:
     from .llm.service import LlmService
+    from .metrics import Metrics
     from .push.sender import PushService
     from .rules.engine import RuleSet
 
@@ -33,6 +34,7 @@ class AppState:
     hub: Hub
     llm: LlmService
     push: PushService
+    metrics: Metrics
     sse_ping_seconds: float = 25.0
     _rules: tuple[int, float, RuleSet] | None = None
     rules_version: int = 0

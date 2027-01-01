@@ -10,7 +10,9 @@ from typing import Any
 
 from fastapi import FastAPI
 from fastapi.openapi.utils import get_openapi
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from sqlalchemy import text
 
 from .api import activity, icons, kids, live, messages, push, requests, rules
 from .auth import routes as auth_routes
@@ -22,6 +24,7 @@ from .errors import ErrorResponse, install_error_handlers
 from .hub import Hub
 from .llm.client import LlmClient
 from .llm.service import DecisionClient, LlmService
+from .metrics import Metrics, MetricsMiddleware, MetricsServer
 from .migrate import upgrade
 from .push.notify import PushPayload
 from .push.sender import PushService, Transport
@@ -66,19 +69,28 @@ def create_app(
             if config.llm_configured
             else None
         )
+    metrics = Metrics()
     st = AppState(
         config=config,
         clock=clock,
         engine=engine,
         sessions=sessions,
-        hub=Hub(),
+        hub=Hub(on_drop=metrics.record_hub_drop),
         llm=LlmService(llm_client),  # type: ignore[arg-type]
-        push=PushService(sessions, config.data_dir, config.public_url, clock, push_transport),
+        push=PushService(
+            sessions, config.data_dir, config.public_url, clock, push_transport, metrics=metrics
+        ),
+        metrics=metrics,
     )
+    metrics.bind(st)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         st.hub.bind(asyncio.get_running_loop())
+        metrics_server: MetricsServer | None = None
+        if background and config.metrics_port > 0:
+            metrics_server = MetricsServer(st.metrics, config.metrics_host, config.metrics_port)
+            metrics_server.start()
         task = st.spawn(maintenance_loop(st)) if background else None
         try:
             yield
@@ -87,6 +99,8 @@ def create_app(
                 task.cancel()
             for t in list(st.tasks):
                 t.cancel()
+            if metrics_server is not None:
+                metrics_server.stop()
             st.push.shutdown()
 
     app = FastAPI(
@@ -98,10 +112,17 @@ def create_app(
         redoc_url=None,
     )
     app.state.pc = st
+    app.add_middleware(MetricsMiddleware, metrics=metrics)
     install_error_handlers(app)
 
     @app.get("/healthz", response_model=Health, tags=["meta"])
-    def healthz() -> Health:
+    def healthz() -> Health | JSONResponse:
+        try:
+            with st.engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+        except Exception:
+            log.warning("healthz DB check failed", exc_info=True)
+            return JSONResponse({"ok": False}, status_code=503)
         return Health(ok=True)
 
     for r in (

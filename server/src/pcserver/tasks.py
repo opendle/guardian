@@ -77,6 +77,7 @@ def retention(st: AppState) -> None:
         for d in db.scalars(select(Device).where(Device.pairing_expires_at < now)):
             d.pairing_code_hash = None
             d.pairing_expires_at = None
+    st.metrics.record_maintenance_retention()
 
 
 def tick(st: AppState) -> None:
@@ -85,6 +86,7 @@ def tick(st: AppState) -> None:
     for p in payloads:
         send(st, p)
     expire_requests(st)
+    st.metrics.record_maintenance_tick()
 
 
 async def maintenance_loop(st: AppState, every: float = 30.0) -> None:
@@ -92,9 +94,16 @@ async def maintenance_loop(st: AppState, every: float = 30.0) -> None:
     while True:
         try:
             await run_in_threadpool(tick, st)
-            if n % 2880 == 0:  # about daily
-                await run_in_threadpool(retention, st)
+            st.metrics.record_maintenance_tick()
         except Exception:
-            log.exception("maintenance failed")
+            st.metrics.record_maintenance_error("tick")
+            log.exception("maintenance tick failed")
+        if n % 2880 == 0:  # about daily
+            try:
+                await run_in_threadpool(retention, st)
+                st.metrics.record_maintenance_retention()
+            except Exception:
+                st.metrics.record_maintenance_error("retention")
+                log.exception("maintenance retention failed")
         n += 1
         await asyncio.sleep(every)

@@ -163,6 +163,7 @@ def pair(
     ip = request.client.host if request.client else "?"
     wait = pair_limiter.blocked(ip)
     if wait:
+        st.metrics.record_rate_limited("pair")
         raise ApiError(429, "rate_limited", "Too many attempts.", {"Retry-After": str(int(wait) + 1)})
     now = st.clock.now()
     code = normalize_pairing_code(body.code)
@@ -220,6 +221,7 @@ def unlock(
 ) -> UnlockOut:
     wait = unlock_limiter.blocked(device.id)
     if wait:
+        st.metrics.record_rate_limited("unlock")
         raise ApiError(429, "rate_limited", "Too many attempts.", {"Retry-After": str(int(wait) + 1)})
     now = st.clock.now()
     code = "".join(c for c in body.code if c.isdigit())
@@ -446,6 +448,7 @@ def usage(
         row.updated_at = now
     db.commit()
     if n:
+        st.metrics.record_usage_segments(n)
         st.hub.publish("parents", "activity", {"kid_id": device.kid_id, "device_id": device.id})
     return Accepted(accepted=n)
 
@@ -704,6 +707,7 @@ def heartbeat(
         device.extension_version = body.state.extension.version
     s = get_settings(db)
     db.commit()
+    st.metrics.record_heartbeat()
     if was_silent and body.state.screen != "asleep":
         st.hub.publish(
             "parents", "device", {"device_id": device.id, "kid_id": device.kid_id, "status": "online"}
@@ -764,6 +768,8 @@ def events(
         commit_controls(st, db, [device.id])
     else:
         db.commit()
+    for ev in new:
+        st.metrics.record_device_event(ev.type)
     for p in payloads:
         send(st, p)
     if new:

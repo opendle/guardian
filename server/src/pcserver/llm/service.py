@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
@@ -19,7 +21,7 @@ from ..rules import timeutil
 from ..rules.service import get_settings, tz_of
 from ..security import sha256
 from ..subjects import SubjectInfo
-from .client import LlmDecision, preferences_for_review
+from .client import LlmDecision, LlmError, preferences_for_review
 from .context import age_on, build_payload
 from .prompt import PROMPT_VERSION
 
@@ -179,6 +181,7 @@ class LlmService:
 
         hit, key, payload, expires, wait = await run_in_threadpool(prepare)
         if hit is not None:
+            st.metrics.record_llm_request("decide", "cache_hit")
             return hit
         task = self.inflight.get(key)
         if task is None:
@@ -188,6 +191,7 @@ class LlmService:
             return await asyncio.wait_for(asyncio.shield(task), wait)
         except TimeoutError:
             self.pending.add(key)
+            st.metrics.record_llm_request("decide", "timeout")
             return None
         except Exception as e:
             log.warning("LLM call failed: %s", type(e).__name__)
@@ -201,7 +205,16 @@ class LlmService:
             self._sem = asyncio.Semaphore(self._max)
         try:
             async with self._sem:
-                d = await self.client.decide(payload)
+                t0 = time.monotonic()
+                try:
+                    d = await self.client.decide(payload)
+                except (LlmError, json.JSONDecodeError):
+                    st.metrics.record_llm_request("decide", "parse_error", time.monotonic() - t0)
+                    raise
+                except Exception:
+                    st.metrics.record_llm_request("decide", "error", time.monotonic() - t0)
+                    raise
+                st.metrics.record_llm_request("decide", "ok", time.monotonic() - t0)
 
             def store() -> list[str]:
                 with session_scope(st.sessions) as db:
@@ -281,7 +294,16 @@ class LlmService:
         if current is None:
             return
         cleaned = preferences_for_review(current)
-        updated = await summarizer({"current_summary": cleaned, "event": event})
+        t0 = time.monotonic()
+        try:
+            updated = await summarizer({"current_summary": cleaned, "event": event})
+        except (LlmError, json.JSONDecodeError):
+            st.metrics.record_llm_request("summarize_memory", "parse_error", time.monotonic() - t0)
+            raise
+        except Exception:
+            st.metrics.record_llm_request("summarize_memory", "error", time.monotonic() - t0)
+            raise
+        st.metrics.record_llm_request("summarize_memory", "ok", time.monotonic() - t0)
         if not isinstance(updated, str):
             return
         updated = updated.strip()

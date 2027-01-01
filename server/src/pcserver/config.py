@@ -27,6 +27,8 @@ class Config:
     public_url: str = "http://localhost:5173"
     data_dir: Path = field(default_factory=lambda: SERVER_DIR / ".data")
     port: int = 8787
+    metrics_host: str = "127.0.0.1"
+    metrics_port: int = 9108
     web_dist: Path | None = None
     llm_base_url: str = ""
     llm_api_key: str = ""
@@ -67,6 +69,8 @@ class Config:
             public_url=e.get("PUBLIC_URL", "http://localhost:5173").rstrip("/"),
             data_dir=Path(e.get("DATA_DIR", str(SERVER_DIR / ".data"))).resolve(),
             port=int(e.get("PORT", "8787")),
+            metrics_host=e.get("METRICS_HOST", "127.0.0.1"),
+            metrics_port=int(e.get("METRICS_PORT", "9108")),
             web_dist=Path(web).resolve() if web else (REPO_ROOT / "web" / "dist"),
             llm_base_url=e.get("LLM_BASE_URL", ""),
             llm_api_key=e.get("LLM_API_KEY", ""),

@@ -318,6 +318,9 @@ async def run_check(
     result.check_id = check_id
     result.request_id = req_id
     result.request_expires_at = req_exp
+    st.metrics.record_check(
+        result.decision, result.source, subject.kind, time.monotonic() - t0, result.llm_pending
+    )
     for p in pushes:
         if p.request_id is not None:
             st.hub.publish(
